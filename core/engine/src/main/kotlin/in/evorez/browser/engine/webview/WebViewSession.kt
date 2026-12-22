@@ -189,6 +189,14 @@ internal class WebViewSession(
         }
     }
 
+    override fun dismissError(): Boolean {
+        val error = mutableState.value.error ?: return false
+        val committed = webView.url ?: return false
+        if (error.kind == PageErrorKind.CRASHED || sameDocument(committed, error.url)) return false
+        update { copy(error = null, url = committed, security = securityFor(committed), loading = false, progress = 100) }
+        return true
+    }
+
     override fun history(): List<HistoryItem> {
         val list = webView.copyBackForwardList()
         return (0 until list.size).map { index ->

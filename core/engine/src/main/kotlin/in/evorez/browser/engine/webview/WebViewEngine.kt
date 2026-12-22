@@ -17,6 +17,7 @@ import androidx.webkit.ProfileStore
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import `in`.evorez.browser.engine.BrowserEngine
+import `in`.evorez.browser.engine.DocumentView
 import `in`.evorez.browser.engine.EngineCapabilities
 import `in`.evorez.browser.engine.EngineSession
 import `in`.evorez.browser.engine.InterceptDecision
@@ -133,6 +134,40 @@ class WebViewEngine(context: Context) : BrowserEngine {
                 destroy()
             }
         }
+    }
+
+    override fun createDocumentView(
+        context: Context,
+        profile: ProfileKind,
+        intercept: (ResourceRequest) -> InterceptDecision,
+        onLink: (String) -> Unit,
+    ): DocumentView {
+        require(profile == ProfileKind.NORMAL || capabilities.privateProfiles) { "Private profiles are not supported" }
+        val webView = WebView(context)
+        if (profile == ProfileKind.PRIVATE) bindPrivateProfile(webView)
+        return WebViewDocument(webView, intercept, onLink)
+    }
+
+    override fun cookieSource(profile: ProfileKind): (String) -> String? {
+        if (profile == ProfileKind.PRIVATE && !capabilities.privateProfiles) return { null }
+        val manager = cookieManager(profile)
+        return { url -> manager.getCookie(url) }
+    }
+
+    override fun clearSiteData(url: String) {
+        val uri = android.net.Uri.parse(url)
+        val host = uri.host ?: return
+        val manager = CookieManager.getInstance()
+        val names = manager.getCookie(url)?.split(';')?.map { it.substringBefore('=').trim() }?.filter { it.isNotEmpty() }.orEmpty()
+        // The jar does not reveal each cookie's domain and path, so expire every candidate scope.
+        val labels = host.split('.')
+        val domains = listOf<String?>(null) + (0 until (labels.size - 1).coerceAtLeast(1)).map { labels.drop(it).joinToString(".") }
+        for (name in names) for (domain in domains) {
+            val scope = if (domain == null) "" else "; Domain=$domain"
+            manager.setCookie(url, "$name=; Max-Age=0; Path=/$scope")
+        }
+        manager.flush()
+        WebStorage.getInstance().deleteOrigin("${uri.scheme}://${uri.encodedAuthority}")
     }
 
     override fun flush() = CookieManager.getInstance().flush()

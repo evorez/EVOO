@@ -92,7 +92,7 @@ sealed interface InterceptDecision {
 
 data class ContextTarget(val linkUrl: String?, val imageUrl: String?, val text: String? = null)
 
-/** A download the page asked for; [fetchInPage] is set for blob: URLs. */
+/** A download the page asked for. blob: URLs can only be read by the page that created them. */
 data class DownloadRequest(
     val url: String,
     val userAgent: String,
@@ -188,6 +188,12 @@ interface EngineSession {
     fun stop()
     fun goBack()
     fun goForward()
+
+    /**
+     * Returns to the committed page when an error was reported without replacing it
+     * (a rejected certificate, for example). False if there is nothing to reveal.
+     */
+    fun dismissError(): Boolean
     fun history(): List<HistoryItem>
     fun goToHistory(offset: Int)
 
@@ -215,6 +221,18 @@ interface EngineSession {
     fun destroy()
 }
 
+/** A script-free, storage-free view for documents EVO renders itself, such as reader view. */
+interface DocumentView {
+    val view: View
+
+    /** Scroll progress from 0 to 1. */
+    var onScroll: ((Float) -> Unit)?
+
+    /** [baseUrl] resolves fragment links; the document itself is never fetched from it. */
+    fun load(html: String, baseUrl: String)
+    fun destroy()
+}
+
 interface BrowserEngine {
     val capabilities: EngineCapabilities
 
@@ -226,5 +244,18 @@ interface BrowserEngine {
 
     fun clearBrowsingData(cookies: Boolean, cache: Boolean, storage: Boolean, context: Context)
     fun defaultUserAgent(context: Context): String
+
+    /** Reads the Cookie header for a URL from [profile]'s jar. Obtain on the main thread; call anywhere. */
+    fun cookieSource(profile: ProfileKind): (String) -> String?
+    /** Expires the cookies visible to [url] and deletes its origin's web storage. */
+    fun clearSiteData(url: String)
+
+    /** Loads made by the document go through [intercept]; tapped web links are handed to [onLink]. */
+    fun createDocumentView(
+        context: Context,
+        profile: ProfileKind,
+        intercept: (ResourceRequest) -> InterceptDecision,
+        onLink: (String) -> Unit,
+    ): DocumentView
     fun flush()
 }
