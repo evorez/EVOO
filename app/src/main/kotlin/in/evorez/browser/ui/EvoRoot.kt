@@ -1,0 +1,296 @@
+package `in`.evorez.browser.ui
+
+import android.view.WindowManager
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import `in`.evorez.browser.AppContainer
+import `in`.evorez.browser.EvoApplication
+import `in`.evorez.browser.MainActivity
+import `in`.evorez.browser.browser.BrowserViewModel
+import `in`.evorez.browser.design.ButtonEmphasis
+import `in`.evorez.browser.design.Evo
+import `in`.evorez.browser.design.EvoButton
+import `in`.evorez.browser.design.EvoIcon
+import `in`.evorez.browser.design.EvoTheme
+import `in`.evorez.browser.design.GlassSurface
+import `in`.evorez.browser.design.Glyphs
+import `in`.evorez.browser.model.BrowserSettings
+import `in`.evorez.browser.ui.browser.BrowserScreen
+import `in`.evorez.browser.ui.library.BookmarksScreen
+import `in`.evorez.browser.ui.library.DownloadsScreen
+import `in`.evorez.browser.ui.library.HistoryScreen
+import `in`.evorez.browser.ui.library.ReadingListScreen
+import `in`.evorez.browser.ui.privacy.PrivacyScreen
+import `in`.evorez.browser.ui.reader.ReaderScreen
+import `in`.evorez.browser.ui.settings.SettingsScreen
+import `in`.evorez.browser.ui.tabs.TabOverview
+import kotlinx.coroutines.delay
+
+sealed interface Screen {
+    data object Browser : Screen
+    data object Tabs : Screen
+    data object Bookmarks : Screen
+    data object History : Screen
+    data object Downloads : Screen
+    data object ReadingList : Screen
+    /** [savedId] opens a saved article; otherwise the current page is read. */
+    data class Reader(val savedId: String? = null) : Screen
+    data class Settings(val page: String? = null) : Screen
+    data object Privacy : Screen
+}
+
+class Navigator {
+    val stack = mutableStateListOf<Screen>(Screen.Browser)
+    val current: Screen get() = stack.last()
+
+    fun open(screen: Screen) {
+        if (current != screen) stack.add(screen)
+    }
+
+    fun back() {
+        if (stack.size > 1) stack.removeAt(stack.lastIndex)
+    }
+
+    /** Returns to the browser, for example after opening a link from a library screen. */
+    fun home() {
+        while (stack.size > 1) stack.removeAt(stack.lastIndex)
+    }
+}
+
+class AppScope(val vm: BrowserViewModel, val container: AppContainer, val activity: MainActivity, val nav: Navigator)
+
+val LocalApp = staticCompositionLocalOf<AppScope> { error("AppScope missing") }
+
+val app: AppScope
+    @Composable @ReadOnlyComposable get() = LocalApp.current
+
+@Composable
+fun settingsState(): BrowserSettings {
+    val settings by app.container.settingsOrNull.collectAsStateWithLifecycle()
+    return settings ?: BrowserSettings()
+}
+
+@Composable
+fun EvoRoot(vm: BrowserViewModel, activity: MainActivity) {
+    val container = (activity.application as EvoApplication).container
+    val stored by container.settingsOrNull.collectAsStateWithLifecycle()
+    val settings = stored ?: return
+    val nav = remember { Navigator() }
+    val scope = remember(vm, activity) { AppScope(vm, container, activity, nav) }
+    val tabs by vm.tabs.collectAsStateWithLifecycle()
+
+    EvoTheme(settings) {
+        CompositionLocalProvider(LocalApp provides scope) {
+            val secure = settings.appLock || (tabs.privateMode && settings.privateScreenshotProtection)
+            WindowPolicy(secure)
+
+            LaunchedEffect(activity.requestedScreen) {
+                if (activity.requestedScreen == MainActivity.ACTION_SHOW_DOWNLOADS) {
+                    nav.open(Screen.Downloads)
+                    activity.requestedScreen = null
+                }
+            }
+
+            Box(Modifier.fillMaxSize().background(Evo.colors.background)) {
+                val fullscreen = vm.fullscreen
+                when {
+                    activity.inPictureInPicture && fullscreen != null -> FullscreenView()
+                    settings.appLock && !activity.appUnlocked -> LockScreen("EVO is locked", "Unlock EVO") { activity.appUnlocked = true }
+                    else -> {
+                        BackHandler(enabled = nav.stack.size > 1) { nav.back() }
+                        val motion = Evo.motion
+                        AnimatedContent(
+                            targetState = nav.current,
+                            transitionSpec = {
+                                (fadeIn(motion.effects()) + slideInVertically(motion.offset()) { it / 24 }) togetherWith fadeOut(motion.effects())
+                            },
+                            label = "screen",
+                        ) { screen ->
+                            val locked = tabs.privateMode && settings.privateTabLock && !activity.privateUnlocked &&
+                                (screen == Screen.Browser || screen == Screen.Tabs)
+                            if (locked) {
+                                LockScreen("Private tabs are locked", "Unlock private tabs", onCancel = { vm.setPrivateMode(false) }) {
+                                    activity.privateUnlocked = true
+                                }
+                            } else {
+                                when (screen) {
+                                    Screen.Browser -> BrowserScreen()
+                                    Screen.Tabs -> TabOverview()
+                                    Screen.Bookmarks -> BookmarksScreen()
+                                    Screen.History -> HistoryScreen()
+                                    Screen.Downloads -> DownloadsScreen()
+                                    Screen.ReadingList -> ReadingListScreen()
+                                    is Screen.Reader -> ReaderScreen(screen.savedId)
+                                    is Screen.Settings -> SettingsScreen(screen.page)
+                                    Screen.Privacy -> PrivacyScreen()
+                                }
+                            }
+                        }
+                        PromptHost()
+                        if (fullscreen != null) {
+                            BackHandler { vm.dismissFullscreen() }
+                            FullscreenView()
+                        }
+                        MessageHost(Modifier.align(Alignment.BottomCenter))
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Status/navigation bar contrast, screenshot protection and immersive fullscreen video. */
+@Composable
+private fun WindowPolicy(secure: Boolean) {
+    val view = LocalView.current
+    val window = app.activity.window
+    val dark = Evo.colors.isDark
+    val fullscreen = app.vm.fullscreen
+    DisposableEffect(secure) {
+        if (secure) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        onDispose { window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE) }
+    }
+    LaunchedEffect(dark, fullscreen) {
+        val controller = WindowCompat.getInsetsController(window, view)
+        controller.isAppearanceLightStatusBars = !dark
+        controller.isAppearanceLightNavigationBars = !dark
+        if (fullscreen != null) {
+            controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            controller.hide(WindowInsetsCompat.Type.systemBars())
+        } else {
+            controller.show(WindowInsetsCompat.Type.systemBars())
+        }
+    }
+}
+
+/** The page's fullscreen video surface, rotated to landscape for wide video when enabled. */
+@Composable
+private fun FullscreenView() {
+    val fullscreen = app.vm.fullscreen ?: return
+    val activity = app.activity
+    val landscape = settingsState().landscapeFullscreenVideo
+    DisposableEffect(fullscreen) {
+        val previous = activity.requestedOrientation
+        val media = fullscreen.session.state.value.media
+        if (landscape && media.width > media.height) {
+            activity.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        }
+        fullscreen.view.keepScreenOn = true
+        onDispose {
+            activity.requestedOrientation = previous
+            fullscreen.view.keepScreenOn = false
+        }
+    }
+    AndroidView(
+        factory = { context -> android.widget.FrameLayout(context).apply { setBackgroundColor(android.graphics.Color.BLACK) } },
+        update = { frame ->
+            if (fullscreen.view.parent !== frame) {
+                (fullscreen.view.parent as? android.view.ViewGroup)?.removeView(fullscreen.view)
+                frame.removeAllViews()
+                frame.addView(fullscreen.view, android.view.ViewGroup.LayoutParams(-1, -1))
+            }
+        },
+        onRelease = { it.removeAllViews() },
+        modifier = Modifier.fillMaxSize(),
+    )
+}
+
+@Composable
+private fun LockScreen(title: String, action: String, onCancel: (() -> Unit)? = null, onUnlocked: () -> Unit) {
+    val activity = app.activity
+    val unlock = { authenticate(activity, title, onUnlocked) }
+    LaunchedEffect(Unit) { unlock() }
+    Column(
+        Modifier.fillMaxSize().background(Evo.colors.background).padding(32.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        EvoIcon(Glyphs.Lock, null, tint = Evo.colors.accent, size = 40.dp)
+        Spacer(Modifier.height(18.dp))
+        Text(title, style = Evo.type.display, color = Evo.colors.text, textAlign = TextAlign.Center)
+        Spacer(Modifier.height(24.dp))
+        EvoButton(action, unlock, emphasis = ButtonEmphasis.PRIMARY, glyph = Glyphs.Fingerprint)
+        if (onCancel != null) {
+            Spacer(Modifier.height(8.dp))
+            EvoButton("Back to normal tabs", onCancel, emphasis = ButtonEmphasis.PLAIN)
+        }
+    }
+}
+
+@Composable
+private fun MessageHost(modifier: Modifier = Modifier) {
+    val vm = app.vm
+    val message = vm.message
+    LaunchedEffect(message) {
+        if (message != null) {
+            delay(if (message.action != null) 5_000 else 2_800)
+            if (vm.message === message) vm.message = null
+        }
+    }
+    val motion = Evo.motion
+    AnimatedVisibility(
+        message != null,
+        modifier = modifier.navigationBarsPadding().padding(start = 16.dp, end = 16.dp, bottom = 84.dp),
+        enter = fadeIn(motion.effects()) + slideInVertically(motion.offset()) { it / 2 },
+        exit = fadeOut(motion.effects()) + slideOutVertically(motion.offset()) { it / 2 },
+    ) {
+        val shown = remember { mutableStateListOf<Any>() }
+        if (message != null) {
+            shown.clear()
+            shown.add(message)
+        }
+        val value = shown.firstOrNull() as? `in`.evorez.browser.browser.UiMessage ?: return@AnimatedVisibility
+        GlassSurface(Modifier.widthIn(max = 520.dp).semantics { liveRegion = LiveRegionMode.Polite }, cornerRadius = 22.dp) {
+            Row(Modifier.padding(start = 18.dp, end = 8.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(value.text, style = Evo.type.label, color = Evo.colors.text, modifier = Modifier.weight(1f, fill = false).padding(vertical = 10.dp))
+                val label = value.actionLabel
+                if (label != null) {
+                    EvoButton(label, {
+                        value.action?.invoke()
+                        vm.message = null
+                    }, emphasis = ButtonEmphasis.PLAIN)
+                }
+            }
+        }
+    }
+}

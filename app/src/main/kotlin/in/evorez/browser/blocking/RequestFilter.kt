@@ -1,0 +1,156 @@
+package `in`.evorez.browser.blocking
+
+import `in`.evorez.browser.blocker.BlockCategory
+import `in`.evorez.browser.blocker.FilterEngine
+import `in`.evorez.browser.blocker.RequestTypes
+import `in`.evorez.browser.blocker.ResourceTypes
+import `in`.evorez.browser.engine.ResourceRequest
+import `in`.evorez.browser.model.ParsedUrl
+import `in`.evorez.browser.model.hostOf
+import `in`.evorez.browser.privacy.EffectivePolicy
+import `in`.evorez.browser.privacy.PublicSuffixList
+import java.util.concurrent.atomic.AtomicInteger
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** What request filtering needs to know about one tab; written on the main thread, read on network threads. */
+class PageContext(@Volatile var policy: EffectivePolicy) {
+    @Volatile var committed: String? = null
+
+    /** The main-frame URL currently being fetched; it may still turn out to be a download. */
+    @Volatile var pending: String? = null
+
+    val ads = AtomicInteger()
+    val trackers = AtomicInteger()
+
+    val blocked: Int get() = ads.get() + trackers.get()
+
+    fun resetCounts() {
+        ads.set(0)
+        trackers.set(0)
+    }
+
+    /** The top-level page a subresource with [referrer] most likely belongs to. */
+    fun topFor(referrer: String?): String? {
+        val next = pending
+        if (referrer != null && next != null && hostOf(referrer) == hostOf(next)) return next
+        return committed ?: next
+    }
+}
+
+class RequestFilter(
+    private val engine: () -> FilterEngine,
+    private val suffixes: PublicSuffixList = PublicSuffixList.bundled,
+) {
+    /** The category to block [request] under, or null to let it through. */
+    fun decide(page: PageContext, request: ResourceRequest): BlockCategory? {
+        if (request.isMainFrame) {
+            page.pending = request.url
+            return null
+        }
+        val policy = page.policy
+        if (!policy.blockingEnabled) return null
+        val referrer = request.headers.entries.firstOrNull { it.key.equals("Referer", true) }?.value
+        val top = page.topFor(referrer) ?: return null
+        val types = RequestTypes.infer(request.url, request.headers, false)
+        val host = hostOf(request.url) ?: return null
+        val topHost = hostOf(top)
+        if (topHost != null && suffixes.isThirdParty(host, topHost)) {
+            if (policy.toggles.blockThirdPartyFrames && types == ResourceTypes.SUBDOCUMENT) return BlockCategory.ADS
+            if (policy.toggles.blockThirdPartyScripts && looksLikeScript(request, types)) return BlockCategory.ADS
+        }
+        val match = engine().match(request.url, referrer ?: top, types) ?: return null
+        return when (match.category) {
+            BlockCategory.ADS -> match.category.takeIf { policy.toggles.blockAds }
+            BlockCategory.TRACKERS -> match.category.takeIf { policy.toggles.blockTrackers }
+            BlockCategory.CUSTOM -> match.category
+        }
+    }
+
+    // Classic <script> requests carry no Origin header, unlike cross-origin fetch and XHR.
+    private fun looksLikeScript(request: ResourceRequest, types: Int): Boolean {
+        if (types == ResourceTypes.SCRIPT) return true
+        if (types and ResourceTypes.SCRIPT == 0 || request.method != "GET") return false
+        val path = ParsedUrl.parse(request.url)?.rest.orEmpty().substringBefore('?').substringBefore('#')
+        return '.' !in path.substringAfterLast('/') && request.headers.keys.none { it.equals("Origin", true) }
+    }
+}
+
+/**
+ * Element hiding. The generic stylesheet is installed as a document-start script;
+ * per-site selectors and exceptions are applied when each page commits.
+ */
+class Cosmetics {
+    private var cachedEngine: FilterEngine? = null
+    private var cachedDisabled: Set<String> = emptySet()
+    private var cachedScript: String? = null
+
+    /** Script for every new document, or null when there is nothing to hide globally. */
+    fun documentStartScript(engine: FilterEngine, disabledHosts: Set<String>): String? {
+        if (engine === cachedEngine && disabledHosts == cachedDisabled) return cachedScript
+        cachedEngine = engine
+        cachedDisabled = disabledHosts
+        cachedScript = if (engine.cosmetics.genericCount == 0) null else {
+            val skip = JSONArray((engine.cosmetics.exceptionDomains + disabledHosts).toList())
+            """
+            (function(){
+              var skip = new Set($skip);
+              for (var h = location.hostname; h; h = h.indexOf('.') < 0 ? '' : h.slice(h.indexOf('.') + 1)) if (skip.has(h)) return;
+              var s = document.createElement('style');
+              s.id = '$GENERIC_ID';
+              s.textContent = ${JSONObject.quote(engine.cosmetics.genericStylesheet)};
+              (document.head || document.documentElement).appendChild(s);
+            })();
+            """.trimIndent()
+        }
+        return cachedScript
+    }
+
+    /** Script that brings an already loaded [url] to the right element-hiding state. */
+    fun pageScript(engine: FilterEngine, url: String, enabled: Boolean, hasDocumentStart: Boolean): String {
+        val cosmetics = if (enabled) engine.cosmeticsFor(url) else null
+        val host = hostOf(url).orEmpty()
+        val generic: String? = when {
+            cosmetics == null || cosmetics.disabled || cosmetics.genericDisabled -> ""
+            cosmetics.genericExceptions.isNotEmpty() -> {
+                val excluded = cosmetics.genericExceptions.mapTo(HashSet()) { "$it{display:none!important}" }
+                engine.cosmetics.genericStylesheet.lineSequence().filterNot { it in excluded }.joinToString("\n")
+            }
+            // Hosts skipped by the document-start script, or WebViews without it, need the sheet here.
+            !hasDocumentStart || isSkipped(engine, host) -> engine.cosmetics.genericStylesheet
+            else -> null
+        }
+        val specific = if (cosmetics == null || cosmetics.disabled) "" else {
+            cosmetics.selectors.joinToString("") { "$it{display:none!important}\n" }
+        }
+        return """
+            (function(generic, specific){
+              function set(id, css) {
+                var s = document.getElementById(id);
+                if (css === null) return;
+                if (!css) { if (s) s.remove(); return; }
+                if (!s) { s = document.createElement('style'); s.id = id; (document.head || document.documentElement).appendChild(s); }
+                if (s.textContent !== css) s.textContent = css;
+              }
+              set('$GENERIC_ID', generic);
+              set('$SITE_ID', specific);
+            })(${generic?.let(JSONObject::quote) ?: "null"}, ${JSONObject.quote(specific)});
+        """.trimIndent()
+    }
+
+    private fun isSkipped(engine: FilterEngine, host: String): Boolean {
+        var suffix = host
+        while (suffix.isNotEmpty()) {
+            if (suffix in engine.cosmetics.exceptionDomains) return true
+            val dot = suffix.indexOf('.')
+            if (dot < 0) break
+            suffix = suffix.substring(dot + 1)
+        }
+        return false
+    }
+
+    private companion object {
+        const val GENERIC_ID = "evo-cosmetic"
+        const val SITE_ID = "evo-cosmetic-site"
+    }
+}

@@ -1,0 +1,1230 @@
+package `in`.evorez.browser.browser
+
+import android.Manifest
+import android.app.Application
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.os.Handler
+import android.os.Looper
+import android.util.Base64
+import android.view.View
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import `in`.evorez.browser.EvoApplication
+import `in`.evorez.browser.blocking.Cosmetics
+import `in`.evorez.browser.blocking.PageContext
+import `in`.evorez.browser.blocking.RequestFilter
+import `in`.evorez.browser.blocker.BlockCategory
+import `in`.evorez.browser.downloads.DangerousFiles
+import `in`.evorez.browser.downloads.FileNames
+import `in`.evorez.browser.engine.ContextTarget
+import `in`.evorez.browser.engine.DownloadRequest
+import `in`.evorez.browser.engine.EngineSession
+import `in`.evorez.browser.engine.FileChooserRequest
+import `in`.evorez.browser.engine.HttpAuthRequest
+import `in`.evorez.browser.engine.InterceptDecision
+import `in`.evorez.browser.engine.JsDialogRequest
+import `in`.evorez.browser.engine.JsDialogType
+import `in`.evorez.browser.engine.MediaState
+import `in`.evorez.browser.engine.PageError
+import `in`.evorez.browser.engine.PageErrorKind
+import `in`.evorez.browser.engine.PageState
+import `in`.evorez.browser.engine.PermissionPrompt
+import `in`.evorez.browser.engine.ProfileKind
+import `in`.evorez.browser.engine.ResourceRequest
+import `in`.evorez.browser.engine.SessionConfig
+import `in`.evorez.browser.engine.SessionDelegate
+import `in`.evorez.browser.engine.WebPermission
+import `in`.evorez.browser.engine.webview.UserAgents
+import `in`.evorez.browser.model.Bookmark
+import `in`.evorez.browser.model.ClearableData
+import `in`.evorez.browser.model.HttpsMode
+import `in`.evorez.browser.model.PermissionDecision
+import `in`.evorez.browser.model.SiteSettings
+import `in`.evorez.browser.model.UserAgentProfile
+import `in`.evorez.browser.model.hostOf
+import `in`.evorez.browser.navigation.ExternalSchemes
+import `in`.evorez.browser.navigation.NEW_TAB_URL
+import `in`.evorez.browser.navigation.Omnibox
+import `in`.evorez.browser.navigation.OmniboxResult
+import `in`.evorez.browser.navigation.SchemeAction
+import `in`.evorez.browser.navigation.SearchEngines
+import `in`.evorez.browser.navigation.UrlDisplay
+import `in`.evorez.browser.privacy.EffectivePolicy
+import `in`.evorez.browser.privacy.HttpsPolicy
+import `in`.evorez.browser.privacy.ProtectionPolicy
+import `in`.evorez.browser.privacy.TrackingParams
+import `in`.evorez.browser.privacy.UpgradeTracker
+import `in`.evorez.browser.reader.ArticleExtractor
+import `in`.evorez.browser.tabs.LiveSession
+import `in`.evorez.browser.tabs.SuspensionPolicy
+import `in`.evorez.browser.tabs.Tab
+import `in`.evorez.browser.tabs.TabGroup
+import `in`.evorez.browser.tabs.TabReducer
+import `in`.evorez.browser.tabs.TabsState
+import java.time.LocalDate
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import org.json.JSONObject
+import org.json.JSONTokener
+
+/** What only the activity can do for the browser. */
+interface ActivityBridge {
+    fun requestPermissions(permissions: List<String>, result: (Set<String>) -> Unit)
+    fun chooseFiles(request: FileChooserRequest): Boolean
+    fun launch(intent: Intent): Boolean
+    fun ensureNotificationPermission()
+}
+
+class Fullscreen(val session: EngineSession, val view: View, val exit: () -> Unit)
+
+/**
+ * Owns the tabs, their engine sessions and every navigation decision. Lives as long
+ * as the activity's ViewModel store; all engine calls happen on the main thread.
+ */
+@OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
+class BrowserViewModel(application: Application) : AndroidViewModel(application), SessionDelegate {
+    private val container = (application as EvoApplication).container
+    val engine = container.engine
+    private val files = SessionFiles(application)
+    private val omnibox = Omnibox()
+    private val filter = RequestFilter({ container.blocker.engine.value })
+    private val cosmetics = Cosmetics()
+    private val upgrades = UpgradeTracker()
+    private val handler = Handler(Looper.getMainLooper())
+
+    private val mutableTabs = MutableStateFlow(TabsState())
+    val tabs: StateFlow<TabsState> = mutableTabs.asStateFlow()
+
+    private val sessions = LinkedHashMap<String, EngineSession>()
+    private val tabIds = HashMap<EngineSession, String>()
+    private val pages = ConcurrentHashMap<EngineSession, PageContext>()
+    private val savedStates = HashMap<String, Pair<String, ByteArray>>()
+
+    private val mutableSession = MutableStateFlow<EngineSession?>(null)
+    val session: StateFlow<EngineSession?> = mutableSession.asStateFlow()
+    val page: StateFlow<PageState> = mutableSession.flatMapLatest { it?.state ?: flowOf(PageState()) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, PageState())
+
+    /** Bumped whenever a request is blocked, so counters refresh. */
+    val blockedTick = MutableStateFlow(0)
+
+    val thumbnails = mutableStateMapOf<String, Bitmap>()
+    val prompts = mutableStateListOf<Prompt>()
+    var message by mutableStateOf<UiMessage?>(null)
+    var fullscreen by mutableStateOf<Fullscreen?>(null)
+        private set
+    var toolbarCollapsed by mutableStateOf(false)
+    var pullDistance by mutableFloatStateOf(0f)
+        private set
+    var contextTarget by mutableStateOf<Pair<EngineSession, ContextTarget>?>(null)
+    var restored by mutableStateOf(false)
+        private set
+    val readerAvailable = mutableStateMapOf<String, Boolean>()
+
+    /** Errors EVO shows itself (HTTPS-only, renderer crash), keyed by tab. */
+    val ownErrors = mutableStateMapOf<String, PageError>()
+
+    /** Tabs whose first page was entered from the new-tab page, so Back returns there. */
+    val fromHome = mutableStateMapOf<String, Boolean>()
+
+    /** Tabs opened by another app; Back on their first page returns to that app. */
+    val fromOutside = mutableStateMapOf<String, Boolean>()
+
+    private val httpsFallbacks = HashMap<String, String>()
+    private val httpAllowedHosts = HashSet<String>()
+    private val popupOpeners = HashMap<EngineSession, String>()
+    private val uncommittedPopups = HashSet<EngineSession>()
+    private val dialogCounts = HashMap<EngineSession, Int>()
+    private val suppressedDialogs = HashSet<EngineSession>()
+
+    private val pendingAds = AtomicLong()
+    private val pendingTrackers = AtomicLong()
+    private val pendingUpgrades = AtomicLong()
+
+    private var hostContext: Context = application
+    private var bridge: ActivityBridge? = null
+    private var started = false
+    private var pendingIntent: Intent? = null
+
+    private val settings get() = container.settings
+
+    init {
+        engine.serviceWorkerInterceptor = ::interceptServiceWorker
+        viewModelScope.launch { container.settingsOrNull.filterNotNull().drop(1).collect { reconfigureAll() } }
+        viewModelScope.launch { container.siteMap.drop(1).collect { reconfigureAll() } }
+        viewModelScope.launch { container.blocker.engine.drop(1).collect { sessions.values.forEach(::installCosmetics) } }
+        viewModelScope.launch { mutableTabs.debounce(700).collect { if (restored) files.save(it) } }
+        viewModelScope.launch {
+            while (true) {
+                delay(3_000)
+                flushStats()
+            }
+        }
+        viewModelScope.launch { container.downloads.messages.collect { message = UiMessage(it) } }
+    }
+
+    // ---- Lifecycle ----
+
+    fun attach(context: Context, activityBridge: ActivityBridge) {
+        hostContext = context
+        bridge = activityBridge
+        sessions.values.forEach { it.attachTo(context) }
+    }
+
+    fun detach(activityBridge: ActivityBridge) {
+        if (bridge !== activityBridge) return
+        bridge = null
+        hostContext = getApplication()
+        sessions.values.forEach { it.attachTo(hostContext) }
+        fullscreen = null
+    }
+
+    /** Restores the previous session once. [freshTask] is false when recreated after process death. */
+    fun start(freshTask: Boolean, intent: Intent?) {
+        if (intent != null) pendingIntent = intent
+        if (started) {
+            pendingIntent?.let { pendingIntent = null; handleIntent(it) }
+            return
+        }
+        started = true
+        viewModelScope.launch {
+            val current = container.settingsStore.current()
+            if (freshTask && current.clearOnExit.isNotEmpty()) clearData(current.clearOnExit)
+            val saved = if (current.restoreTabs) withContext(Dispatchers.IO) { files.load() } else null
+            if (!current.restoreTabs) files.clear()
+            var state = saved ?: TabsState()
+            if (ClearableData.HISTORY in current.clearOnExit && freshTask) state = TabReducer.clearRecentlyClosed(state)
+            if (state.normalTabs.isEmpty()) state = TabReducer.open(state, newTabModel(NEW_TAB_URL, private = false))
+            mutableTabs.value = state
+            val ids = state.normalTabs.map { it.id }
+            viewModelScope.launch {
+                ids.forEach { id -> withContext(Dispatchers.IO) { files.loadThumbnail(id) }?.let { thumbnails[id] = it } }
+            }
+            // Give the filter engine a moment so the first restored page is protected too.
+            withTimeoutOrNull(2_500) { container.blocker.ready.await() }
+            restored = true
+            pendingIntent?.let { pendingIntent = null; handleIntent(it) }
+            activate()
+        }
+    }
+
+    fun handleIntent(intent: Intent) {
+        if (!restored) {
+            pendingIntent = intent
+            return
+        }
+        // Recreation from recents re-delivers the original intent; do not open it twice.
+        if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
+        val input = when (intent.action) {
+            Intent.ACTION_VIEW -> intent.data?.toString()?.takeIf { it.startsWith("http://", true) || it.startsWith("https://", true) }
+            Intent.ACTION_SEND -> intent.getStringExtra(Intent.EXTRA_TEXT)?.let { text -> URL_IN_TEXT.find(text)?.value ?: text }
+            Intent.ACTION_WEB_SEARCH -> intent.getStringExtra("query")?.let { "? $it" }
+            else -> null
+        }?.take(8_000) ?: return
+        val result = omnibox.classify(input, SearchEngines.all(settings), SearchEngines.selected(settings))
+        if (result is OmniboxResult.Navigate || result is OmniboxResult.Search) {
+            openExternalUrl(result.url)
+        }
+    }
+
+    private fun openExternalUrl(url: String) {
+        val state = mutableTabs.value
+        val selected = state.selected
+        val id = if (selected != null && !selected.isPrivate && UrlDisplay.isNewTab(selected.url) && sessions[selected.id] == null) {
+            load(url, selected.id)
+            selected.id
+        } else {
+            newTab(url, private = false)
+        }
+        if (id != null) fromOutside[id] = true
+    }
+
+    fun onStop(playingInBackground: Boolean) {
+        captureThumbnail()
+        files.save(mutableTabs.value)
+        sessions.forEach { (id, session) ->
+            val tab = mutableTabs.value.tab(id) ?: return@forEach
+            if (!tab.isPrivate && !UrlDisplay.isNewTab(tab.url)) {
+                session.saveState()?.let { files.saveState(id, tab.url, it) }
+            }
+            val playing = session.state.value.media.playing
+            if (playing && !playingInBackground) session.sendMediaCommand("pause")
+            session.setActive(playing && playingInBackground)
+        }
+        engine.flush()
+        viewModelScope.launch { flushStats() }
+    }
+
+    fun onStart() {
+        mutableSession.value?.setActive(true)
+    }
+
+    fun onTrimMemory() {
+        sessions.keys.filter { it != mutableTabs.value.selectedId }
+            .filter { sessions[it]?.state?.value?.media?.playing != true }
+            .forEach { release(it, keepState = true) }
+    }
+
+    override fun onCleared() {
+        sessions.values.toList().forEach { it.destroy() }
+        sessions.clear()
+        engine.serviceWorkerInterceptor = null
+    }
+
+    // ---- Tabs ----
+
+    private fun newId() = UUID.randomUUID().toString()
+
+    private fun newTabModel(url: String, private: Boolean, openerId: String? = null): Tab {
+        val now = System.currentTimeMillis()
+        return Tab(newId(), url, isPrivate = private, openerId = openerId, createdAt = now, lastActiveAt = now)
+    }
+
+    fun newTab(url: String = NEW_TAB_URL, private: Boolean = mutableTabs.value.privateMode, select: Boolean = true, openerId: String? = null): String? {
+        if (private && !engine.capabilities.privateProfiles) {
+            message = UiMessage("Private tabs need a newer Android System WebView")
+            return null
+        }
+        if (select) captureThumbnail()
+        val target = if (UrlDisplay.isNewTab(url)) NEW_TAB_URL else prepare(url)
+        val tab = newTabModel(target, private, openerId)
+        mutableTabs.update {
+            TabReducer.enforceLimit(TabReducer.open(it, tab, select), private, settings.maxTabs, tab.createdAt)
+        }
+        releaseOrphans()
+        if (select) {
+            activate()
+        } else if (!UrlDisplay.isNewTab(target)) {
+            createSessionFor(tab)?.setActive(false)
+        }
+        return tab.id
+    }
+
+    fun select(id: String) {
+        if (id != mutableTabs.value.selectedId) captureThumbnail()
+        mutableTabs.update { TabReducer.select(it, id, System.currentTimeMillis()) }
+        activate()
+    }
+
+    fun selectNeighbour(offset: Int): Boolean {
+        val next = mutableTabs.value.neighbour(offset) ?: return false
+        select(next.id)
+        return true
+    }
+
+    fun setPrivateMode(private: Boolean) {
+        captureThumbnail()
+        mutableTabs.update { TabReducer.setMode(it, private) }
+        activate()
+    }
+
+    fun closeTab(id: String, announce: Boolean = true) {
+        val tab = mutableTabs.value.tab(id) ?: return
+        release(id, keepState = true)
+        applyClose { TabReducer.close(it, id, System.currentTimeMillis()) }
+        if (announce && !UrlDisplay.isNewTab(tab.url)) message = UiMessage("Tab closed", "Undo", ::undoClose)
+    }
+
+    fun closeOthers(id: String) {
+        mutableTabs.value.tab(id)?.let { keep ->
+            mutableTabs.value.tabsOf(keep.isPrivate).filter { it.id != id && !it.pinned }.forEach { release(it.id, keepState = true) }
+        }
+        applyClose { TabReducer.closeOthers(it, id, System.currentTimeMillis()) }
+        message = UiMessage("Other tabs closed", "Undo", ::undoClose)
+    }
+
+    fun closeAll(private: Boolean) {
+        mutableTabs.value.tabsOf(private).filter { private || !it.pinned }.forEach { release(it.id, keepState = true) }
+        applyClose { TabReducer.closeAll(it, private, System.currentTimeMillis()) }
+        message = UiMessage(if (private) "Private tabs closed" else "All tabs closed", "Undo", ::undoClose)
+    }
+
+    private fun applyClose(transform: (TabsState) -> TabsState) {
+        val hadPrivate = mutableTabs.value.privateTabs.isNotEmpty()
+        mutableTabs.update(transform)
+        releaseOrphans()
+        if (hadPrivate && mutableTabs.value.privateTabs.isEmpty()) {
+            engine.endPrivateSession()
+            container.downloads.endPrivateSession()
+        }
+        activate()
+    }
+
+    fun undoClose() {
+        mutableTabs.update { TabReducer.undo(it, System.currentTimeMillis()) }
+        activate()
+    }
+
+    fun reopenClosed(closedId: String) {
+        mutableTabs.update { TabReducer.reopen(it, closedId, newId(), System.currentTimeMillis()) }
+        activate()
+    }
+
+    fun duplicate(id: String) {
+        captureThumbnail()
+        mutableTabs.update { TabReducer.duplicate(it, id, newId(), System.currentTimeMillis()) }
+        activate()
+    }
+
+    fun setPinned(id: String, pinned: Boolean) = mutableTabs.update { TabReducer.setPinned(it, id, pinned) }
+
+    fun moveTab(id: String, toIndex: Int) = mutableTabs.update { TabReducer.move(it, id, toIndex) }
+
+    fun createGroup(name: String, tabId: String) {
+        val tab = mutableTabs.value.tab(tabId) ?: return
+        val group = TabGroup(newId(), name, mutableTabs.value.groups.size % 5, tab.isPrivate)
+        mutableTabs.update { TabReducer.createGroup(it, group, listOf(tabId)) }
+    }
+
+    fun setGroup(tabId: String, groupId: String?) = mutableTabs.update { TabReducer.setGroup(it, tabId, groupId) }
+    fun renameGroup(groupId: String, name: String) = mutableTabs.update { TabReducer.renameGroup(it, groupId, name) }
+    fun ungroup(groupId: String) = mutableTabs.update { TabReducer.ungroup(it, groupId) }
+
+    fun clearRecentlyClosed() = mutableTabs.update { TabReducer.clearRecentlyClosed(it) }
+
+    fun captureThumbnail() {
+        val tab = mutableTabs.value.selected ?: return
+        val session = sessions[tab.id] ?: return
+        if (UrlDisplay.isNewTab(tab.url) || ownErrors.containsKey(tab.id)) {
+            thumbnails.remove(tab.id)
+            return
+        }
+        val bitmap = session.captureThumbnail(360) ?: return
+        thumbnails[tab.id] = bitmap
+        if (!tab.isPrivate) files.saveThumbnail(tab.id, bitmap)
+    }
+
+    // ---- Sessions ----
+
+    private fun activate() {
+        if (!restored) return
+        val tab = mutableTabs.value.selected
+        val previous = mutableSession.value
+        val next = tab?.let { sessions[it.id] ?: if (needsSession(it)) createSessionFor(it) else null }
+        if (previous != null && previous !== next && previous in tabIds) previous.setActive(previous.state.value.media.playing)
+        next?.setActive(true)
+        mutableSession.value = next
+        if (previous !== next) {
+            toolbarCollapsed = false
+            pullDistance = 0f
+        }
+        suspendExcess()
+    }
+
+    private fun needsSession(tab: Tab) =
+        ownErrors[tab.id]?.kind != PageErrorKind.CRASHED &&
+            (!UrlDisplay.isNewTab(tab.url) || tab.id in savedStates)
+
+    private fun createSessionFor(tab: Tab): EngineSession? {
+        if (tab.isPrivate && !engine.capabilities.privateProfiles) return null
+        val policy = policyFor(tab.url)
+        val profile = if (tab.isPrivate) ProfileKind.PRIVATE else ProfileKind.NORMAL
+        val created = engine.createSession(hostContext, profile, configFor(tab, policy), this)
+        sessions[tab.id] = created
+        tabIds[created] = tab.id
+        pages[created] = PageContext(policy).also { it.pending = tab.url }
+        installCosmetics(created)
+        val state = savedStates.remove(tab.id)?.takeIf { it.first == tab.url }?.second
+            ?: if (tab.isPrivate) null else files.loadState(tab.id, tab.url)
+        val restoredState = state != null && created.restoreState(state)
+        if (!restoredState && tab.url.isNotEmpty() && tab.url != NEW_TAB_URL) created.load(tab.url)
+        return created
+    }
+
+    private fun release(tabId: String, keepState: Boolean) {
+        val session = sessions.remove(tabId) ?: return
+        if (keepState) {
+            val tab = mutableTabs.value.tab(tabId)
+            if (tab != null) session.saveState()?.let { savedStates[tabId] = tab.url to it }
+        }
+        forget(session)
+        session.destroy()
+    }
+
+    private fun forget(session: EngineSession) {
+        tabIds.remove(session)
+        pages.remove(session)
+        popupOpeners.remove(session)
+        uncommittedPopups.remove(session)
+        dialogCounts.remove(session)
+        suppressedDialogs.remove(session)
+        prompts.filter { it.session === session }.forEach {
+            it.dismiss()
+            prompts.remove(it)
+        }
+        if (fullscreen?.session === session) fullscreen = null
+        if (contextTarget?.first === session) contextTarget = null
+        if (mutableSession.value === session) mutableSession.value = null
+        container.media.release(session)
+    }
+
+    private fun releaseOrphans() {
+        val live = mutableTabs.value.tabs.mapTo(HashSet()) { it.id }
+        sessions.keys.filter { it !in live }.forEach { release(it, keepState = false) }
+    }
+
+    private fun suspendExcess() {
+        val state = mutableTabs.value
+        val live = sessions.mapNotNull { (id, session) ->
+            val tab = state.tab(id) ?: return@mapNotNull null
+            LiveSession(id, tab.lastActiveAt, id == state.selectedId, session.state.value.media.playing, tab.pinned)
+        }
+        SuspensionPolicy.toSuspend(live, SuspensionPolicy.maxLiveSessions(settings.performance))
+            .forEach { release(it, keepState = true) }
+    }
+
+    // ---- Policy and configuration ----
+
+    fun policyFor(url: String): EffectivePolicy {
+        val host = hostOf(url)
+        return ProtectionPolicy.resolve(settings, host?.let { container.siteMap.value[it] }, host)
+    }
+
+    private fun configFor(tab: Tab, policy: EffectivePolicy): SessionConfig {
+        val desktop = tab.desktopMode || policy.desktopMode
+        val base = engine.defaultUserAgent(getApplication())
+        val userAgent = if (desktop) {
+            UserAgents.desktop(base)
+        } else {
+            when (settings.userAgentProfile) {
+                UserAgentProfile.DEFAULT -> null
+                UserAgentProfile.DESKTOP_LINUX -> UserAgents.desktop(base)
+                UserAgentProfile.DESKTOP_MAC -> UserAgents.desktop(base, UserAgents.MAC)
+                UserAgentProfile.IPHONE -> UserAgents.IPHONE
+                UserAgentProfile.CUSTOM -> settings.customUserAgent.trim().ifEmpty { null }
+            }
+        }
+        return SessionConfig(
+            javaScript = policy.javaScript,
+            thirdPartyCookies = !policy.toggles.blockThirdPartyCookies,
+            desktopMode = desktop,
+            userAgentOverride = userAgent,
+            textZoom = (settings.textZoomPercent * policy.zoomPercent / 100).coerceIn(50, 300),
+            forceZoom = settings.forceEnableZoom,
+            darken = settings.websiteDarkMode,
+            safeBrowsing = policy.toggles.safeBrowsing,
+        )
+    }
+
+    private fun reconfigureAll() {
+        sessions.forEach { (id, session) ->
+            val tab = mutableTabs.value.tab(id) ?: return@forEach
+            val page = pages[session] ?: return@forEach
+            val url = page.committed ?: tab.url
+            val before = page.policy
+            page.policy = policyFor(url)
+            session.configure(configFor(tab, page.policy))
+            installCosmetics(session)
+            if (session === mutableSession.value && before != page.policy && url.startsWith("http")) session.reload()
+        }
+        suspendExcess()
+    }
+
+    private fun installCosmetics(session: EngineSession) {
+        val disabled = container.siteMap.value.values.filter { it.blockingEnabled == false }.mapTo(HashSet()) { it.host }
+        disabled += settings.allowlist
+        val enabled = ProtectionPolicy.toggles(settings.protection, settings.customProtection).cosmeticFiltering
+        val script = if (enabled) cosmetics.documentStartScript(container.blocker.engine.value, disabled) else null
+        session.setDocumentStartScript(script)
+    }
+
+    private fun applyCosmetics(session: EngineSession, url: String) {
+        val page = pages[session] ?: return
+        if (!page.policy.javaScript || !url.startsWith("http")) return
+        val enabled = page.policy.blockingEnabled && page.policy.toggles.cosmeticFiltering
+        session.evaluate(
+            cosmetics.pageScript(container.blocker.engine.value, url, enabled, engine.capabilities.documentStartScripts),
+        )
+    }
+
+    // ---- Navigation ----
+
+    /** Address-bar submission. */
+    fun submit(input: String) {
+        when (val result = omnibox.classify(input, SearchEngines.all(settings), SearchEngines.selected(settings))) {
+            null -> Unit
+            is OmniboxResult.External -> askExternal(result.url, mutableSession.value)
+            is OmniboxResult.Internal -> if (UrlDisplay.isNewTab(result.url)) goHome()
+            else -> load(result.url)
+        }
+    }
+
+    /** Applies tracking-parameter removal and HTTPS upgrading to a top-level URL. */
+    private fun prepare(url: String): String {
+        val toggles = policyFor(url).toggles
+        var target = if (toggles.stripTrackingParams) TrackingParams.strip(url) else url
+        if (HttpsPolicy.shouldUpgrade(target, toggles.httpsMode, httpAllowedHosts) && upgrades.recordUpgrade(target)) {
+            val secure = HttpsPolicy.upgrade(target)
+            httpsFallbacks[secure] = target
+            if (httpsFallbacks.size > 64) httpsFallbacks.remove(httpsFallbacks.keys.first())
+            pendingUpgrades.incrementAndGet()
+            target = secure
+        }
+        return target
+    }
+
+    fun load(url: String, tabId: String? = mutableTabs.value.selectedId) {
+        val tab = tabId?.let { mutableTabs.value.tab(it) }
+        if (tab == null) {
+            newTab(url)
+            return
+        }
+        val target = prepare(url)
+        ownErrors.remove(tab.id)
+        if (UrlDisplay.isNewTab(tab.url) && !UrlDisplay.isNewTab(target) && sessions[tab.id]?.state?.value?.canGoBack != true) {
+            fromHome[tab.id] = true
+        }
+        mutableTabs.update { TabReducer.update(it, tab.id, url = target, title = "") }
+        val existing = sessions[tab.id]
+        if (existing == null) {
+            savedStates.remove(tab.id)
+            if (tab.id == mutableTabs.value.selectedId) activate()
+            else createSessionFor(tab.copy(url = target))?.setActive(false)
+        } else {
+            val page = pages[existing] ?: return
+            page.policy = policyFor(target)
+            page.pending = target
+            existing.configure(configFor(tab, page.policy))
+            existing.load(target)
+        }
+    }
+
+    fun goHome() {
+        val tab = mutableTabs.value.selected ?: run {
+            newTab()
+            return
+        }
+        ownErrors.remove(tab.id)
+        if (sessions[tab.id] != null && !UrlDisplay.isNewTab(tab.url)) load("about:blank")
+    }
+
+    val canGoBackInTab: Boolean
+        get() {
+            val tab = mutableTabs.value.selected ?: return false
+            return page.value.canGoBack || (fromHome[tab.id] == true && !UrlDisplay.isNewTab(tab.url))
+        }
+
+    /** Handles Back inside the browser. Returns false to let Android leave the app. */
+    fun goBack(): Boolean {
+        val tab = mutableTabs.value.selected ?: return false
+        val current = mutableSession.value
+        if (current != null && revealPreviousPage(tab, current)) return true
+        if (current != null && current.state.value.canGoBack) {
+            ownErrors.remove(tab.id)
+            current.goBack()
+            return true
+        }
+        if (fromHome[tab.id] == true && !UrlDisplay.isNewTab(tab.url)) {
+            release(tab.id, keepState = false)
+            fromHome.remove(tab.id)
+            ownErrors.remove(tab.id)
+            mutableTabs.update { TabReducer.update(it, tab.id, url = NEW_TAB_URL, title = "") }
+            activate()
+            return true
+        }
+        if (fromOutside[tab.id] == true) {
+            closeTab(tab.id, announce = false)
+            return false
+        }
+        val opener = tab.openerId?.let { mutableTabs.value.tab(it) }
+        if (opener != null) {
+            closeTab(tab.id, announce = false)
+            select(opener.id)
+            return true
+        }
+        return false
+    }
+
+    /** An error shown over a page that is still loaded only needs to be dismissed. */
+    private fun revealPreviousPage(tab: Tab, current: EngineSession): Boolean {
+        val own = ownErrors[tab.id]
+        val shown = current.state.value.url
+        // HTTPS-only blocked a link before it loaded, so the page it was on is still there.
+        val blockedLink = own?.kind == PageErrorKind.HTTPS_ONLY && current.state.value.error == null &&
+            shown.isNotEmpty() && shown.substringAfter("://") != own.url.substringAfter("://")
+        if (!blockedLink && !current.dismissError()) return false
+        ownErrors.remove(tab.id)
+        mutableTabs.update { TabReducer.update(it, tab.id, url = current.state.value.url) }
+        return true
+    }
+
+    /** The error page's "Go back" button. */
+    fun leaveErrorPage() {
+        if (!goBack()) goHome()
+    }
+
+    fun goForward() {
+        mutableSession.value?.goForward()
+    }
+
+    fun reload() {
+        val tab = mutableTabs.value.selected ?: return
+        val error = ownErrors.remove(tab.id)
+        val current = mutableSession.value
+        when {
+            current == null -> activate()
+            error != null && error.url.isNotEmpty() -> load(error.url)
+            else -> current.reload()
+        }
+    }
+
+    fun stop() {
+        mutableSession.value?.stop()
+    }
+
+    /** Loads an HTTP page the user explicitly accepted while in HTTPS-only mode. */
+    fun allowHttp(url: String) {
+        val host = hostOf(url) ?: return
+        httpAllowedHosts.add(host)
+        load(url)
+    }
+
+    fun toggleDesktopMode() {
+        val tab = mutableTabs.value.selected ?: return
+        val enabled = !tab.desktopMode
+        mutableTabs.update { TabReducer.setDesktopMode(it, tab.id, enabled) }
+        val current = mutableSession.value ?: return
+        val updated = tab.copy(desktopMode = enabled)
+        current.configure(configFor(updated, pages[current]?.policy ?: policyFor(tab.url)))
+        current.reload()
+    }
+
+    // ---- Page features ----
+
+    fun blockedOnPage(): Int = mutableSession.value?.let { pages[it]?.blocked } ?: 0
+    fun adsOnPage(): Int = mutableSession.value?.let { pages[it]?.ads?.get() } ?: 0
+    fun trackersOnPage(): Int = mutableSession.value?.let { pages[it]?.trackers?.get() } ?: 0
+
+    fun toggleBookmark() {
+        val tab = mutableTabs.value.selected ?: return
+        if (UrlDisplay.isNewTab(tab.url)) return
+        viewModelScope.launch {
+            val existing: Bookmark? = container.bookmarks.find(tab.url)
+            if (existing != null) {
+                container.bookmarks.delete(existing.id)
+                message = UiMessage("Bookmark removed")
+            } else {
+                container.bookmarks.add(UrlDisplay.titleOr(tab.title, tab.url), tab.url)
+                message = UiMessage("Bookmarked")
+            }
+        }
+    }
+
+    fun updateSite(host: String, transform: (SiteSettings) -> SiteSettings) {
+        val current = container.siteMap.value[host] ?: SiteSettings(host)
+        viewModelScope.launch { container.siteSettings.save(transform(current)) }
+    }
+
+    fun setSiteBlocking(host: String, enabled: Boolean) {
+        val allowlisted = ProtectionPolicy.isAllowlisted(host, settings.allowlist)
+        if (enabled && allowlisted) {
+            container.updateSettings { it.copy(allowlist = it.allowlist.filterNot { entry -> entry == host || host.endsWith(".$entry") }.toSet()) }
+        }
+        updateSite(host) { it.copy(blockingEnabled = if (enabled) null else false) }
+    }
+
+    suspend fun clearData(what: Set<ClearableData>, since: Long = 0) {
+        if (ClearableData.HISTORY in what) {
+            if (since <= 0) container.history.clear() else container.history.deleteSince(since)
+            clearRecentlyClosed()
+        }
+        engine.clearBrowsingData(
+            cookies = ClearableData.COOKIES in what,
+            cache = ClearableData.CACHE in what,
+            storage = ClearableData.SITE_STORAGE in what,
+            context = hostContext,
+        )
+        if (ClearableData.PERMISSIONS in what) {
+            container.siteMap.value.values.forEach { site ->
+                container.siteSettings.save(site.copy(camera = null, microphone = null, location = null, protectedMedia = null))
+            }
+        }
+        if (ClearableData.DOWNLOAD_RECORDS in what) container.downloadRecords.clearFinished()
+        if (ClearableData.CACHE in what) thumbnails.keys.toList().forEach { thumbnails.remove(it) }
+    }
+
+    // ---- Downloads ----
+
+    fun requestDownload(session: EngineSession?, request: DownloadRequest) {
+        val fileName = FileNames.resolve(request.url, request.contentDisposition, request.mimeType)
+        val dangerous = DangerousFiles.isDangerous(fileName, request.mimeType)
+        val private = session?.profile == ProfileKind.PRIVATE
+        if (!settings.confirmDownloads && !dangerous) {
+            startDownload(session, request, fileName, private)
+        } else {
+            prompts.add(Prompt.Download(session, request, fileName, dangerous, private))
+        }
+    }
+
+    fun answerDownload(prompt: Prompt.Download, fileName: String?) {
+        prompts.remove(prompt)
+        if (fileName != null) {
+            val safe = FileNames.sanitize(fileName).ifEmpty { prompt.fileName }
+            startDownload(prompt.session, prompt.request, safe, prompt.private)
+        }
+    }
+
+    private fun startDownload(session: EngineSession?, request: DownloadRequest, fileName: String, private: Boolean) {
+        val permission = container.downloads.requiredPermission()
+        val activity = bridge
+        if (permission != null && activity != null) {
+            activity.requestPermissions(listOf(permission)) { granted ->
+                if (permission in granted) beginDownload(session, request, fileName, private)
+                else message = UiMessage("Storage permission is needed to save downloads")
+            }
+        } else {
+            beginDownload(session, request, fileName, private)
+        }
+    }
+
+    private fun beginDownload(session: EngineSession?, request: DownloadRequest, fileName: String, private: Boolean) {
+        if (request.url.startsWith("blob:")) {
+            saveBlob(session, request, fileName, private)
+            return
+        }
+        bridge?.ensureNotificationPermission()
+        container.downloads.enqueue(request, fileName, private)
+        message = UiMessage("Downloading $fileName")
+    }
+
+    /** blob: URLs only exist inside the page, so the page reads them and hands the bytes back. */
+    private fun saveBlob(session: EngineSession?, request: DownloadRequest, fileName: String, private: Boolean) {
+        if (session == null || session !in tabIds) {
+            message = UiMessage("The page that created this file is closed")
+            return
+        }
+        val script = """
+            (function(u){try{
+              var x=new XMLHttpRequest();x.open('GET',u,false);x.overrideMimeType('text/plain; charset=x-user-defined');x.send();
+              var t=x.responseText;if(t.length>$MAX_BLOB)return 'too-large';var b='';
+              for(var i=0;i<t.length;i+=32768){var c=t.slice(i,i+32768),a=new Array(c.length);for(var j=0;j<c.length;j++)a[j]=c.charCodeAt(j)&255;b+=String.fromCharCode.apply(null,a);}
+              return 'ok:'+btoa(b);
+            }catch(e){return null;}})(${JSONObject.quote(request.url)})
+        """.trimIndent()
+        session.evaluate(script) { raw ->
+            val value = raw?.let { runCatching { JSONTokener(it).nextValue() as? String }.getOrNull() }
+            when {
+                value == "too-large" -> message = UiMessage("This file is too large to save from the page")
+                value == null || !value.startsWith("ok:") -> message = UiMessage("The page did not let EVO read this file")
+                else -> {
+                    val bytes = Base64.decode(value.substring(3), Base64.DEFAULT)
+                    container.downloads.saveBytes(fileName, request.mimeType, bytes, request.url, private)
+                    message = UiMessage("Saving $fileName")
+                }
+            }
+        }
+    }
+
+    // ---- External apps ----
+
+    fun askExternal(url: String, session: EngineSession?) {
+        if (prompts.any { it is Prompt.External }) return
+        val target = ExternalLinks.resolve(hostContext, url)
+        if (target.intent == null) {
+            val fallback = target.fallbackUrl
+            if (fallback != null) load(fallback) else message = UiMessage("EVO can't open this link")
+            return
+        }
+        prompts.add(Prompt.External(session, url, target.appName, target.intent, target.fallbackUrl))
+    }
+
+    fun answerExternal(prompt: Prompt.External, open: Boolean) {
+        prompts.remove(prompt)
+        if (!open) return
+        val intent = prompt.intent ?: return
+        if (bridge?.launch(intent) != true) {
+            val fallback = prompt.fallbackUrl
+            if (fallback != null) load(fallback) else message = UiMessage("No app can open this link")
+        }
+    }
+
+    // ---- Permissions, dialogs ----
+
+    fun answerPermission(prompt: Prompt.Permission, allow: Boolean, remember: Boolean) {
+        prompts.remove(prompt)
+        if (remember && prompt.session.profile == ProfileKind.NORMAL) {
+            val decision = if (allow) PermissionDecision.ALLOW else PermissionDecision.BLOCK
+            updateSite(prompt.host) { site ->
+                prompt.asking.fold(site) { current, permission ->
+                    when (permission) {
+                        WebPermission.CAMERA -> current.copy(camera = decision)
+                        WebPermission.MICROPHONE -> current.copy(microphone = decision)
+                        WebPermission.LOCATION -> current.copy(location = decision)
+                        WebPermission.PROTECTED_MEDIA -> current.copy(protectedMedia = decision)
+                    }
+                }
+            }
+        }
+        val allowed = prompt.request.permissions.filter { decisionFor(prompt.host, it) == PermissionDecision.ALLOW }
+        val grant = if (allow) (allowed + prompt.asking).distinct() else allowed
+        if (grant.isEmpty()) prompt.request.deny() else grantWithSystem(prompt.request, grant)
+    }
+
+    private fun decisionFor(host: String, permission: WebPermission): PermissionDecision {
+        val site = container.siteMap.value[host]
+        return when (permission) {
+            WebPermission.CAMERA -> site?.camera ?: settings.cameraDefault
+            WebPermission.MICROPHONE -> site?.microphone ?: settings.microphoneDefault
+            WebPermission.LOCATION -> site?.location ?: settings.locationDefault
+            WebPermission.PROTECTED_MEDIA -> site?.protectedMedia ?: PermissionDecision.ASK
+        }
+    }
+
+    private fun androidPermissions(permission: WebPermission): List<String> = when (permission) {
+        WebPermission.CAMERA -> listOf(Manifest.permission.CAMERA)
+        WebPermission.MICROPHONE -> listOf(Manifest.permission.RECORD_AUDIO)
+        WebPermission.LOCATION -> listOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+        WebPermission.PROTECTED_MEDIA -> emptyList()
+    }
+
+    private fun grantWithSystem(request: PermissionPrompt, permissions: List<WebPermission>) {
+        val needed = permissions.flatMap(::androidPermissions)
+        val activity = bridge
+        if (needed.isEmpty()) {
+            request.grant(permissions)
+        } else if (activity == null) {
+            request.deny()
+        } else {
+            activity.requestPermissions(needed) { granted ->
+                val usable = permissions.filter { p -> androidPermissions(p).let { it.isEmpty() || it.any(granted::contains) } }
+                if (usable.isEmpty()) {
+                    request.deny()
+                    message = UiMessage("Android permission was not granted")
+                } else {
+                    request.grant(usable)
+                }
+            }
+        }
+    }
+
+    fun answerJs(prompt: Prompt.Js, value: String?, accepted: Boolean, suppress: Boolean) {
+        prompts.remove(prompt)
+        if (suppress) suppressedDialogs.add(prompt.session)
+        if (accepted) prompt.request.confirm(value) else prompt.request.cancel()
+    }
+
+    fun answerAuth(prompt: Prompt.Auth, user: String?, password: String) {
+        prompts.remove(prompt)
+        if (user != null) prompt.request.proceed(user, password) else prompt.request.cancel()
+    }
+
+    fun dismissFullscreen() {
+        fullscreen?.exit?.invoke()
+        fullscreen = null
+    }
+
+    // ---- Engine callbacks ----
+
+    override fun intercept(session: EngineSession, request: ResourceRequest): InterceptDecision {
+        val page = pages[session] ?: return InterceptDecision.Allow
+        val category = filter.decide(page, request) ?: return InterceptDecision.Allow
+        count(page, category)
+        return InterceptDecision.Block
+    }
+
+    private fun count(page: PageContext?, category: BlockCategory) {
+        if (category == BlockCategory.TRACKERS) {
+            page?.trackers?.incrementAndGet()
+            pendingTrackers.incrementAndGet()
+        } else {
+            page?.ads?.incrementAndGet()
+            pendingAds.incrementAndGet()
+        }
+        blockedTick.update { it + 1 }
+    }
+
+    private fun interceptServiceWorker(request: ResourceRequest): InterceptDecision {
+        val referrer = request.headers.entries.firstOrNull { it.key.equals("Referer", true) }?.value
+            ?: return InterceptDecision.Allow
+        val page = PageContext(policyFor(referrer)).apply { committed = referrer }
+        val category = filter.decide(page, request.copy(isMainFrame = false)) ?: return InterceptDecision.Allow
+        count(null, category)
+        return InterceptDecision.Block
+    }
+
+    private suspend fun flushStats() {
+        val ads = pendingAds.getAndSet(0)
+        val trackers = pendingTrackers.getAndSet(0)
+        val secured = pendingUpgrades.getAndSet(0)
+        container.stats.add(LocalDate.now().toEpochDay(), ads, trackers, secured)
+    }
+
+    private fun tabFor(session: EngineSession): Tab? = tabIds[session]?.let { mutableTabs.value.tab(it) }
+
+    override fun onNavigationRequest(session: EngineSession, url: String, isMainFrame: Boolean, isRedirect: Boolean, hasGesture: Boolean): Boolean {
+        val tab = tabFor(session) ?: return false
+        when (ExternalSchemes.classify(url, isMainFrame)) {
+            SchemeAction.BLOCK -> {
+                if (isMainFrame) message = UiMessage("Blocked an unsafe link")
+                return true
+            }
+            SchemeAction.EXTERNAL -> {
+                if (hasGesture || (isRedirect && isMainFrame)) askExternal(url, session)
+                return true
+            }
+            SchemeAction.LOAD -> Unit
+        }
+        if (!isMainFrame) return false
+        val page = pages[session] ?: return false
+        if (blockPopupNavigation(session, url)) return true
+        val target = prepare(url)
+        if (target != url) {
+            load(target, tab.id)
+            return true
+        }
+        val policy = policyFor(url)
+        if (policy.toggles.httpsMode == HttpsMode.HTTPS_ONLY && HttpsPolicy.shouldUpgrade(url, HttpsMode.HTTPS_ONLY, httpAllowedHosts)) {
+            // The secure server sent us back to HTTP: refuse instead of looping.
+            ownErrors[tab.id] = PageError(PageErrorKind.HTTPS_ONLY, url)
+            session.stop()
+            return true
+        }
+        page.policy = policy
+        page.pending = url
+        session.configure(configFor(tab, policy))
+        return false
+    }
+
+    private fun blockPopupNavigation(session: EngineSession, url: String): Boolean {
+        val opener = popupOpeners[session] ?: return false
+        if (url == "about:blank") return false
+        popupOpeners.remove(session)
+        val blocked = policyFor(opener).toggles.blockPopups && container.blocker.engine.value.matchPopup(url, opener) != null
+        if (blocked) {
+            count(pages[session], BlockCategory.ADS)
+            val tabId = tabIds[session]
+            handler.post {
+                if (tabId != null) closeTab(tabId, announce = false)
+                message = UiMessage("Popup blocked")
+            }
+        }
+        return blocked
+    }
+
+    override fun onPageStarted(session: EngineSession, url: String) {
+        val tab = tabFor(session) ?: return
+        val page = pages[session] ?: return
+        if (blockPopupNavigation(session, url)) {
+            session.stop()
+            return
+        }
+        page.committed = url
+        page.pending = null
+        page.resetCounts()
+        page.policy = policyFor(url)
+        session.configure(configFor(tab, page.policy))
+        if (!(url == "about:blank" && tab.url.isEmpty())) mutableTabs.update { TabReducer.update(it, tab.id, url = url) }
+        if (ownErrors[tab.id]?.url != url) ownErrors.remove(tab.id)
+        readerAvailable.remove(tab.id)
+        dialogCounts.remove(session)
+        if (session === mutableSession.value) toolbarCollapsed = false
+        blockedTick.update { it + 1 }
+    }
+
+    override fun onPageCommitted(session: EngineSession, url: String) {
+        uncommittedPopups.remove(session)
+        applyCosmetics(session, url)
+    }
+
+    override fun onPageFinished(session: EngineSession, url: String) {
+        val tab = tabFor(session) ?: return
+        applyCosmetics(session, url)
+        val state = session.state.value
+        if (!url.startsWith("http") || state.error != null || ownErrors.containsKey(tab.id)) return
+        if (!tab.isPrivate) viewModelScope.launch { container.history.record(url, state.title) }
+        if (pages[session]?.policy?.javaScript == true) {
+            session.evaluate(ArticleExtractor.probeScript) { result -> readerAvailable[tab.id] = result == "true" }
+        }
+        if (session === mutableSession.value) {
+            handler.postDelayed({ if (session === mutableSession.value) captureThumbnail() }, 900)
+        }
+    }
+
+    override fun onVisited(session: EngineSession, url: String, isReload: Boolean) {
+        val tab = tabFor(session) ?: return
+        if (!(url == "about:blank" && tab.url.isEmpty())) mutableTabs.update { TabReducer.update(it, tab.id, url = url) }
+        val state = session.state.value
+        // Single-page apps change the URL without loading a new document.
+        if (!state.loading && !isReload && !tab.isPrivate && url.startsWith("http")) {
+            viewModelScope.launch { container.history.record(url, state.title) }
+        }
+    }
+
+    override fun onTitle(session: EngineSession, url: String, title: String) {
+        val tab = tabFor(session) ?: return
+        mutableTabs.update { TabReducer.update(it, tab.id, title = title) }
+        if (!tab.isPrivate) viewModelScope.launch { container.history.updateTitle(url, title) }
+    }
+
+    override fun onLoadFailed(session: EngineSession, error: PageError): Boolean {
+        val tab = tabFor(session) ?: return false
+        val original = httpsFallbacks.remove(error.url) ?: return false
+        if (error.kind == PageErrorKind.OFFLINE || error.kind == PageErrorKind.DNS || error.kind == PageErrorKind.SAFE_BROWSING) return false
+        if (policyFor(original).toggles.httpsMode == HttpsMode.HTTPS_ONLY) {
+            ownErrors[tab.id] = PageError(PageErrorKind.HTTPS_ONLY, original, error.description)
+            handler.post { session.stop() }
+        } else {
+            hostOf(original)?.let(httpAllowedHosts::add)
+            handler.post {
+                mutableTabs.update { TabReducer.update(it, tab.id, url = original) }
+                session.load(original)
+                message = UiMessage("This site has no working HTTPS; loaded over HTTP")
+            }
+        }
+        return true
+    }
+
+    override fun onNewWindow(session: EngineSession, userGesture: Boolean): EngineSession? {
+        val opener = tabFor(session) ?: return null
+        val policy = pages[session]?.policy ?: return null
+        if (!userGesture && policy.toggles.blockPopups) {
+            message = UiMessage("Popup blocked")
+            return null
+        }
+        val select = !settings.openLinksInBackground && session === mutableSession.value
+        if (select) captureThumbnail()
+        val tab = newTabModel("", opener.isPrivate, opener.id)
+        val profile = if (opener.isPrivate) ProfileKind.PRIVATE else ProfileKind.NORMAL
+        val created = engine.createSession(hostContext, profile, configFor(tab, policy), this)
+        sessions[tab.id] = created
+        tabIds[created] = tab.id
+        pages[created] = PageContext(policy)
+        popupOpeners[created] = pages[session]?.committed ?: opener.url
+        uncommittedPopups.add(created)
+        installCosmetics(created)
+        mutableTabs.update { TabReducer.open(it, tab, select) }
+        if (select) activate() else message = UiMessage("Opened in a new tab", "Show") { select(tab.id) }
+        return created
+    }
+
+    override fun onCloseWindow(session: EngineSession) {
+        val tab = tabFor(session) ?: return
+        handler.post { closeTab(tab.id, announce = false) }
+    }
+
+    override fun onFileChooser(session: EngineSession, request: FileChooserRequest): Boolean =
+        session === mutableSession.value && bridge?.chooseFiles(request) == true
+
+    override fun onPermissionRequest(session: EngineSession, prompt: PermissionPrompt) {
+        val host = hostOf(prompt.origin) ?: prompt.origin
+        val decisions = prompt.permissions.associateWith { decisionFor(host, it) }
+        val asking = decisions.filterValues { it == PermissionDecision.ASK }.keys.toList()
+        val allowed = decisions.filterValues { it == PermissionDecision.ALLOW }.keys.toList()
+        when {
+            asking.isNotEmpty() && session === mutableSession.value -> prompts.add(Prompt.Permission(session, prompt, host, asking))
+            allowed.isNotEmpty() -> grantWithSystem(prompt, allowed)
+            else -> prompt.deny()
+        }
+    }
+
+    override fun onHttpAuth(session: EngineSession, request: HttpAuthRequest) {
+        prompts.add(Prompt.Auth(session, request))
+    }
+
+    override fun onDownload(session: EngineSession, request: DownloadRequest) {
+        requestDownload(session, request)
+        // A tab that was opened only to start a download is closed again.
+        if (session in uncommittedPopups && !request.url.startsWith("blob:")) {
+            tabIds[session]?.let { id -> handler.post { closeTab(id, announce = false) } }
+        }
+    }
+
+    override fun onEnterFullscreen(session: EngineSession, view: View, exit: () -> Unit) {
+        if (session !== mutableSession.value) {
+            exit()
+            return
+        }
+        fullscreen = Fullscreen(session, view, exit)
+    }
+
+    override fun onExitFullscreen(session: EngineSession) {
+        if (fullscreen?.session === session) fullscreen = null
+    }
+
+    override fun onJsDialog(session: EngineSession, dialog: JsDialogRequest) {
+        when {
+            session in suppressedDialogs -> dialog.cancel()
+            session !== mutableSession.value ->
+                if (dialog.type == JsDialogType.BEFORE_UNLOAD) dialog.confirm(null) else dialog.cancel()
+            else -> {
+                val count = (dialogCounts[session] ?: 0) + 1
+                dialogCounts[session] = count
+                prompts.add(Prompt.Js(session, dialog, offerSuppress = count > 2))
+            }
+        }
+    }
+
+    override fun onContextMenu(session: EngineSession, target: ContextTarget) {
+        contextTarget = session to target
+    }
+
+    override fun onRendererGone(session: EngineSession, crashed: Boolean) {
+        val tabId = tabIds[session] ?: return
+        val wasCurrent = session === mutableSession.value
+        sessions.remove(tabId)
+        forget(session)
+        val tab = mutableTabs.value.tab(tabId) ?: return
+        if (wasCurrent) {
+            ownErrors[tabId] = PageError(PageErrorKind.CRASHED, tab.url)
+        }
+    }
+
+    override fun onScroll(session: EngineSession, scrollY: Int, delta: Int) {
+        if (session !== mutableSession.value || !settings.collapseToolbarOnScroll) return
+        val density = getApplication<Application>().resources.displayMetrics.density
+        when {
+            scrollY <= 40 * density -> toolbarCollapsed = false
+            delta > 6 * density -> toolbarCollapsed = true
+            delta < -6 * density -> toolbarCollapsed = false
+        }
+    }
+
+    override fun onPull(session: EngineSession, distance: Float, released: Boolean) {
+        if (session !== mutableSession.value || !settings.pullToRefresh) return
+        val threshold = PULL_THRESHOLD_DP * getApplication<Application>().resources.displayMetrics.density
+        if (released) {
+            if (pullDistance >= threshold) session.reload()
+            pullDistance = 0f
+        } else {
+            pullDistance = distance
+        }
+    }
+
+    override fun onMediaStateChanged(session: EngineSession, media: MediaState) {
+        val tab = tabFor(session) ?: return
+        container.media.update(session, media, UrlDisplay.titleOr(tab.title, tab.url), UrlDisplay.hostLabel(tab.url), tab.isPrivate)
+    }
+
+    companion object {
+        const val PULL_THRESHOLD_DP = 110
+        private const val MAX_BLOB = 25 * 1024 * 1024
+        private val URL_IN_TEXT = Regex("https?://[^\\s]+")
+    }
+}
