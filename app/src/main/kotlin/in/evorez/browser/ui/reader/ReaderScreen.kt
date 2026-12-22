@@ -42,6 +42,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -350,7 +351,10 @@ private fun SwatchRow(title: String, colors: List<Long>, selected: Long, onPick:
                 Modifier.size(30.dp).clip(CircleShape).background(Color(value))
                     .border(if (value == selected) 3.dp else 1.dp, if (value == selected) Evo.colors.accent else Evo.colors.outline, CircleShape)
                     .clickable(role = Role.RadioButton) { onPick(value) }
-                    .semantics { contentDescription = "$title colour ${colors.indexOf(value) + 1}" },
+                    .semantics {
+                        contentDescription = "$title colour ${colors.indexOf(value) + 1}"
+                        this.selected = value == selected
+                    },
             )
         }
     }

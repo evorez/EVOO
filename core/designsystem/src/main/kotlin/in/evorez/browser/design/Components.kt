@@ -44,6 +44,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
@@ -210,7 +211,10 @@ fun Chip(text: String, selected: Boolean, onClick: () -> Unit, modifier: Modifie
             .background(if (selected) colors.accent.copy(alpha = 0.16f) else colors.text.copy(alpha = 0.05f))
             .border(1.dp, if (selected) colors.accent.copy(alpha = 0.55f) else Color.Transparent, CircleShape)
             .clickable(role = Role.Tab, onClick = onClick)
-            .semantics { role = Role.Tab }
+            .semantics {
+                role = Role.Tab
+                this.selected = selected
+            }
             .defaultMinSize(minHeight = 38.dp)
             .padding(horizontal = 14.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
