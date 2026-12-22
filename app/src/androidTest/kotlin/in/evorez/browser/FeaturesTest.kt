@@ -157,6 +157,16 @@ class FeaturesTest : BrowserTest() {
         assertFalse("EVO stayed unlocked behind the small window", unlockedBehindTheWindow)
     }
 
+    /** Otherwise a private tab's video would still be up after leaving private tabs at their lock. */
+    @Test
+    fun leavingATabEndsItsFullscreenVideo() {
+        load("/video", "Video")
+        tapElement("play")
+        waitFor("the video to fill the screen") { vm.fullscreen != null }
+        openNewTab()
+        waitFor("fullscreen to close") { vm.fullscreen == null }
+    }
+
     /** As the launcher icon does. Any other intent would replace the one the activity started with. */
     private fun reopenEvo(waitUntilDrawn: Boolean = true): String {
         val start = SystemClock.uptimeMillis()

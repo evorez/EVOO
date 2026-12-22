@@ -464,6 +464,8 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         val tab = mutableTabs.value.selected
         val previous = mutableSession.value
         val next = tab?.let { sessions[it.id] ?: if (needsSession(it)) createSessionFor(it) else null }
+        // A fullscreen video ends with its tab, so a private one can't stay up over normal tabs.
+        if (fullscreen != null && fullscreen?.session !== next) dismissFullscreen()
         if (previous != null && previous !== next && previous in tabIds) previous.setActive(previous.state.value.media.playing)
         next?.setActive(true)
         mutableSession.value = next
