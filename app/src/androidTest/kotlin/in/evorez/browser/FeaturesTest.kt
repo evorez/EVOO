@@ -125,16 +125,18 @@ class FeaturesTest : BrowserTest() {
             compose.onAllNodesWithContentDescription("Picture in picture").fetchSemanticsNodes().isNotEmpty()
         }
         compose.onNodeWithContentDescription("Picture in picture").performClick()
-        poll("picture-in-picture") { activity.isInPictureInPictureMode }
-
-        // Android can ignore a relaunch while the window is still moving into the corner, so ask
-        // again. Without -W: on Android 8 it waits forever for a window that is already visible.
         val attempts = mutableListOf<String>()
         var checks = 0
         try {
+            // Android flags the activity as soon as it asks. Wait until EVO is told the window has
+            // arrived: asked back before that, EVO hears of neither change and the flag sticks.
+            poll("picture-in-picture") { activity.inPictureInPicture }
+            Thread.sleep(1_000)
+
+            // Without -W: on Android 8 it waits forever for a window that is already visible.
             poll("EVO to fill the screen again") {
                 if (checks++ % 25 == 0) attempts += reopenEvo(waitUntilDrawn = false)
-                !activity.isInPictureInPictureMode
+                !activity.inPictureInPicture
             }
         } catch (e: IllegalStateException) {
             recordPictureInPictureState(attempts)
@@ -162,12 +164,17 @@ class FeaturesTest : BrowserTest() {
     /** What Android says when picture-in-picture doesn't give way, for the CI log. */
     private fun recordPictureInPictureState(attempts: List<String>) {
         val directory = InstrumentationRegistry.getArguments().getString("additionalTestOutputDir") ?: return
+        val app = "Activity destroyed=${activity.isDestroyed}, EVO in picture-in-picture=${activity.inPictureInPicture}, " +
+            "Android says ${activity.isInPictureInPictureMode}"
+        // Creations, relaunches and windowing changes, as the system logged them.
+        val events = shell("logcat -b events -d -v time").lines()
+            .filter { "wm_" in it && "in.evorez.browser" in it }
         val tasks = shell("dumpsys activity activities").lines().map { it.trim() }
-            .filter { line -> listOf("* Task{", "ResumedActivity", "mWindowingMode=").any { it in line } }
+            .filter { line -> listOf("* Task{", "ResumedActivity").any { it in line } }
         val log = shell("logcat -d -v time -t 3000").lines()
-            .filter { line -> listOf("Pip", "PictureInPicture", "Transition", "ANR in", "has died", "FATAL").any { it in line } }
+            .filter { line -> listOf("PipTransition", "PipTaskOrganizer", "ANR in", "has died", "FATAL", "elaunch").any { it in line } }
         File(directory, "device-info-pip-api${Build.VERSION.SDK_INT}.txt").writeText(
-            (listOf("Picture-in-picture didn't give way.") + attempts + tasks.take(20) + log.takeLast(30))
+            (listOf("Picture-in-picture didn't give way.", app) + attempts.take(3) + events.takeLast(25) + tasks.take(8) + log.takeLast(15))
                 .joinToString("\n") { it.take(200) }
                 .take(9_000) + "\n",
         )
