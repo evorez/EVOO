@@ -70,6 +70,7 @@ fun SettingsScreen(page: String?) {
             if (current != null) {
                 current.content(this, settings, update)
             } else {
+                DefaultBrowserRow()
                 pages.forEach { entry ->
                     ListRow(
                         entry.title, subtitle = entry.summary, glyph = entry.glyph, glyphTint = Evo.colors.accent,

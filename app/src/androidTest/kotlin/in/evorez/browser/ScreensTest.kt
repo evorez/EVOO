@@ -1,14 +1,19 @@
 package `in`.evorez.browser
 
+import android.app.role.RoleManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.os.Build
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.LargeTest
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.UiDevice
 import `in`.evorez.browser.model.BlurQuality
 import `in`.evorez.browser.model.ThemeId
 import java.io.File
+import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -33,6 +38,22 @@ class ScreensTest : BrowserTest() {
             if (title == "Content blocking") screenshot("14-blocking")
             tapIcon("Back")
         }
+    }
+
+    @Test
+    fun settingsShowWhetherEvoIsTheDefaultBrowser() {
+        assumeTrue("Browser roles need Android 10", Build.VERSION.SDK_INT >= 29)
+        // Android only grants the role to an app that qualifies as a browser. It isn't
+        // taken back: revoking a role can stop the app, and the test run with it.
+        UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+            .executeShellCommand("cmd role add-role-holder android.app.role.BROWSER ${activity.packageName}")
+        waitFor("the browser role") {
+            activity.getSystemService(RoleManager::class.java).isRoleHeld(RoleManager.ROLE_BROWSER)
+        }
+        openMenu()
+        tap("Settings")
+        waitForText("Links from other apps open in EVO")
+        screenshot("16-default-browser")
     }
 
     @Test
