@@ -2,8 +2,12 @@ package `in`.evorez.browser.blocker
 
 /**
  * Android's WebView does not tell us why a resource is requested, so the type is
- * inferred from the Accept header and file extension. Unknown requests are treated
- * as possible XHR, beacon or "other" loads.
+ * inferred from the headers and file extension. Unknown requests are treated as
+ * possible XHR, script or "other" loads.
+ *
+ * Never as possible pings: rules that only target pings cover whole hosts, even a
+ * site's own, and EasyPrivacy has one for every third party. Guessing would block
+ * any extensionless request they match, such as payment and sign-in scripts.
  */
 object RequestTypes {
     private val extensions = mapOf(
@@ -19,6 +23,11 @@ object RequestTypes {
 
     fun infer(url: String, headers: Map<String, String>, isMainFrame: Boolean): Int {
         if (isMainFrame) return ResourceTypes.DOCUMENT
+        // Hyperlink auditing (<a ping>) is the one kind of ping that says it is one.
+        val isPing = headers.any { (name, value) ->
+            name.equals("Ping-To", true) || name.equals("Content-Type", true) && value.startsWith("text/ping", true)
+        }
+        if (isPing) return ResourceTypes.PING
         val accept = headers.entries.firstOrNull { it.key.equals("Accept", true) }?.value.orEmpty().lowercase()
         val path = url.substringBefore('?').substringBefore('#')
         val extension = path.substringAfterLast('/').substringAfterLast('.', "").lowercase()
@@ -29,7 +38,7 @@ object RequestTypes {
             accept.startsWith("image/") -> ResourceTypes.IMAGE
             accept.startsWith("video/") || accept.startsWith("audio/") -> ResourceTypes.MEDIA
             headers.keys.any { it.equals("Range", true) } -> ResourceTypes.MEDIA
-            else -> ResourceTypes.XHR or ResourceTypes.PING or ResourceTypes.OTHER or ResourceTypes.SCRIPT
+            else -> ResourceTypes.XHR or ResourceTypes.OTHER or ResourceTypes.SCRIPT
         }
     }
 }

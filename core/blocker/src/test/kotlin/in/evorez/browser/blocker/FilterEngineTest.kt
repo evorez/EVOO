@@ -133,6 +133,18 @@ class FilterEngineTest {
         assertTrue(RequestTypes.infer("https://a.com/api", mapOf("Accept" to "*/*"), false) and ResourceTypes.XHR != 0)
     }
 
+    /** EasyPrivacy's `*$ping,third-party` must only stop real pings. */
+    @Test fun pingRulesDoNotCatchUntypedRequests() {
+        val e = engine("*\$ping,third-party", "||sounds.com^\$ping")
+        val untyped = mapOf("Accept" to "*/*")
+        for (url in listOf("https://js.payments.com/v3/", "https://api.other.net/v1/items", "https://sounds.com/api/tracks")) {
+            assertFalse(url, e.blocks(url, RequestTypes.infer(url, untyped, false), "https://sounds.com/"))
+        }
+        val ping = RequestTypes.infer("https://api.other.net/hit", mapOf("Ping-To" to "https://a.com/", "Content-Type" to "text/ping"), false)
+        assertEquals(ResourceTypes.PING, ping)
+        assertTrue(e.blocks("https://api.other.net/hit", ping, "https://sounds.com/"))
+    }
+
     @Test fun matchingStaysFastWithLargeLists() {
         val rules = (0 until 30_000).asSequence().flatMap { sequenceOf("||ads$it.example-network.com^", "/promo-unit$it/*\$image") }
         val e = FilterEngine.build(listOf(FilterSource("big", BlockCategory.ADS, rules)))
