@@ -3,6 +3,9 @@ package `in`.evorez.browser.backup
 import `in`.evorez.browser.model.BOOKMARK_ROOT
 import `in`.evorez.browser.model.Bookmark
 import `in`.evorez.browser.model.BrowserSettings
+import `in`.evorez.browser.model.HistoryEntry
+import `in`.evorez.browser.model.QuickLink
+import `in`.evorez.browser.model.SearchEngine
 import `in`.evorez.browser.model.ThemeId
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -27,6 +30,23 @@ class BackupTest {
         val result = BackupCodec.read(bytes, "s3cret".toCharArray()) as BackupReadResult.Success
         assertTrue(result.encrypted)
         assertEquals(content, result.content)
+    }
+
+    @Test fun restoreKeepsOnlyWebAddresses() {
+        val script = "javascript:alert(document.cookie)"
+        val crafted = content.copy(
+            settings = BrowserSettings(
+                shortcuts = listOf(QuickLink("Site", "https://a.com/"), QuickLink("Script", script)),
+                customSearchEngines = listOf(SearchEngine("x", "Script", "$script//%s")),
+            ),
+            bookmarks = listOf(folder, link, link.copy(id = "s", url = script)),
+            history = listOf(HistoryEntry(url = script, title = "Script", visitedAt = 1)),
+        )
+        val restored = (BackupCodec.read(BackupCodec.write(crafted)) as BackupReadResult.Success).content
+        assertEquals(listOf(folder, link), restored.bookmarks)
+        assertEquals(emptyList<HistoryEntry>(), restored.history)
+        assertEquals(listOf("https://a.com/"), restored.settings!!.shortcuts.map { it.url })
+        assertTrue(restored.settings!!.customSearchEngines.isEmpty())
     }
 
     @Test fun damagedAndForeignFilesAreRejected() {

@@ -3,6 +3,7 @@ package `in`.evorez.browser.backup
 import `in`.evorez.browser.model.Bookmark
 import `in`.evorez.browser.model.BrowserSettings
 import `in`.evorez.browser.model.HistoryEntry
+import `in`.evorez.browser.model.ParsedUrl
 import `in`.evorez.browser.model.SiteSettings
 import java.security.MessageDigest
 import java.security.SecureRandom
@@ -108,8 +109,25 @@ object BackupCodec {
         }
         val content = runCatching { json.decodeFromString(BackupContent.serializer(), plain) }.getOrNull()
             ?: return BackupReadResult.Invalid("The backup contents could not be read")
-        return BackupReadResult.Success(content, encryption != null)
+        return BackupReadResult.Success(content.webOnly(), encryption != null)
     }
+
+    /**
+     * Restored links may only lead to web pages, as the ones EVO saves do: a
+     * `javascript:` link from a crafted file would run inside the open page.
+     */
+    private fun BackupContent.webOnly() = copy(
+        settings = settings?.let { restored ->
+            restored.copy(
+                shortcuts = restored.shortcuts.filter { isWeb(it.url) },
+                customSearchEngines = restored.customSearchEngines.filter { isWeb(it.searchUrl) },
+            )
+        },
+        bookmarks = bookmarks.filter { it.isFolder || isWeb(it.url.orEmpty()) },
+        history = history?.filter { isWeb(it.url) },
+    )
+
+    private fun isWeb(url: String) = ParsedUrl.parse(url)?.isWeb == true
 
     private fun aad(e: Encryption) = "$FORMAT:$VERSION:${e.kdf}:${e.iterations}:${e.salt}:${e.iv}".toByteArray()
 

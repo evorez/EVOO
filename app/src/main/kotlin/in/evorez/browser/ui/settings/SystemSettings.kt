@@ -59,9 +59,9 @@ import `in`.evorez.browser.dns.DnsTester
 import `in`.evorez.browser.dns.EncryptedDns
 import `in`.evorez.browser.model.BrowserSettings
 import `in`.evorez.browser.model.DnsProfile
+import `in`.evorez.browser.model.ParsedUrl
 import `in`.evorez.browser.model.PerformancePreset
 import `in`.evorez.browser.model.UserAgentProfile
-import `in`.evorez.browser.navigation.UrlDisplay
 import `in`.evorez.browser.tabs.SessionCodec
 import `in`.evorez.browser.tabs.SuspensionPolicy
 import `in`.evorez.browser.ui.app
@@ -522,7 +522,7 @@ private suspend fun restore(
         container.history.insertAll(entries.filter { (it.url to it.visitedAt) !in known })
     }
     content.tabSession?.let { SessionCodec.decode(it) }?.tabs
-        ?.filter { !it.isPrivate && !UrlDisplay.isNewTab(it.url) }
+        ?.filter { !it.isPrivate && ParsedUrl.parse(it.url)?.isWeb == true }
         ?.forEach { vm.newTab(it.url, private = false, select = false) }
 }
 
