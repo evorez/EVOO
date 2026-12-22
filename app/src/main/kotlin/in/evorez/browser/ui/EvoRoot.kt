@@ -183,17 +183,21 @@ fun EvoRoot(vm: BrowserViewModel, activity: MainActivity) {
 @Composable
 private fun WindowPolicy(secure: Boolean) {
     val view = LocalView.current
-    val window = app.activity.window
+    val activity = app.activity
+    val window = activity.window
     val dark = Evo.colors.isDark
     val fullscreen = app.vm.fullscreen
     DisposableEffect(secure) {
         if (secure) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         onDispose { window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE) }
     }
-    LaunchedEffect(dark, fullscreen) {
+    // A disposable effect, so that it applies before the reader's own, composed later.
+    DisposableEffect(dark) {
+        activity.applySystemBars(dark)
+        onDispose {}
+    }
+    LaunchedEffect(fullscreen) {
         val controller = WindowCompat.getInsetsController(window, view)
-        controller.isAppearanceLightStatusBars = !dark
-        controller.isAppearanceLightNavigationBars = !dark
         if (fullscreen != null) {
             controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             controller.hide(WindowInsetsCompat.Type.systemBars())

@@ -39,14 +39,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import `in`.evorez.browser.blocking.PageContext
 import `in`.evorez.browser.blocking.RequestFilter
@@ -73,6 +71,7 @@ import `in`.evorez.browser.reader.ReadAloud
 import `in`.evorez.browser.reader.ReaderColors
 import `in`.evorez.browser.reader.ReaderPage
 import `in`.evorez.browser.ui.app
+import `in`.evorez.browser.ui.applySystemBars
 import `in`.evorez.browser.ui.settingsState
 import `in`.evorez.browser.ui.shareText
 import kotlin.coroutines.resume
@@ -167,18 +166,11 @@ fun ReaderScreen(savedId: String?) {
     }
     readAloud.problem?.let { LaunchedEffect(it) { vm.message = UiMessage(it) } }
 
-    // The reader has its own theme, so the system bar icons must follow it.
-    val view = LocalView.current
-    DisposableEffect(background) {
-        val insets = WindowCompat.getInsetsController(scope.activity.window, view)
-        val statusWas = insets.isAppearanceLightStatusBars
-        val navigationWas = insets.isAppearanceLightNavigationBars
-        insets.isAppearanceLightStatusBars = background.luminance() > 0.5f
-        insets.isAppearanceLightNavigationBars = background.luminance() > 0.5f
-        onDispose {
-            insets.isAppearanceLightStatusBars = statusWas
-            insets.isAppearanceLightNavigationBars = navigationWas
-        }
+    // The reader has its own theme, so the system bars must follow it.
+    val appDark = Evo.colors.isDark
+    DisposableEffect(background, appDark) {
+        scope.activity.applySystemBars(background.luminance() <= 0.5f)
+        onDispose { scope.activity.applySystemBars(appDark) }
     }
 
     val topInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding().value.roundToInt() + 60
@@ -243,7 +235,9 @@ fun ReaderScreen(savedId: String?) {
         if (current != null) {
             GlassSurface(
                 Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(12.dp),
-                tint = background.copy(alpha = 0.88f),
+                tint = background,
+                // It floats over article text in a WebView, which can't be blurred.
+                minAlpha = 0.97f,
             ) {
                 Row(Modifier.padding(horizontal = 8.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (readAloud.count > 0) {

@@ -71,6 +71,9 @@ fun Modifier.backdropSource(backdrop: Backdrop): Modifier = this
 /**
  * A liquid-glass panel: optional backdrop blur (Android 12+) with edge refraction
  * (Android 13+), adaptive tint, a lit edge and a shadow that never shows through.
+ *
+ * The user's glass opacity replaces the alpha of [tint]. Set [minAlpha] where the
+ * panel floats over content that can't be blurred and would compete with it.
  */
 @Composable
 fun GlassSurface(
@@ -79,6 +82,7 @@ fun GlassSurface(
     backdrop: Backdrop? = null,
     tint: Color = Evo.colors.glassTint,
     shadow: Dp = 18.dp,
+    minAlpha: Float = 0f,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val glass = Evo.glass
@@ -89,7 +93,8 @@ fun GlassSurface(
     val blurLayer = if (canBlur) rememberGraphicsLayer() else null
     var position by remember { mutableStateOf(Offset.Zero) }
     // Without a blurred backdrop the tint must be more opaque to keep text legible.
-    val alpha = if (canBlur) glass.opacity * 0.8f else (glass.opacity + 0.24f).coerceAtMost(0.97f)
+    val glassAlpha = if (canBlur) glass.opacity * 0.8f else (glass.opacity + 0.24f).coerceAtMost(0.97f)
+    val alpha = glassAlpha.coerceAtLeast(minAlpha)
 
     Box(
         modifier

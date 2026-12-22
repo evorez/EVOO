@@ -146,7 +146,7 @@ fun AddressField(state: ToolbarState, actions: ToolbarActions, modifier: Modifie
             contentAlignment = Alignment.Center,
         ) {
             Text(
-                state.label.ifEmpty { if (state.private) "Search privately" else "Search or enter address" },
+                state.label.ifEmpty { if (state.private) "Search privately" else "Search or type URL" },
                 style = Evo.type.label,
                 color = if (state.label.isEmpty()) colors.textMuted else colors.text,
                 maxLines = 1,
