@@ -1,0 +1,62 @@
+# Security
+
+## Web content
+
+* Pages run in Android System WebView's sandboxed renderer, which receives
+  security fixes through Android's WebView updates.
+* Invalid TLS certificates always cancel the load. There is no "proceed anyway".
+* Mixed content is never allowed.
+* Only the system's certificate authorities are trusted; user-installed
+  certificates are not.
+* Pages get no file or content-provider access, and no native JavaScript
+  interface. The one bridge, for media controls, only receives short JSON status
+  messages, which are treated as untrusted input.
+* EVO stops WebView from sending its package name to websites
+  (`X-Requested-With`) where the installed WebView allows it.
+* Pop-ups need a user gesture. A page that keeps opening dialogs can be muted.
+* Cleartext HTTP is permitted, as a browser must, but addresses are upgraded to
+  HTTPS first (see Protection levels in [PRIVACY.md](PRIVACY.md)).
+
+## Leaving the browser
+
+Links for other apps (`tel:`, `mailto:`, `intent:` and app schemes) always ask
+first. Intents from web pages are restricted to browsable activities, cannot
+name a specific component, and cannot carry `file:` or `content:` data.
+
+## Downloads
+
+* File names are sanitised so a server cannot choose a path.
+* Programs and other risky file types get an explicit warning.
+* Redirects from HTTPS to HTTP are refused.
+* The referrer follows the `strict-origin-when-cross-origin` policy.
+
+## On the device
+
+* The optional app lock and private-tab lock use the system biometric or screen
+  lock prompt. They guard the interface; data at rest is protected by Android's
+  own storage encryption.
+* Private tabs block screenshots and recent-apps previews by default.
+* Android auto-backup is disabled.
+* The only exported component is the main activity, which accepts `http(s)` links,
+  shared text and web searches.
+* WebView remote debugging is enabled only in debug builds.
+
+## Backups
+
+Backups contain settings, bookmarks, site settings and, if you choose, history
+and open normal tabs. They **never** include cookies, site storage, passwords or
+private tabs. With a password they are encrypted with AES-256-GCM, using a key
+derived by PBKDF2-HMAC-SHA256 with 600,000 iterations. A SHA-256 checksum
+detects damaged files.
+
+## Passwords
+
+EVO does not store passwords. Form filling is handled by the autofill service
+you have chosen in Android.
+
+## Releases
+
+Release builds are shrunk with R8 and signed only from environment variables
+(see [BUILDING.md](BUILDING.md)); no keys are stored in the repository. The
+`preview` build type is signed with the debug key and must never be
+distributed.
