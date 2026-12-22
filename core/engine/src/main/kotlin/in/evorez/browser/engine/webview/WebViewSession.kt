@@ -95,6 +95,7 @@ internal class WebViewSession(
     private val handler = Handler(Looper.getMainLooper())
     private var userScript: ScriptHandler? = null
     private var mediaReply: JavaScriptReplyProxy? = null
+    private var desktopSite = false
     private var forceZoom = false
 
     @Volatile
@@ -166,6 +167,7 @@ internal class WebViewSession(
             WebSettingsCompat.setAlgorithmicDarkeningAllowed(settings, config.darken)
         }
         forceZoom = config.forceZoom
+        desktopSite = config.desktopMode
     }
 
     override fun load(url: String) {
@@ -386,6 +388,16 @@ internal class WebViewSession(
         evaluate(Scripts.THEME_COLOR) { raw -> update { copy(themeColor = CssColor.parse(raw)) } }
     }
 
+    /** A desktop-site request also lays out responsive pages wide, not at the phone's width. */
+    private fun applyDesktopViewport() {
+        if (!desktopSite) return
+        evaluate(
+            "(function(){var h=document.head;if(!h)return;var m=document.querySelector('meta[name=viewport]');" +
+                "if(!m){m=document.createElement('meta');m.name='viewport';h.appendChild(m);}" +
+                "m.setAttribute('content','width=1024');})()",
+        )
+    }
+
     private fun applyForceZoom() {
         if (!forceZoom) return
         evaluate(
@@ -487,6 +499,7 @@ internal class WebViewSession(
             update { copy(certificate = view.certificate?.toInfo(), security = securityFor(url)) }
             delegate.onPageCommitted(this@WebViewSession, url)
             queryThemeColor()
+            applyDesktopViewport()
             applyForceZoom()
         }
 
@@ -502,6 +515,7 @@ internal class WebViewSession(
                 syncTitle(view, current)
                 delegate.onPageFinished(this@WebViewSession, current)
                 queryThemeColor()
+                applyDesktopViewport()
                 applyForceZoom()
                 if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) evaluate(Scripts.mediaHooks)
             } else {

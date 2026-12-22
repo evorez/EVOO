@@ -2,6 +2,7 @@ package `in`.evorez.browser
 
 import android.content.Intent
 import android.net.Uri
+import android.os.SystemClock
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.LargeTest
@@ -87,6 +88,27 @@ class BrowsingTest : BrowserTest() {
             ui { container.updateSettings { it.copy(restoreTabs = true) } }
             waitFor("tab restore") { container.settings.restoreTabs }
         }
+    }
+
+    @Test
+    fun desktopSiteLaysPagesOutWide() {
+        load("/home", "EVO test home")
+        assertTrue("A phone layout to begin with", layoutWidth() < 700)
+        ui { vm.toggleDesktopMode() }
+        try {
+            val deadline = SystemClock.uptimeMillis() + 30_000
+            while (layoutWidth() < 1000) {
+                check(SystemClock.uptimeMillis() < deadline) { "Still ${layoutWidth()} wide" }
+                Thread.sleep(300)
+            }
+        } finally {
+            ui { vm.toggleDesktopMode() }
+        }
+    }
+
+    private fun layoutWidth(): Int {
+        waitFor("the page to load") { vm.session.value?.state?.value?.loading == false }
+        return evaluate("document.documentElement.clientWidth").toIntOrNull() ?: 0
     }
 
     @Test
