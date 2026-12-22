@@ -1,9 +1,14 @@
 package `in`.evorez.browser.media
 
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.media.AudioManager
 import android.media.MediaMetadata
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
+import androidx.core.content.ContextCompat
 import `in`.evorez.browser.engine.EngineSession
 import `in`.evorez.browser.engine.MediaState
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -35,10 +40,21 @@ class MediaCenter(private val context: Context) {
         }
     }
 
+    /** Headphones unplugged or a Bluetooth device gone: pause rather than play out loud. */
+    private val noisy = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (intent.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY) onBecomingNoisy()
+        }
+    }
+    private var listening = false
+
+    fun onBecomingNoisy() = command("pause")
+
     fun update(session: EngineSession, media: MediaState, title: String, source: String, private: Boolean) {
         val previous = mutableCurrent.value
         val next = when {
-            media.playing -> NowPlaying(
+            // Muted autoplay doesn't take over the system controls.
+            media.playing && (!media.muted || previous?.session === session) -> NowPlaying(
                 session,
                 if (private) "Private tab" else media.title.ifBlank { title },
                 if (private) "EVO" else source,
@@ -51,12 +67,14 @@ class MediaCenter(private val context: Context) {
         }
         mutableCurrent.value = next
         publish(next)
+        listenForNoise(next.playing)
     }
 
     fun release(session: EngineSession) {
         if (mutableCurrent.value?.session !== session) return
         mutableCurrent.value = null
         mediaSession.isActive = false
+        listenForNoise(false)
     }
 
     fun command(command: String) {
@@ -64,6 +82,16 @@ class MediaCenter(private val context: Context) {
     }
 
     fun toggle() = command(if (mutableCurrent.value?.playing == true) "pause" else "play")
+
+    private fun listenForNoise(listen: Boolean) {
+        if (listen == listening) return
+        listening = listen
+        if (listen) {
+            ContextCompat.registerReceiver(context, noisy, IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY), ContextCompat.RECEIVER_NOT_EXPORTED)
+        } else {
+            context.unregisterReceiver(noisy)
+        }
+    }
 
     private fun publish(now: NowPlaying) {
         mediaSession.setMetadata(

@@ -2,13 +2,19 @@ package `in`.evorez.browser
 
 import android.Manifest
 import android.app.Activity
+import android.app.PendingIntent
 import android.app.PictureInPictureParams
+import android.app.RemoteAction
 import android.content.ActivityNotFoundException
+import android.content.BroadcastReceiver
 import android.content.ClipData
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Rect
+import android.graphics.drawable.Icon
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -19,7 +25,6 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
-import androidx.annotation.RequiresApi
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -89,7 +94,8 @@ class MainActivity : FragmentActivity(), ActivityBridge {
         viewModel.start(freshTask = savedInstanceState == null, intent = intent.takeIf { savedInstanceState == null })
         handleShortcutActions(intent)
         setContent { EvoRoot(viewModel, this) }
-        if (Build.VERSION.SDK_INT >= 31) keepPictureInPictureParamsCurrent()
+        keepPictureInPictureParamsCurrent()
+        ContextCompat.registerReceiver(this, pipToggle, IntentFilter(ACTION_PIP_TOGGLE), ContextCompat.RECEIVER_NOT_EXPORTED)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -127,6 +133,7 @@ class MainActivity : FragmentActivity(), ActivityBridge {
     }
 
     override fun onDestroy() {
+        unregisterReceiver(pipToggle)
         fileRequest?.result(null)
         fileRequest = null
         viewModel.detach(this)
@@ -150,21 +157,26 @@ class MainActivity : FragmentActivity(), ActivityBridge {
     }
 
     fun enterPip(width: Int, height: Int) {
-        runCatching { enterPictureInPictureMode(pipParams(width, height).build()) }
+        val playing = viewModel.fullscreen?.session?.state?.value?.media?.playing == true
+        runCatching { enterPictureInPictureMode(pipParams(width, height, playing).build()) }
     }
 
-    private fun pipParams(width: Int, height: Int): PictureInPictureParams.Builder {
+    private fun pipParams(width: Int, height: Int, playing: Boolean): PictureInPictureParams.Builder {
         val ratio = if (width > 0 && height > 0) Rational(width, height) else Rational(16, 9)
         val clamped = when {
             ratio.toFloat() > 2.39f -> Rational(239, 100)
             ratio.toFloat() < 1 / 2.39f -> Rational(100, 239)
             else -> ratio
         }
-        return PictureInPictureParams.Builder().setAspectRatio(clamped)
+        return PictureInPictureParams.Builder().setAspectRatio(clamped).setActions(listOf(playPauseAction(playing)))
     }
 
-    /** Lets Android 12+ slide a playing fullscreen video into picture-in-picture as the user goes home. */
-    @RequiresApi(31)
+    private data class PipVideo(val width: Int, val height: Int, val playing: Boolean, val autoEnter: Boolean)
+
+    /**
+     * Keeps picture-in-picture's shape and play button current, and lets Android 12+
+     * slide a playing fullscreen video into it as the user goes home.
+     */
     @OptIn(ExperimentalCoroutinesApi::class)
     private fun keepPictureInPictureParamsCurrent() {
         if (!packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) return
@@ -172,19 +184,34 @@ class MainActivity : FragmentActivity(), ActivityBridge {
         lifecycleScope.launch {
             snapshotFlow { viewModel.fullscreen }
                 .flatMapLatest { fullscreen -> fullscreen?.session?.state?.map { it.media } ?: flowOf(null) }
-                .combine(enabled) { media, on -> media?.takeIf { on && it.playing && it.isVideo }?.let { it.width to it.height } }
+                .combine(enabled) { media, on ->
+                    val video = media?.takeIf { it.isVideo }
+                    PipVideo(video?.width ?: 0, video?.height ?: 0, video?.playing == true, on && video?.playing == true)
+                }
                 .distinctUntilChanged()
                 .collect { video ->
-                    val (width, height) = video ?: (0 to 0)
-                    val params = pipParams(width, height)
-                    if (video != null) {
-                        params.setAutoEnterEnabled(true)
-                        videoBounds(width, height)?.let { params.setSourceRectHint(it) }
-                    } else {
-                        params.setAutoEnterEnabled(false)
+                    val params = pipParams(video.width, video.height, video.playing)
+                    if (Build.VERSION.SDK_INT >= 31) {
+                        params.setAutoEnterEnabled(video.autoEnter)
+                        if (video.autoEnter) videoBounds(video.width, video.height)?.let { params.setSourceRectHint(it) }
                     }
                     runCatching { setPictureInPictureParams(params.build()) }
                 }
+        }
+    }
+
+    /** Play and pause inside the picture-in-picture window. */
+    private fun playPauseAction(playing: Boolean): RemoteAction {
+        val intent = PendingIntent.getBroadcast(this, 0, Intent(ACTION_PIP_TOGGLE).setPackage(packageName), PendingIntent.FLAG_IMMUTABLE)
+        val icon = if (playing) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play
+        val title = if (playing) "Pause" else "Play"
+        return RemoteAction(Icon.createWithResource(this, icon), title, title, intent)
+    }
+
+    private val pipToggle = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            val session = viewModel.fullscreen?.session ?: return
+            session.sendMediaCommand(if (session.state.value.media.playing) "pause" else "play")
         }
     }
 
@@ -286,5 +313,6 @@ class MainActivity : FragmentActivity(), ActivityBridge {
 
     companion object {
         const val ACTION_SHOW_DOWNLOADS = "in.evorez.browser.SHOW_DOWNLOADS"
+        private const val ACTION_PIP_TOGGLE = "in.evorez.browser.PIP_TOGGLE"
     }
 }

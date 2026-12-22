@@ -118,6 +118,13 @@ class TestServer : Closeable {
             "<audio id=\"tone\" src=\"/tone.wav\" loop></audio><p><button id=\"play\" style=\"font-size:32px;padding:16px\" " +
                 "onclick=\"document.getElementById('tone').play()\">Play tone</button></p>",
         )
+        "/video" -> page(
+            "Video",
+            // The tone stands in for a film; only its element matters.
+            "<video id=\"clip\" src=\"/tone.wav\" loop style=\"width:100%;height:200px;background:#000\"></video>" +
+                "<p><button id=\"play\" style=\"font-size:32px;padding:16px\" onclick=\"var v=document.getElementById('clip');v.play();" +
+                "(v.requestFullscreen||v.webkitRequestFullscreen).call(v)\">Play video</button></p>",
+        )
         "/tone.wav" -> Reply(TONE, type = "audio/wav")
         "/favicon.ico" -> null
         else -> null

@@ -2,6 +2,7 @@ package `in`.evorez.browser
 
 import android.app.Notification
 import android.app.NotificationManager
+import android.content.pm.PackageManager
 import android.os.SystemClock
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
@@ -92,17 +93,50 @@ class FeaturesTest : BrowserTest() {
             mediaNotification()!!.actions.first().actionIntent.send()
             poll("playback to pause") { container.media.current.value?.playing == false }
 
-            // As the launcher icon does. Any other intent would replace the one the
-            // activity started with, and the test framework would lose track of it.
-            device.executeShellCommand(
-                "am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER " +
-                    "-n ${activity.packageName}/${MainActivity::class.java.name}",
-            )
+            // Unplugged headphones pause it too.
+            onMainThread { container.media.command("play") }
+            poll("playback to resume") { container.media.current.value?.playing == true }
+            onMainThread { container.media.onBecomingNoisy() }
+            poll("unplugged headphones to pause it") { container.media.current.value?.playing == false }
+
+            reopenEvo()
             poll("the notification to go") { mediaNotification() == null }
+
+            // Leaving the page gives the controls up.
+            load("/second", "Second page")
+            assertNull(container.media.current.value)
         } finally {
             ui { container.updateSettings { it.copy(backgroundPlayback = false) } }
         }
     }
+
+    @Test
+    fun fullscreenVideoOffersPictureInPicture() {
+        assumeTrue("No picture-in-picture here", activity.packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE))
+        load("/video", "Video")
+        tapElement("play")
+        waitFor("the video to fill the screen") { vm.fullscreen != null }
+        waitFor("the picture-in-picture button") {
+            compose.onAllNodesWithContentDescription("Picture in picture").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithContentDescription("Picture in picture").performClick()
+        poll("picture-in-picture") { activity.isInPictureInPictureMode }
+
+        reopenEvo()
+        poll("EVO to fill the screen again") { !activity.isInPictureInPictureMode }
+        back()
+        waitFor("fullscreen to close") { vm.fullscreen == null }
+    }
+
+    /** As the launcher icon does. Any other intent would replace the one the activity started with. */
+    private fun reopenEvo() {
+        UiDevice.getInstance(InstrumentationRegistry.getInstrumentation()).executeShellCommand(
+            "am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER " +
+                "-n ${activity.packageName}/${MainActivity::class.java.name}",
+        )
+    }
+
+    private fun onMainThread(block: () -> Unit) = InstrumentationRegistry.getInstrumentation().runOnMainSync(block)
 
     private fun mediaNotification(): Notification? =
         activity.getSystemService(NotificationManager::class.java).activeNotifications

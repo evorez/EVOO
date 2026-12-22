@@ -1069,6 +1069,8 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     override fun onPageStarted(session: EngineSession, url: String) {
         val tab = tabFor(session) ?: return
         val page = pages[session] ?: return
+        // The previous page's media is gone, so its system controls go too.
+        container.media.release(session)
         if (blockPopupNavigation(session, url)) {
             session.stop()
             return

@@ -1,5 +1,6 @@
 package `in`.evorez.browser.ui
 
+import android.content.pm.PackageManager
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
@@ -10,6 +11,8 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,7 +22,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -27,11 +32,18 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -51,6 +63,7 @@ import `in`.evorez.browser.design.ButtonEmphasis
 import `in`.evorez.browser.design.Evo
 import `in`.evorez.browser.design.EvoButton
 import `in`.evorez.browser.design.EvoIcon
+import `in`.evorez.browser.design.EvoIconButton
 import `in`.evorez.browser.design.EvoTheme
 import `in`.evorez.browser.design.GlassSurface
 import `in`.evorez.browser.design.Glyphs
@@ -225,18 +238,50 @@ private fun FullscreenView() {
             fullscreen.view.keepScreenOn = false
         }
     }
-    AndroidView(
-        factory = { context -> android.widget.FrameLayout(context).apply { setBackgroundColor(android.graphics.Color.BLACK) } },
-        update = { frame ->
-            if (fullscreen.view.parent !== frame) {
-                (fullscreen.view.parent as? android.view.ViewGroup)?.removeView(fullscreen.view)
-                frame.removeAllViews()
-                frame.addView(fullscreen.view, android.view.ViewGroup.LayoutParams(-1, -1))
+    // The picture-in-picture button shows for a few seconds after entering and after each tap.
+    var touches by remember { mutableIntStateOf(0) }
+    var controls by remember { mutableStateOf(false) }
+    LaunchedEffect(fullscreen, touches) {
+        controls = true
+        delay(3_500)
+        controls = false
+    }
+    val canPip = remember { activity.packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE) }
+    val page by fullscreen.session.state.collectAsStateWithLifecycle()
+    // An old WebView can't say what's playing; fullscreen there is nearly always video.
+    val video = page.media.isVideo || !app.container.engine.capabilities.mediaBridge
+    Box(
+        Modifier.fillMaxSize().pointerInput(Unit) {
+            // Watches touches without taking them from the video's own controls.
+            awaitEachGesture {
+                awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                touches++
             }
         },
-        onRelease = { it.removeAllViews() },
-        modifier = Modifier.fillMaxSize(),
-    )
+    ) {
+        AndroidView(
+            factory = { context -> android.widget.FrameLayout(context).apply { setBackgroundColor(android.graphics.Color.BLACK) } },
+            update = { frame ->
+                if (fullscreen.view.parent !== frame) {
+                    (fullscreen.view.parent as? android.view.ViewGroup)?.removeView(fullscreen.view)
+                    frame.removeAllViews()
+                    frame.addView(fullscreen.view, android.view.ViewGroup.LayoutParams(-1, -1))
+                }
+            },
+            onRelease = { it.removeAllViews() },
+            modifier = Modifier.fillMaxSize(),
+        )
+        if (canPip && video && controls && !activity.inPictureInPicture) {
+            EvoIconButton(
+                Glyphs.PictureInPicture,
+                "Picture in picture",
+                { activity.enterPip(page.media.width, page.media.height) },
+                modifier = Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(12.dp)
+                    .clip(CircleShape).background(Color.Black.copy(alpha = 0.5f)),
+                tint = Color.White,
+            )
+        }
+    }
 }
 
 @Composable
