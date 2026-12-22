@@ -11,8 +11,9 @@ api=$(adb shell getprop ro.build.version.sdk | tr -d '\r')
 out=app/build/outputs/connected_android_test_additional_output/smoke
 site=$(mktemp -d)
 mkdir -p "$out"
-printf '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><title>EVO smoke page</title><h1>EVO smoke page</h1>\n' > "$site/index.html"
-python3 -u -m http.server 8765 --directory "$site" > smoke-server.log 2>&1 &
+# A background colour of its own, so a screenshot proves the page was drawn.
+printf '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><title>EVO smoke page</title><body style="background:#1f8a5b"><h1>EVO smoke page</h1>\n' > "$site/index.html"
+python3 -m http.server 8765 --directory "$site" > /dev/null 2>&1 &
 server=$!
 trap 'kill "$server" 2>/dev/null' EXIT
 
@@ -35,7 +36,22 @@ shows() {
   return 1
 }
 
-requests() { grep -c '"GET / HTTP' smoke-server.log; }
+# Waits until the middle of the screen has the page's background colour.
+drawn() {
+  for _ in $(seq 1 20); do
+    adb exec-out screencap > "$site/screen.raw"
+    python3 - "$site/screen.raw" <<'PY' && return 0
+import struct, sys
+data = open(sys.argv[1], "rb").read()
+width, height = struct.unpack_from("<II", data)
+start = len(data) - width * height * 4  # after a header of 12 or 16 bytes
+pixel = data[start + (height // 2 * width + width // 2) * 4:][:3]
+sys.exit(0 if all(abs(a - b) <= 12 for a, b in zip(pixel, (0x1f, 0x8a, 0x5b))) else 1)
+PY
+    sleep 1
+  done
+  return 1
+}
 
 # A cold start, from the launcher or with a link; prints the time Android measured.
 start() {
@@ -52,8 +68,7 @@ adb logcat -c || true
 # A link from another app, into a fresh install.
 first=$(start -a android.intent.action.VIEW -d http://10.0.2.2:8765/) || { echo "$first"; exit 1; }
 shows 'Address: 10.0.2.2' || fail "The link did not open"
-[ "$(requests)" -ge 1 ] || fail "The page was never requested"
-sleep 3
+drawn || fail "The page was not shown"
 adb exec-out screencap -p > "$out/smoke-page-api$api.png"
 memory=$(adb shell dumpsys meminfo "$package" | tr -d '\r' | awk '/TOTAL PSS:/ { print $3; exit } /^ *TOTAL / { print $2; exit }')
 
@@ -61,15 +76,9 @@ memory=$(adb shell dumpsys meminfo "$package" | tr -d '\r' | awk '/TOTAL PSS:/ {
 adb shell input keyevent KEYCODE_HOME
 sleep 2
 adb shell am force-stop "$package"
-before=$(requests)
 cold=$(start -a android.intent.action.MAIN -c android.intent.category.LAUNCHER) || { echo "$cold"; exit 1; }
 shows 'Address: 10.0.2.2' || fail "The tab was not restored"
-for _ in $(seq 1 20); do
-  [ "$(requests)" -gt "$before" ] && break
-  sleep 1
-done
-[ "$(requests)" -gt "$before" ] || fail "The restored tab did not load its page"
-sleep 3
+drawn || fail "The restored tab did not show its page"
 adb exec-out screencap -p > "$out/smoke-restored-api$api.png"
 
 # Two more cold starts, for a steadier figure.

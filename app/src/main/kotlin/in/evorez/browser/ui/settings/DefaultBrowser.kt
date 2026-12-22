@@ -5,7 +5,6 @@ import android.app.role.RoleManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.net.Uri
 import android.os.Build
 import android.os.SystemClock
 import android.provider.Settings
@@ -18,6 +17,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.core.net.toUri
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import `in`.evorez.browser.browser.UiMessage
 import `in`.evorez.browser.design.Evo
@@ -71,6 +71,6 @@ private fun isDefaultBrowser(context: Context): Boolean {
         val roles = context.getSystemService(RoleManager::class.java)
         if (roles?.isRoleAvailable(RoleManager.ROLE_BROWSER) == true) return roles.isRoleHeld(RoleManager.ROLE_BROWSER)
     }
-    val probe = Intent(Intent.ACTION_VIEW, Uri.parse("http://www.example.com"))
+    val probe = Intent(Intent.ACTION_VIEW, "http://www.example.com".toUri())
     return context.packageManager.resolveActivity(probe, PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName == context.packageName
 }
