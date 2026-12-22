@@ -184,6 +184,8 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch { container.siteMap.drop(1).collect { reconfigureAll() } }
         viewModelScope.launch { container.blocker.engine.drop(1).collect { sessions.values.forEach(::installCosmetics) } }
         viewModelScope.launch { mutableTabs.debounce(700).collect { if (restored) files.save(it) } }
+        // Opening a tab commits the closed ones, so an Undo offered before would do nothing.
+        viewModelScope.launch { mutableTabs.collect { if (it.undoStack.isEmpty()) withdrawUndo() } }
         viewModelScope.launch {
             while (true) {
                 delay(3_000)
@@ -352,21 +354,33 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         val tab = mutableTabs.value.tab(id) ?: return
         release(id, keepState = true)
         applyClose { TabReducer.close(it, id, System.currentTimeMillis()) }
-        if (announce && !UrlDisplay.isNewTab(tab.url)) message = UiMessage("Tab closed", "Undo", ::undoClose)
+        // Undo restores only the latest close, so an earlier offer no longer applies.
+        if (announce && !UrlDisplay.isNewTab(tab.url)) offerUndo("Tab closed") else withdrawUndo()
     }
 
     fun closeOthers(id: String) {
-        mutableTabs.value.tab(id)?.let { keep ->
-            mutableTabs.value.tabsOf(keep.isPrivate).filter { it.id != id && !it.pinned }.forEach { release(it.id, keepState = true) }
-        }
+        val keep = mutableTabs.value.tab(id) ?: return
+        val others = mutableTabs.value.tabsOf(keep.isPrivate).filter { it.id != id && !it.pinned }
+        if (others.isEmpty()) return
+        others.forEach { release(it.id, keepState = true) }
         applyClose { TabReducer.closeOthers(it, id, System.currentTimeMillis()) }
-        message = UiMessage("Other tabs closed", "Undo", ::undoClose)
+        offerUndo("Other tabs closed")
     }
 
     fun closeAll(private: Boolean) {
-        mutableTabs.value.tabsOf(private).filter { private || !it.pinned }.forEach { release(it.id, keepState = true) }
+        val closing = mutableTabs.value.tabsOf(private).filter { private || !it.pinned }
+        if (closing.isEmpty()) return
+        closing.forEach { release(it.id, keepState = true) }
         applyClose { TabReducer.closeAll(it, private, System.currentTimeMillis()) }
-        message = UiMessage(if (private) "Private tabs closed" else "All tabs closed", "Undo", ::undoClose)
+        offerUndo(if (private) "Private tabs closed" else "All tabs closed")
+    }
+
+    private fun offerUndo(text: String) {
+        message = UiMessage(text, "Undo", ::undoClose, undoesClose = true)
+    }
+
+    private fun withdrawUndo() {
+        if (message?.undoesClose == true) message = null
     }
 
     private fun applyClose(transform: (TabsState) -> TabsState) {

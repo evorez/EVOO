@@ -18,6 +18,8 @@ import androidx.test.uiautomator.UiDevice
 import `in`.evorez.browser.browser.Prompt
 import `in`.evorez.browser.model.DownloadStatus
 import `in`.evorez.browser.navigation.UrlDisplay
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -135,6 +137,22 @@ class FeaturesTest : BrowserTest() {
         tap("Bookmarks")
         waitForText("EVO test home")
         screenshot("10-bookmarks")
+    }
+
+    @Test
+    fun undoForClosedTabsIsWithdrawnOnceItCannotWork() {
+        load("/home", "EVO test home")
+        var offered: String? = null
+        var afterNewTab: String? = null
+        // In one block, so that the snackbar's own timeout can't clear it first.
+        ui {
+            vm.closeTab(vm.tabs.value.selectedId!!)
+            offered = vm.message?.text
+            vm.newTab()
+            afterNewTab = vm.message?.text
+        }
+        assertEquals("Tab closed", offered)
+        assertNull(afterNewTab)
     }
 
     @Test
