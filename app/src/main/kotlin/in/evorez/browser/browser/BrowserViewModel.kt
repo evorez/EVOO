@@ -376,7 +376,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     }
 
     private fun offerUndo(text: String) {
-        message = UiMessage(text, "Undo", ::undoClose, undoesClose = true)
+        message = UiMessage(text, "Undo", undoesClose = true, action = ::undoClose)
     }
 
     private fun withdrawUndo() {

@@ -59,7 +59,7 @@ sealed interface Prompt {
 class UiMessage(
     val text: String,
     val actionLabel: String? = null,
-    val action: (() -> Unit)? = null,
     /** Offers to undo closing tabs, so it is withdrawn once that can't be done any more. */
     val undoesClose: Boolean = false,
+    val action: (() -> Unit)? = null,
 )
