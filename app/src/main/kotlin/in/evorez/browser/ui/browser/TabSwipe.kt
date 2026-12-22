@@ -112,18 +112,22 @@ internal class TabSwipe(
             pending?.let { switchTo(it, preview = false) }
             horizontal = abs(x) > abs(y)
         }
-        if (motion?.enabled != true) return
+        // With motion off the page stays put, but the gesture still counts and still clicks.
+        val animated = motion?.enabled == true
         if (horizontal == true) {
             if (!config.swipeTabs) return
             val neighbour = neighbourFor(x)
             // Past the last tab the page resists, so the end can be felt.
-            offsetX = if (neighbour != null) x else x * 0.22f
+            if (animated) offsetX = if (neighbour != null) x else x * 0.22f
             arm(neighbour != null && abs(x) > width * COMMIT_FRACTION)
-        } else if (config.swipeUp && y < 0) {
-            lift = (-y / with(density) { LIFT_DISTANCE.toPx() }).coerceIn(0f, 1f)
-            arm(lift > COMMIT_LIFT)
+        } else if (config.swipeUp) {
+            val progress = liftProgress(y)
+            if (animated) lift = progress
+            arm(progress > COMMIT_LIFT)
         }
     }
+
+    private fun liftProgress(y: Float) = (-y / with(density) { LIFT_DISTANCE.toPx() }).coerceIn(0f, 1f)
 
     override fun onRelease(x: Float, y: Float, velocityX: Float, velocityY: Float) {
         val wasHorizontal = horizontal ?: (abs(x) > abs(y))
@@ -138,7 +142,7 @@ internal class TabSwipe(
             settleHorizontal(if (commit) x else 0f, velocityX)
         } else {
             when {
-                y < 0 && config.swipeUp && (lift > COMMIT_LIFT || (velocityY < -fling && y < -minimum)) -> {
+                y < 0 && config.swipeUp && (liftProgress(y) > COMMIT_LIFT || (velocityY < -fling && y < -minimum)) -> {
                     config.openOverview()
                     settleLift()
                 }
