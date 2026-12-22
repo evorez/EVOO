@@ -30,8 +30,6 @@ import kotlinx.serialization.Serializable
 
 @Serializable enum class PermissionDecision { ASK, ALLOW, BLOCK }
 
-@Serializable enum class DnsMode { SYSTEM, EVO_VPN }
-
 @Serializable enum class UserAgentProfile { DEFAULT, DESKTOP_LINUX, DESKTOP_MAC, IPHONE, CUSTOM }
 
 @Serializable
@@ -77,6 +75,21 @@ data class DnsProfile(
     /** Addresses used to reach the resolver without recursing through itself. */
     val bootstrapIps: List<String> = emptyList(),
     val builtIn: Boolean = false,
+)
+
+@Serializable enum class ReaderTheme { PAPER, SEPIA, OBSIDIAN, SOFT_GREY, CUSTOM }
+
+@Serializable
+data class ReaderPreferences(
+    val theme: ReaderTheme = ReaderTheme.PAPER,
+    val serif: Boolean = true,
+    val fontSizeSp: Int = 19,
+    val lineHeightPercent: Int = 160,
+    val paragraphSpacingPercent: Int = 100,
+    val widthChars: Int = 68,
+    val customBackground: Long = 0xFFF4F1EA,
+    val customText: Long = 0xFF222222,
+    val showImages: Boolean = true,
 )
 
 @Serializable
@@ -141,10 +154,10 @@ data class BrowserSettings(
     val userRules: String = "",
     val allowlist: Set<String> = emptySet(),
     val autoUpdateFilterLists: Boolean = true,
-    // DNS
-    val dnsMode: DnsMode = DnsMode.SYSTEM,
+    // DNS: EVO can test resolvers and read the system Private DNS state; WebView cannot use a per-app resolver.
     val customDnsProfiles: List<DnsProfile> = emptyList(),
-    val activeDnsProfileId: String = "cloudflare",
+    // Reader
+    val reader: ReaderPreferences = ReaderPreferences(),
     // Downloads
     val downloadTreeUri: String? = null,
     val confirmDownloads: Boolean = true,

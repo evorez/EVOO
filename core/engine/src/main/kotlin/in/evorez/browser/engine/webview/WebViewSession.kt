@@ -120,6 +120,9 @@ internal class WebViewSession(
         installMediaBridge()
     }
 
+    // REQUESTED_WITH_HEADER_ALLOW_LIST is restricted API in androidx.webkit, but it is guarded by a runtime
+    // feature check and is the only way to stop WebView sending the app's package name to every website.
+    @SuppressLint("RestrictedApi")
     private fun applyStaticSettings() {
         webView.settings.apply {
             domStorageEnabled = true
@@ -135,8 +138,7 @@ internal class WebViewSession(
             mediaPlaybackRequiresUserGesture = true
         }
         if (WebViewFeature.isFeatureSupported(WebViewFeature.REQUESTED_WITH_HEADER_ALLOW_LIST)) {
-            // Do not send the app's package name to websites.
-            @Suppress("RestrictedApi")
+            // An empty allow list: send X-Requested-With to no origin.
             WebSettingsCompat.setRequestedWithHeaderOriginAllowList(webView.settings, emptySet())
         }
     }

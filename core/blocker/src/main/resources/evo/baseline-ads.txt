@@ -1,0 +1,56 @@
+! Title: EVO Baseline (ads)
+! Original list maintained by EVOREZ LABS for EVO. License: same as EVO.
+! Small and conservative on purpose: it works offline before other lists download.
+||doubleclick.net^
+||googlesyndication.com^
+||googleadservices.com^
+||adservice.google.com^
+||adnxs.com^
+||amazon-adsystem.com^
+||criteo.net^
+||rubiconproject.com^
+||openx.net^
+||casalemedia.com^
+||adsrvr.org^
+||advertising.com^
+||adform.net^
+||smartadserver.com^
+||yieldmo.com^
+||sharethrough.com^
+||33across.com^
+||indexww.com^
+||adcolony.com^
+||popads.net^
+||popcash.net^
+||propellerads.com^
+||exoclick.com^
+||juicyads.com^
+||revcontent.com^
+||zedo.com^
+||bidswitch.net^
+||contextweb.com^
+||lijit.com^
+||triplelift.com^
+||moatads.com^
+||serving-sys.com^
+||flashtalking.com^
+||taboola.com^$third-party
+||outbrain.com^$third-party
+||criteo.com^$third-party
+||pubmatic.com^$third-party
+||media.net^$third-party
+||applovin.com^$third-party
+||inmobi.com^$third-party
+||adsterra.com^$third-party
+||mgid.com^$third-party
+||sovrn.com^$third-party
+||teads.tv^$third-party
+||unityads.unity3d.com^
+! Generic containers that are only used for advertising.
+##ins.adsbygoogle
+##[id^="div-gpt-ad"]
+##[id^="google_ads_iframe"]
+##div[id^="taboola-"]
+##.OUTBRAIN
+##.ad-banner
+##.advertisement

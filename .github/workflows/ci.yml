@@ -30,6 +30,9 @@ jobs:
           set -o pipefail
           ./gradlew --continue --no-configuration-cache \
             testDebugUnitTest test lintDebug assembleDebug assemblePreview assembleRelease 2>&1 | tee build.log
+      - name: Check filter list URLs
+        if: always()
+        run: .github/scripts/check-list-urls.sh
       - name: Report
         if: always()
         run: python3 .github/scripts/report.py unit build.log
