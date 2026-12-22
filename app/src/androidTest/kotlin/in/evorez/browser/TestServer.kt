@@ -92,6 +92,18 @@ class TestServer : Closeable {
             "<h1>Ads</h1><img src=\"https://doubleclick.net/pixel.gif\">" +
                 "<script src=\"https://www.google-analytics.com/analytics.js\"></script>",
         )
+        // Blocking fixtures; `localhost` is a third party to a page on 127.0.0.1.
+        "/fixtures" -> page(
+            "Blocking fixtures",
+            "<div class=\"evo-sponsored\" id=\"sponsored\">Sponsored</div><div id=\"content\">Content</div>" +
+                "<img src=\"/fixtures/evo-banner.png\">" +
+                "<script src=\"/fixtures/evo-first.js\"></script>" +
+                "<script src=\"http://localhost:$port/fixtures/evo-partner.js\"></script>" +
+                "<script src=\"http://localhost:$port/fixtures/evo-spy.js\"></script>",
+        )
+        "/fixtures/evo-first.js" -> Reply("window.firstParty = true", type = "text/javascript")
+        "/fixtures/evo-partner.js" -> Reply("window.partner = true", type = "text/javascript")
+        "/fixtures/evo-spy.js" -> Reply("window.spy = true", type = "text/javascript")
         // Fine red and blue stripes: sharp through plain translucency, purple when blurred.
         "/stripes" -> page(
             "Stripes",

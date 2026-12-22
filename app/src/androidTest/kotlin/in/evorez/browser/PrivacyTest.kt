@@ -5,8 +5,11 @@ import android.webkit.WebView
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.LargeTest
 import androidx.test.platform.app.InstrumentationRegistry
+import `in`.evorez.browser.blocking.BlockerManager
 import java.io.File
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -64,6 +67,40 @@ class PrivacyTest : BrowserTest() {
         tapIcon("Menu")
         screenshot("06-menu")
     }
+
+    @Test
+    fun blockedRequestsNeverLeaveAndElementsAreHidden() {
+        val rules = "/fixtures/evo-banner.png\n||localhost^*/evo-spy.js\$third-party\n127.0.0.1##.evo-sponsored"
+        ui { container.updateSettings { it.copy(userRules = rules) } }
+        try {
+            waitFor("the rules to compile") {
+                container.blocker.engine.value.statsBySource[BlockerManager.USER_RULES]?.network == 2
+            }
+            load("/fixtures", "Blocking fixtures")
+            waitFor("the allowed scripts") { evaluate("window.firstParty === true && window.partner === true") == "true" }
+            waitFor("the sponsored box to be hidden") { display("sponsored") == "\"none\"" }
+            assertEquals("\"block\"", display("content"))
+            assertTrue(server.requests.toString(), "/fixtures/evo-banner.png" !in server.requests)
+            assertTrue(server.requests.toString(), "/fixtures/evo-spy.js" !in server.requests)
+            assertEquals("false", evaluate("window.spy === true"))
+
+            // With blocking off for this site, the page reloads with everything.
+            server.requests.clear()
+            ui { vm.setSiteBlocking("127.0.0.1", false) }
+            waitFor("everything to load: ${server.requests}") {
+                "/fixtures/evo-banner.png" in server.requests && "/fixtures/evo-spy.js" in server.requests
+            }
+            waitFor("the sponsored box to be shown") { display("sponsored") == "\"block\"" }
+        } finally {
+            ui {
+                vm.setSiteBlocking("127.0.0.1", true)
+                container.updateSettings { it.copy(userRules = "") }
+            }
+        }
+    }
+
+    private fun display(id: String) =
+        evaluate("(function(){var e=document.getElementById('$id');return e?getComputedStyle(e).display:''})()")
 
     private fun writeDeviceInfo() {
         val directory = InstrumentationRegistry.getArguments().getString("additionalTestOutputDir") ?: return
