@@ -6,6 +6,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.LargeTest
 import `in`.evorez.browser.browser.SessionFiles
 import `in`.evorez.browser.navigation.UrlDisplay
+import java.net.ServerSocket
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -44,12 +45,15 @@ class BrowsingTest : BrowserTest() {
     @Test
     fun linksFromOtherAppsOpenInATab() {
         val url = server.url("/second")
+        val launched = activity.intent
         ui {
             activity.startActivity(
                 Intent(Intent.ACTION_VIEW, Uri.parse(url), activity, MainActivity::class.java),
             )
         }
         waitForTitle("Second page")
+        // onNewIntent replaces the intent ActivityScenario follows the activity by.
+        ui { activity.intent = launched }
     }
 
     @Test
@@ -65,9 +69,12 @@ class BrowsingTest : BrowserTest() {
 
     @Test
     fun unreachableSiteShowsAnErrorPage() {
-        ui { vm.load("http://127.0.0.1:1/") }
+        // A port that was just free has nothing listening on it.
+        val port = ServerSocket(0).use { it.localPort }
+        val url = "http://127.0.0.1:$port/"
+        ui { vm.load(url) }
         waitForText("Can't connect")
         screenshot("04-error-page")
-        assertTrue(vm.tabs.value.selected?.url.orEmpty().startsWith("http://127.0.0.1:1"))
+        assertTrue(vm.tabs.value.selected?.url.orEmpty().startsWith(url))
     }
 }

@@ -47,7 +47,9 @@ def junit_results(pattern):
             if failure is not None:
                 counts[1] += 1
                 body = (failure.text or failure.get("message") or "").strip().splitlines()
-                failures.append(f"{case.get('classname')}.{case.get('name')}: " + " / ".join(body[:6])[:900])
+                # The message, then the frames in this app's own code: they show which step failed.
+                own = [line.strip() for line in body[1:] if "in.evorez." in line][:8]
+                failures.append(f"{case.get('classname')}.{case.get('name')}: " + " / ".join(body[:2] + own)[:900])
     return totals, failures
 
 
@@ -62,18 +64,25 @@ def lint_issues():
     return errors, sorted(set(warnings))
 
 
-def crashes(path="logcat.txt"):
+def device_log(path="testlog.txt"):
+    """Crash traces, and the tests that started but never finished."""
     if not os.path.exists(path):
-        return []
-    lines = open(path, errors="replace").read().splitlines()
-    out, keep = [], 0
-    for line in lines:
-        if "FATAL EXCEPTION" in line:
+        return [], []
+    crashes, running, keep = [], [], 0
+    for line in open(path, errors="replace").read().splitlines():
+        match = re.search(r"TestRunner.*?: (started|finished): (.+)", line)
+        if match:
+            event, test = match.groups()
+            if event == "started":
+                running.append(test)
+            elif test in running:
+                running.remove(test)
+        if "FATAL EXCEPTION" in line or "ANR in" in line:
             keep = 30
         if keep:
-            out.append(re.sub(r"^E/AndroidRuntime\(\s*\d+\):\s?", "", line)[:300])
+            crashes.append(line[:300])
             keep -= 1
-    return out
+    return crashes, running
 
 
 def main():
@@ -90,9 +99,12 @@ def main():
     annotate("notice", f"{kind} test results", summary)
     if failures:
         annotate("error", f"{kind} test failures", failures[:30])
-    crashed = crashes() if kind == "instrumentation" else []
-    if crashed:
-        annotate("error", "app crashes", crashed[:120])
+    if kind == "instrumentation":
+        crashed, unfinished = device_log()
+        if unfinished:
+            annotate("error", "tests that never finished", unfinished)
+        if crashed:
+            annotate("error", "app crashes", crashed[:120])
     if kind == "unit":
         lint, lint_warnings = lint_issues()
         if lint:

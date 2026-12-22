@@ -329,6 +329,14 @@ internal class WebViewSession(
         webView.destroy()
     }
 
+    // WebView doesn't always call onReceivedTitle for back and forward navigations.
+    private fun syncTitle(view: WebView, url: String) {
+        val title = view.title.orEmpty()
+        if (title.isEmpty() || title == mutableState.value.title) return
+        update { copy(title = title) }
+        delegate.onTitle(this, url, title)
+    }
+
     private inline fun update(transform: PageState.() -> PageState) {
         mutableState.value = mutableState.value.transform()
     }
@@ -474,6 +482,7 @@ internal class WebViewSession(
             if (mutableState.value.error == null) {
                 val current = view.url ?: url
                 update { copy(loading = false, progress = 100, url = current, certificate = view.certificate?.toInfo(), security = securityFor(current)) }
+                syncTitle(view, current)
                 delegate.onPageFinished(this@WebViewSession, current)
                 queryThemeColor()
                 applyForceZoom()
