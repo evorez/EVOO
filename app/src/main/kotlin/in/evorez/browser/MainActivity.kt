@@ -176,8 +176,13 @@ class MainActivity : FragmentActivity(), ActivityBridge {
                 .distinctUntilChanged()
                 .collect { video ->
                     val (width, height) = video ?: (0 to 0)
-                    val params = pipParams(width, height).setAutoEnterEnabled(video != null)
-                    if (video != null) videoBounds(width, height)?.let(params::setSourceRectHint)
+                    val params = pipParams(width, height)
+                    if (video != null) {
+                        params.setAutoEnterEnabled(true)
+                        videoBounds(width, height)?.let { params.setSourceRectHint(it) }
+                    } else {
+                        params.setAutoEnterEnabled(false)
+                    }
                     runCatching { setPictureInPictureParams(params.build()) }
                 }
         }
