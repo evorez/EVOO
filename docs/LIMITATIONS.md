@@ -55,8 +55,8 @@ What EVO can't do, or does only partially, and why.
 
 ## Appearance
 
-* Live blur applies behind menus and sheets and over the new tab wallpaper.
-  Glass over web pages is tinted translucency: a WebView can't be sampled
+* Live blur applies behind menus and sheets (some devices turn window blur off)
+  and over the new tab wallpaper. Glass over web pages is tinted translucency: a WebView can't be sampled
   reliably for blurring.
 * Edge refraction shows only over the new tab wallpaper, at High blur quality.
 
