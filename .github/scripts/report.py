@@ -47,9 +47,11 @@ def junit_results(pattern):
             if failure is not None:
                 counts[1] += 1
                 body = (failure.text or failure.get("message") or "").strip().splitlines()
-                # The message, then the frames in this app's own code: they show which step failed.
+                # The message, then the frames in this app's own code, which show which step
+                # failed; without any, the top of the stack.
                 own = [line.strip() for line in body[1:] if "in.evorez." in line][:8]
-                failures.append(f"{case.get('classname')}.{case.get('name')}: " + " / ".join(body[:2] + own)[:900])
+                top = [line.strip() for line in body[1:13]] if not own else body[1:2]
+                failures.append(f"{case.get('classname')}.{case.get('name')}: " + " / ".join(body[:1] + top + own)[:1500])
     return totals, failures
 
 
