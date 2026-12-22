@@ -22,6 +22,17 @@ class PrivacyTest {
         assertEquals("www.ck", psl.registrableDomain("www.ck"))
     }
 
+    @Test fun uploadsNeverComeFromPrivateStorage() {
+        val private = listOf("/data/data/in.evorez.browser")
+        assertTrue(UploadPolicy.allows("content", "/document/42", private))
+        assertTrue(UploadPolicy.allows("file", "/storage/emulated/0/Download/photo.jpg", private))
+        assertTrue(UploadPolicy.allows("file", "/data/data/in.evorez.browserx/photo.jpg", private))
+        assertFalse(UploadPolicy.allows("file", "/data/data/in.evorez.browser/databases/evo.db", private))
+        assertFalse(UploadPolicy.allows("file", "/data/data/in.evorez.browser", private))
+        assertFalse(UploadPolicy.allows("file", null, private))
+        assertFalse(UploadPolicy.allows("android.resource", "/x", private))
+    }
+
     @Test fun thirdPartyDetection() {
         assertFalse(psl.isThirdParty("cdn.example.com", "www.example.com"))
         assertTrue(psl.isThirdParty("tracker.net", "example.com"))

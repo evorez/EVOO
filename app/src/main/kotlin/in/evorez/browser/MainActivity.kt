@@ -38,6 +38,7 @@ import `in`.evorez.browser.browser.ActivityBridge
 import `in`.evorez.browser.browser.BrowserViewModel
 import `in`.evorez.browser.engine.FileChooserRequest
 import `in`.evorez.browser.media.MediaPlaybackService
+import `in`.evorez.browser.privacy.UploadPolicy
 import `in`.evorez.browser.ui.EvoRoot
 import java.io.File
 import kotlin.math.min
@@ -82,7 +83,7 @@ class MainActivity : FragmentActivity(), ActivityBridge {
             data?.data != null -> listOf(data.data!!)
             else -> listOfNotNull(captureFile?.takeIf { it.length() > 0 }?.let(::shareUri))
         }
-        request.result(uris.takeIf { it.isNotEmpty() }?.toTypedArray())
+        request.result(uris.filter(::mayUpload).takeIf { it.isNotEmpty() }?.toTypedArray())
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -272,6 +273,12 @@ class MainActivity : FragmentActivity(), ActivityBridge {
         }
         return true
     }
+
+    private fun mayUpload(uri: Uri): Boolean = UploadPolicy.allows(
+        uri.scheme,
+        uri.path?.let { runCatching { File(it).canonicalPath }.getOrNull() },
+        listOf(dataDir.canonicalPath),
+    )
 
     private fun captureIntent(): Intent {
         val directory = File(cacheDir, "shared").apply { mkdirs() }
