@@ -92,6 +92,17 @@ class TestServer : Closeable {
             "<h1>Ads</h1><img src=\"https://doubleclick.net/pixel.gif\">" +
                 "<script src=\"https://www.google-analytics.com/analytics.js\"></script>",
         )
+        // Fine red and blue stripes: sharp through plain translucency, purple when blurred.
+        "/stripes" -> page(
+            "Stripes",
+            "<style>body{margin:0;background:repeating-linear-gradient(90deg,#f00 0 4px,#00f 4px 8px)}</style>" +
+                "<div style=\"height:3000px\"></div>",
+        )
+        "/fixedbar" -> page(
+            "Fixed bar",
+            "<div style=\"height:3000px\">Scroll me</div>" +
+                "<div style=\"position:fixed;left:0;right:0;bottom:0;height:56px;background:#2a7;color:#fff\">Accept cookies</div>",
+        )
         "/login" -> Reply(
             html("Signed in", "<p>Cookie stored.</p>"),
             headers = listOf("Set-Cookie: session=evo-test; Path=/; Max-Age=3600; SameSite=Lax"),

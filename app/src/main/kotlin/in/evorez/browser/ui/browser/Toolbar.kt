@@ -27,14 +27,17 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import `in`.evorez.browser.design.Backdrop
 import `in`.evorez.browser.design.Evo
 import `in`.evorez.browser.design.EvoIcon
 import `in`.evorez.browser.design.EvoIconButton
@@ -43,7 +46,6 @@ import `in`.evorez.browser.design.Glyphs
 import `in`.evorez.browser.engine.SecurityLevel
 import `in`.evorez.browser.model.HandMode
 import `in`.evorez.browser.model.ToolbarLayout
-import kotlin.math.abs
 
 /** Everything a toolbar shows and can do, so every layout behaves the same. */
 data class ToolbarState(
@@ -72,34 +74,30 @@ class ToolbarActions(
     val newTab: () -> Unit,
     val menu: () -> Unit,
     val doubleTap: (() -> Unit)?,
-    val swipeTabs: (Int) -> Unit,
-    val swipeUp: () -> Unit,
-    val swipeDown: () -> Unit,
+    val swipe: ToolbarSwipe,
 )
 
-/** Horizontal swipes switch tabs, up opens the overview, down collapses; double tap on empty areas. */
+/** Swipes follow the finger (tabs sideways, overview up, collapse down); double tap on empty areas. */
 fun Modifier.toolbarGestures(actions: ToolbarActions): Modifier = this
-    .pointerInput(actions) {
-        var dx = 0f
-        var dy = 0f
+    .pointerInput(actions.swipe) {
+        val velocity = VelocityTracker()
+        var total = Offset.Zero
         detectDragGestures(
             onDragStart = {
-                dx = 0f
-                dy = 0f
+                total = Offset.Zero
+                velocity.resetTracking()
             },
             onDrag = { change, amount ->
                 change.consume()
-                dx += amount.x
-                dy += amount.y
+                total += amount
+                velocity.addPosition(change.uptimeMillis, total)
+                actions.swipe.onDrag(total.x, total.y)
             },
             onDragEnd = {
-                val threshold = 56.dp.toPx()
-                when {
-                    abs(dx) > abs(dy) && abs(dx) > threshold -> actions.swipeTabs(if (dx < 0) 1 else -1)
-                    dy < -threshold / 2 -> actions.swipeUp()
-                    dy > threshold / 2 -> actions.swipeDown()
-                }
+                val speed = velocity.calculateVelocity()
+                actions.swipe.onRelease(total.x, total.y, speed.x, speed.y)
             },
+            onDragCancel = actions.swipe::onCancel,
         )
     }
     .pointerInput(actions.doubleTap) {
@@ -228,10 +226,29 @@ private fun NavigationButtons(state: ToolbarState, actions: ToolbarActions) {
     EvoIconButton(Glyphs.Back, "Back", actions.back, enabled = state.canGoBack, onLongClick = actions.history)
 }
 
-/** The floating liquid-glass pill. */
+/** Over arbitrary page content the tint keeps a floor, higher when nothing blurs it. */
+private fun floatingAlpha(floating: Boolean, backdrop: Backdrop?): Float = when {
+    !floating -> 0f
+    backdrop != null -> 0.45f
+    else -> 0.88f
+}
+
+/** The liquid-glass pill. When [floating] over a page, [backdrop] is that page, to blur. */
 @Composable
-fun PillToolbar(state: ToolbarState, actions: ToolbarActions, modifier: Modifier = Modifier) {
-    GlassSurface(modifier.widthIn(max = 640.dp).fillMaxWidth().toolbarGestures(actions)) {
+fun PillToolbar(
+    state: ToolbarState,
+    actions: ToolbarActions,
+    modifier: Modifier = Modifier,
+    floating: Boolean = false,
+    backdrop: Backdrop? = null,
+    tint: Color? = null,
+) {
+    GlassSurface(
+        modifier.widthIn(max = 640.dp).fillMaxWidth().toolbarGestures(actions),
+        backdrop = backdrop,
+        tint = tint ?: Evo.colors.glassTint,
+        minAlpha = floatingAlpha(floating, backdrop),
+    ) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Sides(
                 state.handMode,
@@ -251,8 +268,22 @@ fun PillToolbar(state: ToolbarState, actions: ToolbarActions, modifier: Modifier
 
 /** What remains of the pill while reading: the site name. */
 @Composable
-fun CollapsedPill(state: ToolbarState, onExpand: () -> Unit, modifier: Modifier = Modifier) {
-    GlassSurface(modifier, cornerRadius = 16.dp, shadow = 8.dp) {
+fun CollapsedPill(
+    state: ToolbarState,
+    onExpand: () -> Unit,
+    modifier: Modifier = Modifier,
+    floating: Boolean = false,
+    backdrop: Backdrop? = null,
+    tint: Color? = null,
+) {
+    GlassSurface(
+        modifier,
+        cornerRadius = 16.dp,
+        shadow = 8.dp,
+        backdrop = backdrop,
+        tint = tint ?: Evo.colors.glassTint,
+        minAlpha = floatingAlpha(floating, backdrop),
+    ) {
         Row(
             Modifier.clickable(role = Role.Button, onClickLabel = "Show toolbar", onClick = onExpand).padding(horizontal = 16.dp, vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically,

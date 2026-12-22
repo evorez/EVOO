@@ -46,9 +46,8 @@ import androidx.compose.ui.unit.dp
 import `in`.evorez.browser.model.BlurQuality
 
 /**
- * Content that glass surfaces may blur. Only EVO's own Compose content can be a
- * backdrop: a live WebView surface cannot be re-sampled reliably, so glass over web
- * pages is tinted translucency rather than blur.
+ * Content that glass surfaces may blur: EVO's own screens, or a web page whose
+ * WebView draws inside the recorded layer.
  */
 @Stable
 class Backdrop(internal val layer: GraphicsLayer) {
@@ -67,6 +66,10 @@ fun Modifier.backdropSource(backdrop: Backdrop): Modifier = this
         backdrop.layer.record { this@drawWithContent.drawContent() }
         drawLayer(backdrop.layer)
     }
+
+/** Whether this device and these settings let glass blur what is behind it. */
+@Composable
+fun glassBlurs(): Boolean = Build.VERSION.SDK_INT >= 31 && Evo.glass.blurQuality != BlurQuality.OFF
 
 /**
  * A liquid-glass panel: optional backdrop blur (Android 12+) with edge refraction

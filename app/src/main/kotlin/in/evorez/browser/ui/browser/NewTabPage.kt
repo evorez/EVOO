@@ -44,6 +44,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import `in`.evorez.browser.design.Backdrop
@@ -72,12 +73,13 @@ import java.util.Calendar
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
+/** [bottomInset] is room to leave below the content for a toolbar floating over the page. */
 @Composable
-fun NewTabPage(onSearch: () -> Unit) {
+fun NewTabPage(onSearch: () -> Unit, bottomInset: Dp = 0.dp) {
     val scope = app
     val tabs by scope.vm.tabs.collectAsStateWithLifecycle()
     if (tabs.privateMode) {
-        PrivateHome(onSearch)
+        PrivateHome(onSearch, bottomInset)
         return
     }
     val settings = settingsState()
@@ -156,7 +158,7 @@ fun NewTabPage(onSearch: () -> Unit) {
                         )
                     }
                 }
-                Spacer(Modifier.height(32.dp))
+                Spacer(Modifier.height(32.dp + bottomInset))
             }
         }
     }
@@ -320,7 +322,7 @@ private fun ShortcutDialog(current: QuickLink?, onDismiss: () -> Unit, onRemove:
 }
 
 @Composable
-private fun PrivateHome(onSearch: () -> Unit) {
+private fun PrivateHome(onSearch: () -> Unit, bottomInset: Dp) {
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 28.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -339,5 +341,6 @@ private fun PrivateHome(onSearch: () -> Unit) {
             ).forEach { Text(it, style = Evo.type.body, color = Evo.colors.textMuted) }
         }
         SearchPill(onSearch, backdrop = null)
+        Spacer(Modifier.height(bottomInset))
     }
 }

@@ -142,7 +142,7 @@ abstract class BrowserTest {
         }
     }
 
-    private fun findWebView(view: View): WebView? = when {
+    protected fun findWebView(view: View): WebView? = when {
         view is WebView && view.isShown && view.width > 0 -> view
         view is ViewGroup -> (0 until view.childCount).firstNotNullOfOrNull { findWebView(view.getChildAt(it)) }
         else -> null
