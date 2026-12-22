@@ -146,6 +146,8 @@ fun EvoRoot(vm: BrowserViewModel, activity: MainActivity) {
 
             Box(Modifier.fillMaxSize().background(Evo.colors.background)) {
                 val fullscreen = vm.fullscreen
+                // Nothing from a private tab may show before it is unlocked.
+                val privateLocked = tabs.privateMode && settings.privateTabLock && !activity.privateUnlocked
                 when {
                     activity.inPictureInPicture && fullscreen != null -> FullscreenView()
                     settings.appLock && !activity.appUnlocked -> LockScreen("EVO is locked", "Unlock EVO") { activity.appUnlocked = true }
@@ -159,10 +161,14 @@ fun EvoRoot(vm: BrowserViewModel, activity: MainActivity) {
                             },
                             label = "screen",
                         ) { screen ->
-                            val locked = tabs.privateMode && settings.privateTabLock && !activity.privateUnlocked &&
-                                (screen == Screen.Browser || screen == Screen.Tabs)
-                            if (locked) {
-                                LockScreen("Private tabs are locked", "Unlock private tabs", onCancel = { vm.setPrivateMode(false) }) {
+                            val showsTabs = screen == Screen.Browser || screen == Screen.Tabs ||
+                                screen is Screen.Reader && screen.savedId == null
+                            if (privateLocked && showsTabs) {
+                                val leave = {
+                                    vm.setPrivateMode(false)
+                                    if (screen is Screen.Reader) nav.back()
+                                }
+                                LockScreen("Private tabs are locked", "Unlock private tabs", onCancel = leave) {
                                     activity.privateUnlocked = true
                                 }
                             } else {
@@ -179,8 +185,8 @@ fun EvoRoot(vm: BrowserViewModel, activity: MainActivity) {
                                 }
                             }
                         }
-                        PromptHost()
-                        if (fullscreen != null) {
+                        if (!privateLocked) PromptHost()
+                        if (fullscreen != null && !privateLocked) {
                             BackHandler { vm.dismissFullscreen() }
                             FullscreenView()
                         }

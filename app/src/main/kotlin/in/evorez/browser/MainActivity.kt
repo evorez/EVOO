@@ -18,6 +18,7 @@ import android.graphics.drawable.Icon
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.provider.MediaStore
 import android.util.Rational
 import android.webkit.MimeTypeMap
@@ -72,6 +73,7 @@ class MainActivity : FragmentActivity(), ActivityBridge {
 
     private var fileRequest: FileChooserRequest? = null
     private var captureFile: File? = null
+    private var pickingSince = 0L
     private val fileLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val request = fileRequest ?: return@registerForActivityResult
         fileRequest = null
@@ -115,6 +117,8 @@ class MainActivity : FragmentActivity(), ActivityBridge {
 
     override fun onStart() {
         super.onStart()
+        if (pickingSince != 0L && SystemClock.elapsedRealtime() - pickingSince > PICKER_GRACE_MILLIS) lock()
+        pickingSince = 0L
         MediaPlaybackService.stop(this)
         viewModel.onStart()
     }
@@ -122,15 +126,17 @@ class MainActivity : FragmentActivity(), ActivityBridge {
     override fun onStop() {
         super.onStop()
         if (isChangingConfigurations) return
-        // Returning from EVO's own file picker or camera doesn't need unlocking again.
-        if (fileRequest == null) {
-            appUnlocked = false
-            privateUnlocked = false
-        }
+        // Returning soon from EVO's own file picker or camera doesn't need unlocking again.
+        if (fileRequest == null) lock() else pickingSince = SystemClock.elapsedRealtime()
         val playing = container.media.current.value?.playing == true
         val background = playing && container.settings.backgroundPlayback && !isFinishing
         viewModel.onStop(background)
         if (background) MediaPlaybackService.start(this)
+    }
+
+    private fun lock() {
+        appUnlocked = false
+        privateUnlocked = false
     }
 
     override fun onDestroy() {
@@ -321,5 +327,6 @@ class MainActivity : FragmentActivity(), ActivityBridge {
     companion object {
         const val ACTION_SHOW_DOWNLOADS = "in.evorez.browser.SHOW_DOWNLOADS"
         private const val ACTION_PIP_TOGGLE = "in.evorez.browser.PIP_TOGGLE"
+        private const val PICKER_GRACE_MILLIS = 2 * 60_000L
     }
 }
