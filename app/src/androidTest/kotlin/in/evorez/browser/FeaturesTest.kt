@@ -3,6 +3,7 @@ package `in`.evorez.browser
 import android.app.Notification
 import android.app.NotificationManager
 import android.content.pm.PackageManager
+import android.os.Build
 import android.os.SystemClock
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
@@ -22,6 +23,7 @@ import `in`.evorez.browser.browser.Prompt
 import `in`.evorez.browser.model.DownloadStatus
 import `in`.evorez.browser.model.TabOverviewStyle
 import `in`.evorez.browser.navigation.UrlDisplay
+import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -156,6 +158,26 @@ class FeaturesTest : BrowserTest() {
             check(SystemClock.uptimeMillis() < deadline) { "Timed out waiting for $what" }
             Thread.sleep(200)
         }
+    }
+
+    /** For the record, not a pass or fail: how long a tab preview holds up the main thread. */
+    @Test
+    fun tabPreviewCaptureTime() {
+        load("/article", "The quiet science of tides")
+        waitForThumbnail()
+        val times = List(5) {
+            var micros = 0L
+            ui {
+                val start = SystemClock.elapsedRealtimeNanos()
+                vm.captureThumbnail()
+                micros = (SystemClock.elapsedRealtimeNanos() - start) / 1_000
+            }
+            Thread.sleep(200)
+            micros
+        }.sorted()
+        val directory = InstrumentationRegistry.getArguments().getString("additionalTestOutputDir") ?: return
+        File(directory, "device-info-capture-api${Build.VERSION.SDK_INT}.txt")
+            .writeText("Tab preview capture: median ${times[2] / 1000.0} ms, slowest ${times.last() / 1000.0} ms\n")
     }
 
     @Test
