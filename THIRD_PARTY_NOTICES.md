@@ -1,0 +1,36 @@
+# Third-party notices
+
+EVO includes or downloads the following third-party work. The same list is shown
+in the app under **Settings › About EVO**.
+
+## Bundled in the app
+
+| Component | Version | Licence | Where |
+|---|---|---|---|
+| Mozilla Readability | 0.6.0 | Apache License 2.0, © 2010 Arc90 Inc | `core/reader/src/main/resources/evo/Readability*.js` (unmodified, headers kept) |
+| Public Suffix List | commit `d729554e` (2026-12-21) | Mozilla Public License 2.0 | `core/privacy/src/main/resources/evo_public_suffix_list.dat` (comments removed) |
+| AndroidX (core, activity, fragment, lifecycle, biometric, splash screen, DataStore, Room, WebKit) | see `gradle/libs.versions.toml` | Apache License 2.0 | Gradle dependencies |
+| Jetpack Compose (UI, foundation, animation, Material 3) | Compose BOM, see catalog | Apache License 2.0 | Gradle dependencies |
+| Kotlin standard library, kotlinx.coroutines, kotlinx.serialization | see catalog | Apache License 2.0 | Gradle dependencies |
+| ZXing core (QR codes) | see catalog | Apache License 2.0 | Gradle dependency |
+
+The full Apache License 2.0 text is at <https://www.apache.org/licenses/LICENSE-2.0>
+and the Mozilla Public License 2.0 at <https://mozilla.org/MPL/2.0/>.
+
+## Downloaded at runtime (not redistributed)
+
+Filter lists are fetched directly from their publishers when enabled, and stay
+under the publishers' licences:
+
+| List | Publisher licence |
+|---|---|
+| EasyList, EasyPrivacy, EasyList Germany/Spanish/China, Liste FR, Liste AR, IndianList, RU AdList | GPL-3.0 or CC BY-SA 3.0 (dual, at your choice) |
+| AdGuard Base, Tracking Protection, Mobile Ads | GPL-3.0 |
+
+EVO's own small baseline lists (`core/blocker/src/main/resources/evo/`) were
+written for EVO.
+
+## Test-only dependencies
+
+JUnit 4 (Eclipse Public License 1.0), AndroidX Test, Espresso and UI Automator
+(Apache License 2.0). They are not part of the released app.
