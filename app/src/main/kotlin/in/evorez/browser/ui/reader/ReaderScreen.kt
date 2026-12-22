@@ -51,6 +51,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import `in`.evorez.browser.blocking.PageContext
 import `in`.evorez.browser.blocking.RequestFilter
 import `in`.evorez.browser.browser.UiMessage
+import `in`.evorez.browser.design.backdropSource
 import `in`.evorez.browser.design.Chip
 import `in`.evorez.browser.design.EmptyState
 import `in`.evorez.browser.design.Evo
@@ -58,9 +59,11 @@ import `in`.evorez.browser.design.EvoIconButton
 import `in`.evorez.browser.design.EvoSheet
 import `in`.evorez.browser.design.EvoSlider
 import `in`.evorez.browser.design.EvoSwitch
+import `in`.evorez.browser.design.glassBlurs
 import `in`.evorez.browser.design.GlassSurface
 import `in`.evorez.browser.design.Glyphs
 import `in`.evorez.browser.design.ListRow
+import `in`.evorez.browser.design.rememberBackdrop
 import `in`.evorez.browser.engine.InterceptDecision
 import `in`.evorez.browser.engine.ProfileKind
 import `in`.evorez.browser.model.ReaderPreferences
@@ -208,8 +211,15 @@ fun ReaderScreen(savedId: String?) {
         }
     }
 
+    // The article is only recorded when the controls will blur it.
+    val backdrop = rememberBackdrop()
+    val blurred = backdrop.takeIf { glassBlurs() }
+
     Box(Modifier.fillMaxSize().background(background)) {
-        AndroidView(factory = { document.view }, modifier = Modifier.fillMaxSize())
+        AndroidView(
+            factory = { document.view },
+            modifier = Modifier.fillMaxSize().then(if (blurred != null) Modifier.backdropSource(blurred) else Modifier),
+        )
         if (failed) {
             EmptyState(
                 Glyphs.Reader,
@@ -239,8 +249,9 @@ fun ReaderScreen(savedId: String?) {
                 Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(12.dp),
                 // A shade apart from the page so its edge shows without a shadow (before Android 9).
                 tint = lerp(background, ink, 0.06f),
-                // It floats over article text in a WebView, which can't be blurred, so it is opaque.
-                minAlpha = 1f,
+                backdrop = blurred,
+                // It floats over article text: opaque enough to read on even without blur.
+                minAlpha = if (blurred != null) 0.7f else 1f,
             ) {
                 Row(Modifier.padding(horizontal = 8.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (readAloud.count > 0) {
