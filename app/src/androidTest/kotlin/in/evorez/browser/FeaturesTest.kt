@@ -83,7 +83,6 @@ class FeaturesTest : BrowserTest() {
 
             // Leaving EVO keeps it playing, with controls in a notification. Compose
             // can't be waited on while EVO is in the background, so poll instead.
-            val launched = activity.intent
             val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
             device.pressHome()
             poll("the media notification") { mediaNotification()?.actions?.isNotEmpty() == true }
@@ -93,9 +92,13 @@ class FeaturesTest : BrowserTest() {
             mediaNotification()!!.actions.first().actionIntent.send()
             poll("playback to pause") { container.media.current.value?.playing == false }
 
-            device.executeShellCommand("am start -W -n ${activity.packageName}/${MainActivity::class.java.name}")
+            // As the launcher icon does. Any other intent would replace the one the
+            // activity started with, and the test framework would lose track of it.
+            device.executeShellCommand(
+                "am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER " +
+                    "-n ${activity.packageName}/${MainActivity::class.java.name}",
+            )
             poll("the notification to go") { mediaNotification() == null }
-            ui { activity.intent = launched }
         } finally {
             ui { container.updateSettings { it.copy(backgroundPlayback = false) } }
         }
