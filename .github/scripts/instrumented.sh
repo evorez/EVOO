@@ -12,4 +12,6 @@ follower=$!
 timeout 25m ./gradlew --no-configuration-cache :app:connectedDebugAndroidTest 2>&1 | tee build.log
 status=${PIPESTATUS[0]}
 kill "$follower" 2>/dev/null || true
+# The release build gets a smoke test too, whether or not the tests passed.
+bash .github/scripts/smoke.sh || status=1
 exit "$status"
