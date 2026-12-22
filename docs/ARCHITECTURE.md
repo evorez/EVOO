@@ -51,6 +51,8 @@ different engine would implement the same interface.
   Private tabs are never written to disk.
 * The UI is Compose. `ui/EvoRoot.kt` hosts a small back stack of screens over the
   browser; `ui/browser` is the toolbar, address editor, menus and error pages.
+  First-run completion lives in `BrowserSettings`; `ui/welcome` applies choices
+  as they are made and is bypassed when an external link or a restored page opens.
 
 ## Request pipeline
 

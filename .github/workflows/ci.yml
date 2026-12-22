@@ -81,6 +81,8 @@ jobs:
         run: ./gradlew --no-configuration-cache :app:assembleDebug :app:assembleDebugAndroidTest :app:assemblePreview
       - name: Run on an emulator
         uses: reactivecircus/android-emulator-runner@v2
+        env:
+          GH_TOKEN: ${{ github.token }}
         with:
           api-level: ${{ matrix.api-level }}
           target: google_apis
@@ -88,7 +90,7 @@ jobs:
           profile: pixel_6
           disable-animations: true
           emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          script: bash .github/scripts/instrumented.sh
+          script: bash .github/scripts/instrumented.sh ${{ matrix.api-level }}
       - name: Report
         if: always()
         run: python3 .github/scripts/report.py instrumentation build.log
@@ -107,5 +109,6 @@ jobs:
             app/build/reports/androidTests/**
             app/build/outputs/androidTest-results/**
             screenshots/**
+            recordings/**
             testlog.txt
           if-no-files-found: ignore

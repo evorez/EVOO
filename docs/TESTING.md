@@ -26,8 +26,8 @@ small HTTP server on the device itself, so no network is needed.
 | `BrowsingTest` | Address bar, links, Back, history (error pages stay out, latest titles), links from other apps, session saving, desktop sites, error page |
 | `FeaturesTest` | Downloads (including links that open tabs), reader view, bookmarks, tab overview, carousel and undo, media controls after leaving the app (pausing when headphones are unplugged), picture-in-picture from full-screen video (locking EVO) and leaving full screen with the tab, tab preview timing |
 | `PrivacyTest` | Private history and cookie isolation, screenshot blocking, private downloads behind the private-tab lock, ad and tracker blocking; first-party, third-party and hidden-element fixtures, and turning blocking off for a site |
-| `ScreensTest` | Every settings page, the default-browser setting, library screens, privacy dashboard, all themes, glass over a wallpaper |
-| `ToolbarTest` | Blur of the page behind the pill (Android 12+), docking below pages with bottom bars, swiping between tabs and up to the overview |
+| `ScreensTest` | Every settings page, the default-browser setting, library screens, privacy dashboard, all themes, glass over a wallpaper, and first-run welcome |
+| `ToolbarTest` | Blur of the page behind the pill (Android 12+), docking below pages with bottom bars, swiping between tabs and up to the overview, and toolbar/glass presets |
 | `DnsRoutingTest` | Pages resolving through a fake encrypted resolver, and EVO's error for unknown names |
 
 ```sh
@@ -53,7 +53,10 @@ pull requests:
   same smoke test on the exact APK it is about to publish.
 
 Results appear as annotations on each job; reports and APKs are uploaded as
-artifacts.
+artifacts. The API 36 job also records a short, animated welcome walkthrough
+(`recordings/welcome-api36.mp4`) and publishes its blob reference in the job
+summary; the same video is included in the emulator artifact. Animations are
+re-enabled only for that capture, after the regular reduced-motion test run.
 
 ## Manual checks
 

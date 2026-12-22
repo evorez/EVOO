@@ -36,9 +36,10 @@ Android System WebView with Jetpack Compose.
 * No accounts, telemetry or ads. [What EVO stores and sends](docs/PRIVACY.md).
 
 **Make it yours**
-* Themes, accent colours, six toolbar layouts, a floating glass toolbar that
-  blurs the page behind it (Android 12+), swipe gestures, a customisable new tab
-  page, and encrypted backup and restore.
+* An optional first-run tour (external links open straight to the page), themes,
+  accent colours, six toolbar layouts, a floating glass toolbar that blurs the
+  page behind it (Android 12+), adjustable gestures, a customisable new-tab page,
+  and encrypted backup and restore.
 
 ## Building
 

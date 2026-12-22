@@ -3,6 +3,7 @@
 build/
 local.properties
 captures/
+recordings/
 *.apk
 *.aab
 *.ap_

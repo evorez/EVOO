@@ -354,7 +354,8 @@ private fun NavigationRow(
 private fun floatingFill(floating: Boolean, backdrop: Backdrop?): Float = when {
     !floating -> 0f
     backdrop != null && Evo.glass.blur > 0.dp -> 0.15f
-    else -> 0.7f
+    // Without blur, keep sharp page text from competing with the toolbar's labels.
+    else -> 0.88f
 }
 
 /**
