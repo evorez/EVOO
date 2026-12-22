@@ -1,5 +1,6 @@
 package `in`.evorez.browser
 
+import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.LargeTest
 import `in`.evorez.browser.dns.EncryptedDns
@@ -47,7 +48,16 @@ class DnsRoutingTest : BrowserTest() {
             // An unknown name fails with EVO's explanation; Android's DNS isn't consulted instead.
             openNewTab()
             ui { vm.load("https://missing.evo.test/") }
-            waitForText("EVO's DNS couldn't find this site")
+            try {
+                waitForText("EVO's DNS couldn't find this site")
+            } catch (e: ComposeTimeoutException) {
+                screenshot("20-evo-dns-error")
+                throw AssertionError(
+                    "Page: ${vm.session.value?.state?.value}; proxy: ${container.dns.failureFor("missing.evo.test")}; " +
+                        "asked: ${server.dnsQueries}",
+                    e,
+                )
+            }
             screenshot("20-evo-dns-error")
 
             openNewTab()
