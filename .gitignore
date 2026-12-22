@@ -1,0 +1,21 @@
+# Gradle / Android build outputs
+.gradle/
+build/
+local.properties
+captures/
+*.apk
+*.aab
+*.ap_
+*.dex
+
+# IDE
+.idea/
+*.iml
+
+# Secrets: signing material must never be committed
+*.jks
+*.keystore
+keystore.properties
+
+# OS
+.DS_Store
