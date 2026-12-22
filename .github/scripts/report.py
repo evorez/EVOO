@@ -62,6 +62,20 @@ def lint_issues():
     return errors, sorted(set(warnings))
 
 
+def crashes(path="logcat.txt"):
+    if not os.path.exists(path):
+        return []
+    lines = open(path, errors="replace").read().splitlines()
+    out, keep = [], 0
+    for line in lines:
+        if "FATAL EXCEPTION" in line:
+            keep = 30
+        if keep:
+            out.append(re.sub(r"^E/AndroidRuntime\(\s*\d+\):\s?", "", line)[:300])
+            keep -= 1
+    return out
+
+
 def main():
     kind = sys.argv[1]
     errors = build_errors(sys.argv[2]) if len(sys.argv) > 2 else []
@@ -76,6 +90,9 @@ def main():
     annotate("notice", f"{kind} test results", summary)
     if failures:
         annotate("error", f"{kind} test failures", failures[:30])
+    crashed = crashes() if kind == "instrumentation" else []
+    if crashed:
+        annotate("error", "app crashes", crashed[:120])
     if kind == "unit":
         lint, lint_warnings = lint_issues()
         if lint:
