@@ -78,7 +78,7 @@ internal fun ColumnScope.AppearanceSettings(settings: BrowserSettings, update: U
     ChoiceRow("Blur quality", BlurQuality.entries, settings.blurQuality, { it.label() }) { quality -> update { it.copy(blurQuality = quality) } }
     Note(
         when {
-            Build.VERSION.SDK_INT < 31 -> "Blur and refraction need Android 12 or newer; on this device glass is drawn with a tint."
+            Build.VERSION.SDK_INT < 31 -> "Blur needs Android 12 and refraction Android 13; on this device glass is drawn with a tint."
             Build.VERSION.SDK_INT < 33 -> "Blur shows behind menus and over the new tab wallpaper. Refraction needs Android 13."
             else -> "Blur shows behind menus and over the new tab wallpaper. Refraction shows over the wallpaper at High quality."
         },
