@@ -1,0 +1,157 @@
+package `in`.evorez.browser.engine.webview
+
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.webkit.CookieManager
+import android.webkit.GeolocationPermissions
+import android.webkit.ServiceWorkerClient
+import android.webkit.ServiceWorkerController
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebSettings
+import android.webkit.WebStorage
+import android.webkit.WebView
+import android.webkit.WebViewDatabase
+import androidx.webkit.ProfileStore
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
+import `in`.evorez.browser.engine.BrowserEngine
+import `in`.evorez.browser.engine.EngineCapabilities
+import `in`.evorez.browser.engine.EngineSession
+import `in`.evorez.browser.engine.InterceptDecision
+import `in`.evorez.browser.engine.ProfileKind
+import `in`.evorez.browser.engine.ResourceRequest
+import `in`.evorez.browser.engine.SessionConfig
+import `in`.evorez.browser.engine.SessionDelegate
+import java.io.ByteArrayInputStream
+
+/**
+ * Android System WebView implementation. Private tabs use a separate androidx.webkit
+ * Profile (isolated cookies, storage and cache) that is wiped when the private session
+ * ends and deleted on the next process start.
+ */
+class WebViewEngine(context: Context) : BrowserEngine {
+    private val app = context.applicationContext
+
+    /** Requests made by service workers have no owning tab. Called off the main thread. */
+    @Volatile
+    var serviceWorkerInterceptor: ((ResourceRequest) -> InterceptDecision)? = null
+
+    override val capabilities: EngineCapabilities by lazy {
+        val info = WebViewCompat.getCurrentWebViewPackage(app)
+        EngineCapabilities(
+            privateProfiles = WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE),
+            documentStartScripts = WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT),
+            mediaBridge = WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER),
+            algorithmicDarkening = WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING),
+            safeBrowsing = WebViewFeature.isFeatureSupported(WebViewFeature.SAFE_BROWSING_ENABLE),
+            enginePackage = info?.packageName ?: "unknown",
+            engineVersion = info?.versionName ?: "unknown",
+        )
+    }
+
+    internal val baseUserAgent: String by lazy { WebSettings.getDefaultUserAgent(app) }
+
+    private var privateProfileName = newPrivateName()
+    private var privateProfileUsed = false
+
+    init {
+        deleteStalePrivateProfiles()
+        attachServiceWorkerClient(ServiceWorkerController.getInstance())
+    }
+
+    override fun defaultUserAgent(context: Context): String = UserAgents.mobile(baseUserAgent)
+
+    override fun createSession(context: Context, profile: ProfileKind, config: SessionConfig, delegate: SessionDelegate): EngineSession {
+        require(profile == ProfileKind.NORMAL || capabilities.privateProfiles) { "Private profiles are not supported" }
+        return WebViewSession(this, context, profile, config, delegate)
+    }
+
+    internal fun bindPrivateProfile(webView: WebView) {
+        WebViewCompat.setProfile(webView, privateProfileName)
+        if (!privateProfileUsed) {
+            privateProfileUsed = true
+            val profile = ProfileStore.getInstance().getOrCreateProfile(privateProfileName)
+            attachServiceWorkerClient(profile.serviceWorkerController)
+        }
+    }
+
+    internal fun cookieManager(profile: ProfileKind): CookieManager = when (profile) {
+        ProfileKind.NORMAL -> CookieManager.getInstance()
+        ProfileKind.PRIVATE -> ProfileStore.getInstance().getOrCreateProfile(privateProfileName).cookieManager
+    }
+
+    override fun endPrivateSession() {
+        if (!privateProfileUsed || !capabilities.privateProfiles) return
+        val profile = ProfileStore.getInstance().getOrCreateProfile(privateProfileName)
+        profile.cookieManager.removeAllCookies(null)
+        profile.webStorage.deleteAllData()
+        profile.geolocationPermissions.clearAll()
+        // A fresh name guarantees the next private session starts empty; the old
+        // profile is deleted from disk on the next process start.
+        privateProfileName = newPrivateName()
+        privateProfileUsed = false
+    }
+
+    private fun deleteStalePrivateProfiles() {
+        if (!capabilities.privateProfiles) return
+        val store = ProfileStore.getInstance()
+        store.allProfileNames.filter { it.startsWith(PRIVATE_PREFIX) }.forEach { name ->
+            runCatching { store.deleteProfile(name) }
+        }
+    }
+
+    private fun attachServiceWorkerClient(controller: ServiceWorkerController) {
+        controller.setServiceWorkerClient(object : ServiceWorkerClient() {
+            override fun shouldInterceptRequest(request: WebResourceRequest): WebResourceResponse? {
+                val interceptor = serviceWorkerInterceptor ?: return null
+                val info = ResourceRequest(request.url.toString(), request.method ?: "GET", false, request.requestHeaders ?: emptyMap())
+                return if (interceptor(info) == InterceptDecision.Block) blockedResponse() else null
+            }
+        })
+        controller.serviceWorkerWebSettings.apply {
+            allowFileAccess = false
+            allowContentAccess = false
+        }
+    }
+
+    override fun clearBrowsingData(cookies: Boolean, cache: Boolean, storage: Boolean, context: Context) {
+        if (cookies) {
+            CookieManager.getInstance().removeAllCookies(null)
+            CookieManager.getInstance().flush()
+        }
+        if (storage) {
+            WebStorage.getInstance().deleteAllData()
+            GeolocationPermissions.getInstance().clearAll()
+            WebViewDatabase.getInstance(app).clearHttpAuthUsernamePassword()
+        }
+        if (cache) {
+            WebView(context).apply {
+                clearCache(true)
+                clearFormData()
+                destroy()
+            }
+        }
+    }
+
+    override fun flush() = CookieManager.getInstance().flush()
+
+    internal fun isOnline(): Boolean {
+        val manager = app.getSystemService(ConnectivityManager::class.java) ?: return true
+        val capabilities = manager.getNetworkCapabilities(manager.activeNetwork ?: return false) ?: return false
+        return capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+    }
+
+    internal companion object {
+        const val PRIVATE_PREFIX = "evo-private-"
+        private var counter = 0
+
+        fun newPrivateName() = PRIVATE_PREFIX + System.currentTimeMillis() + "-" + (counter++)
+
+        fun blockedResponse(): WebResourceResponse = WebResourceResponse(
+            "text/plain", "utf-8", 200, "Blocked by EVO",
+            mapOf("Access-Control-Allow-Origin" to "*"), ByteArrayInputStream(ByteArray(0)),
+        )
+    }
+}

@@ -1,0 +1,164 @@
+package `in`.evorez.browser.model
+
+import kotlinx.serialization.Serializable
+
+@Serializable enum class ThemeId { LIQUID_GLASS, OBSIDIAN, PORCELAIN, MIDNIGHT, SYSTEM }
+
+@Serializable enum class AccentColor { SAPPHIRE, AMETHYST, CRIMSON, EMERALD, GOLDEN }
+
+@Serializable enum class ToolbarLayout { COMPACT_PILL, EXPANDED, TOP_BAR, BOTTOM_BAR, IMMERSIVE, SPLIT }
+
+@Serializable enum class BlurQuality { OFF, BALANCED, HIGH }
+
+@Serializable enum class IconStyle { FINE, REGULAR, BOLD }
+
+@Serializable enum class TypographyStyle { EDITORIAL, SYSTEM, MONOSPACE }
+
+@Serializable enum class TabOverviewStyle { GRID, LIST, CAROUSEL }
+
+@Serializable enum class AnimationIntensity { FULL, SUBTLE, NONE }
+
+@Serializable enum class HandMode { RIGHT, LEFT }
+
+@Serializable enum class DoubleTapAction { NONE, SCROLL_TOP, RELOAD, NEW_TAB, TAB_OVERVIEW, READER, SHARE }
+
+@Serializable enum class PerformancePreset { BATTERY_SAVER, BALANCED, HIGH }
+
+@Serializable enum class ProtectionLevel { STANDARD, BALANCED, STRICT, CUSTOM }
+
+@Serializable enum class HttpsMode { OFF, HTTPS_FIRST, HTTPS_ONLY }
+
+@Serializable enum class PermissionDecision { ASK, ALLOW, BLOCK }
+
+@Serializable enum class DnsMode { SYSTEM, EVO_VPN }
+
+@Serializable enum class UserAgentProfile { DEFAULT, DESKTOP_LINUX, DESKTOP_MAC, IPHONE, CUSTOM }
+
+@Serializable
+enum class HomeSection { GREETING, SEARCH, SHORTCUTS, FAVORITES, FREQUENT, RECENTLY_CLOSED, PRIVACY_STATS }
+
+@Serializable enum class ClearableData { HISTORY, COOKIES, CACHE, SITE_STORAGE, PERMISSIONS, DOWNLOAD_RECORDS }
+
+@Serializable
+data class PrivacyToggles(
+    val blockAds: Boolean = true,
+    val blockTrackers: Boolean = true,
+    val cosmeticFiltering: Boolean = true,
+    val blockPopups: Boolean = true,
+    val blockThirdPartyCookies: Boolean = true,
+    val blockThirdPartyScripts: Boolean = false,
+    val blockThirdPartyFrames: Boolean = false,
+    val httpsMode: HttpsMode = HttpsMode.HTTPS_FIRST,
+    val stripTrackingParams: Boolean = true,
+    val safeBrowsing: Boolean = true,
+)
+
+@Serializable
+data class QuickLink(val title: String, val url: String)
+
+@Serializable
+data class SearchEngine(
+    val id: String,
+    val name: String,
+    /** Query template; `%s` is replaced with the URL-encoded query. */
+    val searchUrl: String,
+    /** OpenSearch-style suggestion endpoint returning `[query, [suggestions]]`. */
+    val suggestUrl: String? = null,
+    val keyword: String? = null,
+    val builtIn: Boolean = false,
+)
+
+@Serializable
+data class DnsProfile(
+    val id: String,
+    val name: String,
+    val dohUrl: String? = null,
+    val dotHost: String? = null,
+    /** Addresses used to reach the resolver without recursing through itself. */
+    val bootstrapIps: List<String> = emptyList(),
+    val builtIn: Boolean = false,
+)
+
+@Serializable
+data class CustomFilterList(val id: String, val name: String, val url: String)
+
+@Serializable
+data class BrowserSettings(
+    // Appearance
+    val theme: ThemeId = ThemeId.LIQUID_GLASS,
+    val accent: AccentColor = AccentColor.SAPPHIRE,
+    val toolbarLayout: ToolbarLayout = ToolbarLayout.COMPACT_PILL,
+    val glassOpacity: Float = 0.62f,
+    val glassBlurDp: Float = 22f,
+    val glassRefraction: Float = 0.5f,
+    val blurQuality: BlurQuality = BlurQuality.BALANCED,
+    val cornerRadiusDp: Float = 28f,
+    val adaptiveTint: Boolean = true,
+    val iconStyle: IconStyle = IconStyle.REGULAR,
+    val typography: TypographyStyle = TypographyStyle.EDITORIAL,
+    val tabOverviewStyle: TabOverviewStyle = TabOverviewStyle.GRID,
+    val animationIntensity: AnimationIntensity = AnimationIntensity.FULL,
+    val haptics: Boolean = true,
+    val websiteDarkMode: Boolean = false,
+    val highContrast: Boolean = false,
+    val textZoomPercent: Int = 100,
+    val forceEnableZoom: Boolean = false,
+    // Navigation and gestures
+    val handMode: HandMode = HandMode.RIGHT,
+    val swipeTabs: Boolean = true,
+    val swipeUpOverview: Boolean = true,
+    val swipeDownCollapse: Boolean = true,
+    val edgeHistorySwipe: Boolean = true,
+    val pullToRefresh: Boolean = true,
+    val doubleTapAction: DoubleTapAction = DoubleTapAction.SCROLL_TOP,
+    val collapseToolbarOnScroll: Boolean = true,
+    // Tabs
+    val maxTabs: Int = 100,
+    val restoreTabs: Boolean = true,
+    val openLinksInBackground: Boolean = false,
+    // Home
+    val homeSections: List<HomeSection> = HomeSection.entries.toList(),
+    val hiddenHomeSections: Set<HomeSection> = emptySet(),
+    val greeting: String = "",
+    val wallpaperFile: String? = null,
+    val shortcuts: List<QuickLink> = emptyList(),
+    // Search
+    val searchEngineId: String = "duckduckgo",
+    val customSearchEngines: List<SearchEngine> = emptyList(),
+    val remoteSuggestions: Boolean = false,
+    val localSuggestions: Boolean = true,
+    // Privacy and security
+    val protection: ProtectionLevel = ProtectionLevel.BALANCED,
+    val customProtection: PrivacyToggles = PrivacyToggles(),
+    val appLock: Boolean = false,
+    val privateTabLock: Boolean = false,
+    val privateScreenshotProtection: Boolean = true,
+    val markPrivateClipboardSensitive: Boolean = true,
+    val clearOnExit: Set<ClearableData> = emptySet(),
+    // Content blocking
+    val enabledFilterLists: Set<String> = setOf("evo-baseline", "easylist", "easyprivacy"),
+    val customFilterLists: List<CustomFilterList> = emptyList(),
+    val userRules: String = "",
+    val allowlist: Set<String> = emptySet(),
+    val autoUpdateFilterLists: Boolean = true,
+    // DNS
+    val dnsMode: DnsMode = DnsMode.SYSTEM,
+    val customDnsProfiles: List<DnsProfile> = emptyList(),
+    val activeDnsProfileId: String = "cloudflare",
+    // Downloads
+    val downloadTreeUri: String? = null,
+    val confirmDownloads: Boolean = true,
+    // Media
+    val autoPictureInPicture: Boolean = true,
+    val backgroundPlayback: Boolean = false,
+    val landscapeFullscreenVideo: Boolean = true,
+    // Website permission defaults
+    val cameraDefault: PermissionDecision = PermissionDecision.ASK,
+    val microphoneDefault: PermissionDecision = PermissionDecision.ASK,
+    val locationDefault: PermissionDecision = PermissionDecision.ASK,
+    // Performance and advanced
+    val performance: PerformancePreset = PerformancePreset.BALANCED,
+    val userAgentProfile: UserAgentProfile = UserAgentProfile.DEFAULT,
+    val customUserAgent: String = "",
+    val javaScriptEnabled: Boolean = true,
+)

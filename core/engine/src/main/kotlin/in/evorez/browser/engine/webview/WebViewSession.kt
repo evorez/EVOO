@@ -1,0 +1,643 @@
+package `in`.evorez.browser.engine.webview
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.content.MutableContextWrapper
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.net.http.SslCertificate
+import android.net.http.SslError
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.print.PrintDocumentAdapter
+import android.view.ContextThemeWrapper
+import android.view.View
+import android.view.ViewGroup
+import android.webkit.GeolocationPermissions
+import android.webkit.HttpAuthHandler
+import android.webkit.JsPromptResult
+import android.webkit.JsResult
+import android.webkit.PermissionRequest
+import android.webkit.RenderProcessGoneDetail
+import android.webkit.SafeBrowsingResponse
+import android.webkit.SslErrorHandler
+import android.webkit.ValueCallback
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.annotation.RequiresApi
+import androidx.webkit.JavaScriptReplyProxy
+import androidx.webkit.ScriptHandler
+import androidx.webkit.WebSettingsCompat
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
+import `in`.evorez.browser.engine.CertificateInfo
+import `in`.evorez.browser.engine.ContextTarget
+import `in`.evorez.browser.engine.DownloadRequest
+import `in`.evorez.browser.engine.EngineSession
+import `in`.evorez.browser.engine.FileChooserRequest
+import `in`.evorez.browser.engine.FindResult
+import `in`.evorez.browser.engine.HistoryItem
+import `in`.evorez.browser.engine.HttpAuthRequest
+import `in`.evorez.browser.engine.InterceptDecision
+import `in`.evorez.browser.engine.JsDialogRequest
+import `in`.evorez.browser.engine.JsDialogType
+import `in`.evorez.browser.engine.MediaState
+import `in`.evorez.browser.engine.PageError
+import `in`.evorez.browser.engine.PageErrorKind
+import `in`.evorez.browser.engine.PageState
+import `in`.evorez.browser.engine.PermissionPrompt
+import `in`.evorez.browser.engine.ProfileKind
+import `in`.evorez.browser.engine.ResourceRequest
+import `in`.evorez.browser.engine.SecurityLevel
+import `in`.evorez.browser.engine.SessionConfig
+import `in`.evorez.browser.engine.SessionDelegate
+import `in`.evorez.browser.engine.WebPermission
+import `in`.evorez.browser.model.hostOf
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.io.DataInputStream
+import java.io.DataOutputStream
+import kotlin.math.min
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import org.json.JSONObject
+
+@SuppressLint("SetJavaScriptEnabled")
+internal class WebViewSession(
+    private val engine: WebViewEngine,
+    context: Context,
+    override val profile: ProfileKind,
+    config: SessionConfig,
+    override var delegate: SessionDelegate,
+) : EngineSession {
+    private val contextWrapper = MutableContextWrapper(context)
+    private val webView = EvoWebView(
+        ContextThemeWrapper(
+            contextWrapper,
+            if (config.darken) android.R.style.Theme_Material_NoActionBar else android.R.style.Theme_Material_Light_NoActionBar,
+        ),
+        incognito = profile == ProfileKind.PRIVATE,
+    )
+    private val mutableState = MutableStateFlow(PageState())
+    private val mutableFind = MutableStateFlow(FindResult())
+    override val state: StateFlow<PageState> = mutableState.asStateFlow()
+    override val findResult: StateFlow<FindResult> = mutableFind.asStateFlow()
+    override val view: View get() = webView
+
+    private val handler = Handler(Looper.getMainLooper())
+    private var userScript: ScriptHandler? = null
+    private var mediaReply: JavaScriptReplyProxy? = null
+    private var forceZoom = false
+
+    @Volatile
+    private var pendingMainFrameUrl: String? = null
+    private var destroyed = false
+
+    init {
+        // The profile must be assigned before the WebView is used for anything else.
+        if (profile == ProfileKind.PRIVATE) engine.bindPrivateProfile(webView)
+        applyStaticSettings()
+        configure(config)
+        webView.webViewClient = Client()
+        webView.webChromeClient = Chrome()
+        webView.setDownloadListener { url, userAgent, disposition, mimeType, length ->
+            update { copy(loading = false, progress = 100) }
+            delegate.onDownload(this, DownloadRequest(url, userAgent, disposition, mimeType, length, webView.url))
+        }
+        webView.setFindListener { ordinal, count, done ->
+            mutableFind.value = FindResult(if (count == 0) 0 else ordinal + 1, count, done)
+        }
+        webView.setOnLongClickListener { handleLongPress() }
+        webView.scrollListener = { y, delta -> delegate.onScroll(this, y, delta) }
+        webView.pullListener = { distance, released -> delegate.onPull(this, distance, released) }
+        installMediaBridge()
+    }
+
+    private fun applyStaticSettings() {
+        webView.settings.apply {
+            domStorageEnabled = true
+            setSupportMultipleWindows(true)
+            javaScriptCanOpenWindowsAutomatically = false
+            allowFileAccess = false
+            allowContentAccess = false
+            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+            builtInZoomControls = true
+            displayZoomControls = false
+            useWideViewPort = true
+            loadWithOverviewMode = true
+            mediaPlaybackRequiresUserGesture = true
+        }
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.REQUESTED_WITH_HEADER_ALLOW_LIST)) {
+            // Do not send the app's package name to websites.
+            @Suppress("RestrictedApi")
+            WebSettingsCompat.setRequestedWithHeaderOriginAllowList(webView.settings, emptySet())
+        }
+    }
+
+    override fun configure(config: SessionConfig) {
+        val settings = webView.settings
+        settings.javaScriptEnabled = config.javaScript
+        settings.textZoom = config.textZoom
+        settings.safeBrowsingEnabled = config.safeBrowsing
+        val userAgent = config.userAgentOverride
+            ?: if (config.desktopMode) UserAgents.desktop(engine.baseUserAgent) else UserAgents.mobile(engine.baseUserAgent)
+        if (settings.userAgentString != userAgent) settings.userAgentString = userAgent
+        engine.cookieManager(profile).setAcceptThirdPartyCookies(webView, config.thirdPartyCookies)
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) {
+            WebSettingsCompat.setAlgorithmicDarkeningAllowed(settings, config.darken)
+        }
+        forceZoom = config.forceZoom
+    }
+
+    override fun load(url: String) {
+        pendingMainFrameUrl = url
+        update { copy(url = url, error = null, loading = true, progress = 5, security = securityFor(url)) }
+        webView.loadUrl(url)
+    }
+
+    override fun reload() {
+        val error = mutableState.value.error
+        update { copy(error = null) }
+        if (error != null && error.url.isNotEmpty() && error.url != webView.url) load(error.url) else webView.reload()
+    }
+
+    override fun stop() {
+        webView.stopLoading()
+        update { copy(loading = false, progress = 100) }
+    }
+
+    override fun goBack() {
+        if (webView.canGoBack()) {
+            update { copy(error = null) }
+            webView.goBack()
+        }
+    }
+
+    override fun goForward() {
+        if (webView.canGoForward()) {
+            update { copy(error = null) }
+            webView.goForward()
+        }
+    }
+
+    override fun history(): List<HistoryItem> {
+        val list = webView.copyBackForwardList()
+        return (0 until list.size).map { index ->
+            val item = list.getItemAtIndex(index)
+            HistoryItem(item.url, item.title.orEmpty(), index - list.currentIndex)
+        }.filter { it.offset != 0 }
+    }
+
+    override fun goToHistory(offset: Int) {
+        if (webView.canGoBackOrForward(offset)) {
+            update { copy(error = null) }
+            webView.goBackOrForward(offset)
+        }
+    }
+
+    override fun setDocumentStartScript(script: String?): Boolean {
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) return false
+        userScript?.remove()
+        userScript = script?.takeIf { it.isNotEmpty() }?.let { WebViewCompat.addDocumentStartJavaScript(webView, it, setOf("*")) }
+        return true
+    }
+
+    override fun evaluate(script: String, callback: ((String?) -> Unit)?) {
+        if (destroyed) return
+        webView.evaluateJavascript(script, callback?.let { cb -> ValueCallback { cb(it) } })
+    }
+
+    override fun find(query: String) {
+        if (query.isEmpty()) clearFind() else webView.findAllAsync(query)
+    }
+
+    override fun findNext(forward: Boolean) = webView.findNext(forward)
+
+    override fun clearFind() {
+        webView.clearMatches()
+        mutableFind.value = FindResult()
+    }
+
+    override fun sendMediaCommand(command: String) {
+        mediaReply?.postMessage(command)
+    }
+
+    override fun saveState(): ByteArray? {
+        val bundle = Bundle()
+        webView.saveState(bundle) ?: return null
+        val entries = bundle.keySet().mapNotNull { key -> bundle.getByteArray(key)?.let { key to it } }
+        if (entries.isEmpty()) return null
+        val bytes = ByteArrayOutputStream()
+        DataOutputStream(bytes).use { out ->
+            out.writeInt(entries.size)
+            entries.forEach { (key, value) ->
+                out.writeUTF(key)
+                out.writeInt(value.size)
+                out.write(value)
+            }
+        }
+        return bytes.toByteArray()
+    }
+
+    override fun restoreState(state: ByteArray): Boolean = runCatching {
+        val bundle = Bundle()
+        DataInputStream(ByteArrayInputStream(state)).use { input ->
+            repeat(input.readInt()) {
+                val key = input.readUTF()
+                val value = ByteArray(input.readInt())
+                input.readFully(value)
+                bundle.putByteArray(key, value)
+            }
+        }
+        webView.restoreState(bundle) != null
+    }.getOrDefault(false)
+
+    override fun captureThumbnail(maxWidthPx: Int): Bitmap? {
+        val width = webView.width
+        val height = webView.height
+        if (width <= 0 || height <= 0 || mutableState.value.error != null) return null
+        val scale = min(1f, maxWidthPx.toFloat() / width)
+        val bitmapWidth = (width * scale).toInt().coerceAtLeast(1)
+        val bitmapHeight = min(height * scale, bitmapWidth * 1.45f).toInt().coerceAtLeast(1)
+        return runCatching {
+            val bitmap = Bitmap.createBitmap(bitmapWidth, bitmapHeight, Bitmap.Config.RGB_565)
+            val canvas = Canvas(bitmap)
+            canvas.scale(scale, scale)
+            canvas.translate(-webView.scrollX.toFloat(), -webView.scrollY.toFloat())
+            webView.draw(canvas)
+            bitmap
+        }.getOrNull()
+    }
+
+    override fun createPrintAdapter(jobName: String): PrintDocumentAdapter = webView.createPrintDocumentAdapter(jobName)
+
+    override fun saveArchive(path: String, callback: (Boolean) -> Unit) {
+        webView.saveWebArchive(path, false) { saved -> callback(saved != null) }
+    }
+
+    override fun setActive(active: Boolean) {
+        if (destroyed) return
+        if (active) {
+            webView.onResume()
+            webView.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
+        } else {
+            webView.onPause()
+            webView.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_BOUND, true)
+        }
+    }
+
+    override fun attachTo(context: Context) {
+        contextWrapper.baseContext = context
+    }
+
+    override fun destroy() {
+        if (destroyed) return
+        destroyed = true
+        handler.removeCallbacksAndMessages(null)
+        (webView.parent as? ViewGroup)?.removeView(webView)
+        webView.scrollListener = null
+        webView.pullListener = null
+        webView.stopLoading()
+        webView.webChromeClient = null
+        webView.webViewClient = WebViewClient()
+        webView.setDownloadListener(null)
+        if (profile == ProfileKind.PRIVATE) {
+            webView.clearCache(true)
+            webView.clearFormData()
+            webView.clearHistory()
+            webView.clearSslPreferences()
+        }
+        webView.destroy()
+    }
+
+    private inline fun update(transform: PageState.() -> PageState) {
+        mutableState.value = mutableState.value.transform()
+    }
+
+    private fun refreshNavigation() = update { copy(canGoBack = webView.canGoBack(), canGoForward = webView.canGoForward()) }
+
+    private fun securityFor(url: String): SecurityLevel = when {
+        url.startsWith("https:", true) -> SecurityLevel.SECURE
+        url.startsWith("http:", true) -> SecurityLevel.INSECURE
+        else -> SecurityLevel.NONE
+    }
+
+    private fun SslCertificate.toInfo() = CertificateInfo(
+        issuedTo = issuedTo?.cName?.ifEmpty { issuedTo?.dName }.orEmpty(),
+        issuedBy = issuedBy?.oName?.ifEmpty { issuedBy?.cName }.orEmpty(),
+        validFrom = validNotBeforeDate?.time ?: 0,
+        validUntil = validNotAfterDate?.time ?: 0,
+    )
+
+    private fun fail(error: PageError) {
+        if (delegate.onLoadFailed(this, error)) return
+        update {
+            copy(
+                error = error,
+                loading = false,
+                progress = 100,
+                url = error.url,
+                security = if (error.kind == PageErrorKind.SSL || error.kind == PageErrorKind.SAFE_BROWSING) SecurityLevel.DANGEROUS else security,
+            )
+        }
+    }
+
+    private fun queryThemeColor() {
+        if (!webView.settings.javaScriptEnabled) return
+        evaluate(Scripts.THEME_COLOR) { raw -> update { copy(themeColor = CssColor.parse(raw)) } }
+    }
+
+    private fun applyForceZoom() {
+        if (!forceZoom) return
+        evaluate(
+            "(function(){var m=document.querySelector('meta[name=viewport]');if(m){m.setAttribute('content'," +
+                "m.getAttribute('content').replace(/user-scalable\\s*=\\s*(no|0)/i,'user-scalable=yes')" +
+                ".replace(/maximum-scale\\s*=\\s*[\\d.]+/i,'maximum-scale=10'));}})()",
+        )
+    }
+
+    private fun installMediaBridge() {
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) return
+        WebViewCompat.addWebMessageListener(webView, Scripts.MEDIA_BRIDGE, setOf("*")) { _, message, _, _, replyProxy ->
+            val data = message.data ?: return@addWebMessageListener
+            if (data.length > 2_000) return@addWebMessageListener
+            val json = runCatching { JSONObject(data) }.getOrNull() ?: return@addWebMessageListener
+            val media = MediaState(
+                playing = json.optBoolean("playing"),
+                isVideo = json.optBoolean("video"),
+                width = json.optInt("width").coerceIn(0, 16_384),
+                height = json.optInt("height").coerceIn(0, 16_384),
+                muted = json.optBoolean("muted"),
+                title = json.optString("title").take(200).ifEmpty { mutableState.value.title },
+            )
+            mediaReply = replyProxy
+            update { copy(media = media) }
+            delegate.onMediaStateChanged(this, media)
+        }
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+            WebViewCompat.addDocumentStartJavaScript(webView, Scripts.mediaHooks, setOf("*"))
+        }
+    }
+
+    private fun handleLongPress(): Boolean {
+        val hit = webView.hitTestResult
+        val extra = hit.extra
+        return when (hit.type) {
+            WebView.HitTestResult.SRC_ANCHOR_TYPE -> {
+                delegate.onContextMenu(this, ContextTarget(extra, null))
+                true
+            }
+            WebView.HitTestResult.IMAGE_TYPE -> {
+                delegate.onContextMenu(this, ContextTarget(null, extra))
+                true
+            }
+            WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE -> {
+                val message = Handler(Looper.getMainLooper()) { msg ->
+                    val link = msg.data.getString("url")
+                    delegate.onContextMenu(this, ContextTarget(link, extra, msg.data.getString("title")))
+                    true
+                }.obtainMessage()
+                webView.requestFocusNodeHref(message)
+                true
+            }
+            else -> false
+        }
+    }
+
+    private inner class Client : WebViewClient() {
+        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+            val url = request.url.toString()
+            val handled = delegate.onNavigationRequest(this@WebViewSession, url, request.isForMainFrame, request.isRedirect, request.hasGesture())
+            if (!handled && request.isForMainFrame) pendingMainFrameUrl = url
+            return handled
+        }
+
+        override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+            val info = ResourceRequest(
+                url = request.url.toString(),
+                method = request.method ?: "GET",
+                isMainFrame = request.isForMainFrame,
+                headers = request.requestHeaders ?: emptyMap(),
+            )
+            if (info.isMainFrame) pendingMainFrameUrl = info.url
+            return when (delegate.intercept(this@WebViewSession, info)) {
+                InterceptDecision.Allow -> null
+                InterceptDecision.Block -> WebViewEngine.blockedResponse()
+            }
+        }
+
+        override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
+            mediaReply = null
+            update {
+                copy(
+                    url = url, loading = true, progress = 5, error = null, themeColor = null,
+                    media = MediaState(), security = securityFor(url), certificate = null,
+                )
+            }
+            delegate.onPageStarted(this@WebViewSession, url)
+        }
+
+        override fun onPageCommitVisible(view: WebView, url: String) {
+            refreshNavigation()
+            update { copy(certificate = view.certificate?.toInfo(), security = securityFor(url)) }
+            delegate.onPageCommitted(this@WebViewSession, url)
+            queryThemeColor()
+            applyForceZoom()
+        }
+
+        override fun onPageFinished(view: WebView, url: String) {
+            refreshNavigation()
+            if (mutableState.value.error == null) {
+                val current = view.url ?: url
+                update { copy(loading = false, progress = 100, url = current, certificate = view.certificate?.toInfo(), security = securityFor(current)) }
+                delegate.onPageFinished(this@WebViewSession, current)
+                queryThemeColor()
+                applyForceZoom()
+                if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) evaluate(Scripts.mediaHooks)
+            } else {
+                update { copy(loading = false, progress = 100) }
+            }
+        }
+
+        override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
+            refreshNavigation()
+            if (mutableState.value.error == null) update { copy(url = url, security = securityFor(url)) }
+            delegate.onVisited(this@WebViewSession, url, isReload)
+        }
+
+        override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+            if (!request.isForMainFrame) return
+            val description = error.description?.toString().orEmpty()
+            if (description.contains("ERR_ABORTED")) return
+            val url = request.url.toString()
+            // A rejected certificate is reported twice; keep the more specific SSL error.
+            val existing = mutableState.value.error
+            if (existing?.kind == PageErrorKind.SSL && existing.url == url) return
+            fail(PageError(errorKind(error.errorCode, description), url, description))
+        }
+
+        override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
+            // Certificate validation is never bypassed.
+            handler.cancel()
+            val failing = error.url ?: return
+            val pending = pendingMainFrameUrl
+            val isMainFrame = pending == null || sameDocument(failing, pending) || view.url?.let { sameDocument(failing, it) } == true
+            if (isMainFrame) {
+                fail(PageError(PageErrorKind.SSL, failing, sslReason(error), error.certificate?.toInfo()))
+            }
+        }
+
+        override fun onReceivedHttpAuthRequest(view: WebView, handler: HttpAuthHandler, host: String, realm: String) {
+            val secure = view.url?.startsWith("https:") == true
+            delegate.onHttpAuth(
+                this@WebViewSession,
+                HttpAuthRequest(host, realm, secure, { user, password -> handler.proceed(user, password) }, handler::cancel),
+            )
+        }
+
+        @RequiresApi(27)
+        override fun onSafeBrowsingHit(view: WebView, request: WebResourceRequest, threatType: Int, callback: SafeBrowsingResponse) {
+            callback.backToSafety(false)
+            if (request.isForMainFrame) fail(PageError(PageErrorKind.SAFE_BROWSING, request.url.toString(), "Google Safe Browsing flagged this site"))
+        }
+
+        override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+            val crashed = detail.didCrash()
+            val url = mutableState.value.url
+            update { copy(loading = false, error = PageError(PageErrorKind.CRASHED, url, if (crashed) "The page renderer crashed" else "The page was closed to free memory")) }
+            destroy()
+            delegate.onRendererGone(this@WebViewSession, crashed)
+            return true
+        }
+    }
+
+    private inner class Chrome : WebChromeClient() {
+        override fun onProgressChanged(view: WebView, newProgress: Int) {
+            update { copy(progress = newProgress.coerceIn(0, 100)) }
+        }
+
+        override fun onReceivedTitle(view: WebView, title: String?) {
+            val text = title.orEmpty()
+            update { copy(title = text) }
+            delegate.onTitle(this@WebViewSession, view.url ?: mutableState.value.url, text)
+        }
+
+        override fun onShowCustomView(view: View, callback: CustomViewCallback) {
+            delegate.onEnterFullscreen(this@WebViewSession, view) { callback.onCustomViewHidden() }
+        }
+
+        override fun onHideCustomView() {
+            delegate.onExitFullscreen(this@WebViewSession)
+        }
+
+        override fun onCreateWindow(view: WebView, isDialog: Boolean, isUserGesture: Boolean, resultMsg: android.os.Message): Boolean {
+            val child = delegate.onNewWindow(this@WebViewSession, isUserGesture) as? WebViewSession ?: return false
+            val transport = resultMsg.obj as? WebView.WebViewTransport ?: return false
+            transport.webView = child.webView
+            resultMsg.sendToTarget()
+            return true
+        }
+
+        override fun onCloseWindow(window: WebView) {
+            delegate.onCloseWindow(this@WebViewSession)
+        }
+
+        override fun onShowFileChooser(webView: WebView, filePathCallback: ValueCallback<Array<android.net.Uri>>, fileChooserParams: FileChooserParams): Boolean {
+            val types = fileChooserParams.acceptTypes.orEmpty()
+                .flatMap { it.split(',') }.map { it.trim() }.filter { it.isNotEmpty() }
+            val request = FileChooserRequest(
+                acceptTypes = types,
+                multiple = fileChooserParams.mode == FileChooserParams.MODE_OPEN_MULTIPLE,
+                capture = fileChooserParams.isCaptureEnabled,
+                result = { filePathCallback.onReceiveValue(it) },
+            )
+            return delegate.onFileChooser(this@WebViewSession, request)
+        }
+
+        override fun onPermissionRequest(request: PermissionRequest) {
+            val wanted = request.resources.mapNotNull(::permissionFor)
+            if (wanted.isEmpty()) {
+                request.deny()
+                return
+            }
+            delegate.onPermissionRequest(
+                this@WebViewSession,
+                PermissionPrompt(
+                    origin = request.origin.toString(),
+                    permissions = wanted,
+                    grant = { granted ->
+                        val resources = request.resources.filter { permissionFor(it) in granted }.toTypedArray()
+                        if (resources.isEmpty()) request.deny() else request.grant(resources)
+                    },
+                    deny = { request.deny() },
+                ),
+            )
+        }
+
+        override fun onGeolocationPermissionsShowPrompt(origin: String, callback: GeolocationPermissions.Callback) {
+            delegate.onPermissionRequest(
+                this@WebViewSession,
+                PermissionPrompt(
+                    origin = origin,
+                    permissions = listOf(WebPermission.LOCATION),
+                    // Never let the engine remember the answer; EVO stores decisions itself.
+                    grant = { callback.invoke(origin, true, false) },
+                    deny = { callback.invoke(origin, false, false) },
+                ),
+            )
+        }
+
+        override fun onJsAlert(view: WebView, url: String, message: String, result: JsResult): Boolean =
+            dialog(JsDialogType.ALERT, url, message, null, { result.confirm() }, { result.cancel() })
+
+        override fun onJsConfirm(view: WebView, url: String, message: String, result: JsResult): Boolean =
+            dialog(JsDialogType.CONFIRM, url, message, null, { result.confirm() }, { result.cancel() })
+
+        override fun onJsPrompt(view: WebView, url: String, message: String, defaultValue: String?, result: JsPromptResult): Boolean =
+            dialog(JsDialogType.PROMPT, url, message, defaultValue, { result.confirm(it.orEmpty()) }, { result.cancel() })
+
+        override fun onJsBeforeUnload(view: WebView, url: String, message: String, result: JsResult): Boolean =
+            dialog(JsDialogType.BEFORE_UNLOAD, url, message, null, { result.confirm() }, { result.cancel() })
+
+        private fun dialog(type: JsDialogType, url: String, message: String, defaultValue: String?, confirm: (String?) -> Unit, cancel: () -> Unit): Boolean {
+            delegate.onJsDialog(this@WebViewSession, JsDialogRequest(type, hostOf(url) ?: url, message.take(4_000), defaultValue, confirm, cancel))
+            return true
+        }
+    }
+
+    private fun permissionFor(resource: String): WebPermission? = when (resource) {
+        PermissionRequest.RESOURCE_VIDEO_CAPTURE -> WebPermission.CAMERA
+        PermissionRequest.RESOURCE_AUDIO_CAPTURE -> WebPermission.MICROPHONE
+        PermissionRequest.RESOURCE_PROTECTED_MEDIA_ID -> WebPermission.PROTECTED_MEDIA
+        else -> null
+    }
+
+    private fun errorKind(code: Int, description: String): PageErrorKind = when {
+        !engine.isOnline() || description.contains("ERR_INTERNET_DISCONNECTED") -> PageErrorKind.OFFLINE
+        code == WebViewClient.ERROR_HOST_LOOKUP || description.contains("ERR_NAME_NOT_RESOLVED") -> PageErrorKind.DNS
+        code == WebViewClient.ERROR_TIMEOUT -> PageErrorKind.TIMEOUT
+        code == WebViewClient.ERROR_FAILED_SSL_HANDSHAKE || description.contains("ERR_CERT_") || description.contains("ERR_SSL_") -> PageErrorKind.SSL
+        code == WebViewClient.ERROR_UNSUPPORTED_SCHEME -> PageErrorKind.UNSUPPORTED
+        code == WebViewClient.ERROR_UNSAFE_RESOURCE -> PageErrorKind.SAFE_BROWSING
+        code == WebViewClient.ERROR_CONNECT || code == WebViewClient.ERROR_IO -> PageErrorKind.CONNECTION
+        else -> PageErrorKind.GENERIC
+    }
+
+    private fun sslReason(error: SslError): String = when (error.primaryError) {
+        SslError.SSL_EXPIRED -> "The certificate has expired"
+        SslError.SSL_IDMISMATCH -> "The certificate is for a different site"
+        SslError.SSL_UNTRUSTED -> "The certificate authority is not trusted"
+        SslError.SSL_NOTYETVALID -> "The certificate is not yet valid"
+        SslError.SSL_DATE_INVALID -> "The certificate date is invalid"
+        else -> "The certificate is invalid"
+    }
+
+    private fun sameDocument(a: String, b: String) = a.substringBefore('#').trimEnd('/') == b.substringBefore('#').trimEnd('/')
+}
