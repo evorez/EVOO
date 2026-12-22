@@ -70,10 +70,11 @@ interface HistoryDao {
     @Query("SELECT * FROM history WHERE title LIKE '%' || :query || '%' ESCAPE '\\' OR url LIKE '%' || :query || '%' ESCAPE '\\' ORDER BY visitedAt DESC LIMIT :limit")
     fun observe(query: String, limit: Int): Flow<List<HistoryEntity>>
 
-    @Query("SELECT url, MAX(title) AS title, COUNT(*) AS visits, MAX(visitedAt) AS lastVisit FROM history WHERE url LIKE 'http%' AND (url LIKE '%' || :query || '%' ESCAPE '\\' OR title LIKE '%' || :query || '%' ESCAPE '\\') GROUP BY url ORDER BY visits DESC, lastVisit DESC LIMIT :limit")
+    // With a single MAX(), SQLite takes the other columns from that row: the latest title.
+    @Query("SELECT url, title, COUNT(*) AS visits, MAX(visitedAt) AS lastVisit FROM history WHERE url LIKE 'http%' AND (url LIKE '%' || :query || '%' ESCAPE '\\' OR title LIKE '%' || :query || '%' ESCAPE '\\') GROUP BY url ORDER BY visits DESC, lastVisit DESC LIMIT :limit")
     suspend fun suggest(query: String, limit: Int): List<FrequentSite>
 
-    @Query("SELECT url, MAX(title) AS title, COUNT(*) AS visits, MAX(visitedAt) AS lastVisit FROM history WHERE url LIKE 'http%' GROUP BY url ORDER BY visits DESC, lastVisit DESC LIMIT :limit")
+    @Query("SELECT url, title, COUNT(*) AS visits, MAX(visitedAt) AS lastVisit FROM history WHERE url LIKE 'http%' GROUP BY url ORDER BY visits DESC, lastVisit DESC LIMIT :limit")
     fun observeFrequent(limit: Int): Flow<List<FrequentSite>>
 
     @Query("SELECT * FROM history ORDER BY visitedAt DESC LIMIT :limit")
