@@ -56,7 +56,8 @@ import `in`.evorez.browser.design.EvoIcon
 import `in`.evorez.browser.design.EvoIconButton
 import `in`.evorez.browser.design.Glyph
 import `in`.evorez.browser.design.Glyphs
-import `in`.evorez.browser.model.ToolbarLayout
+import `in`.evorez.browser.model.PillPosition
+import `in`.evorez.browser.model.ToolbarStyle
 import `in`.evorez.browser.navigation.Omnibox
 import `in`.evorez.browser.navigation.OmniboxResult
 import `in`.evorez.browser.navigation.SearchEngines
@@ -165,7 +166,8 @@ fun AddressEditor(initial: String, onClose: () -> Unit) {
         addAll(local)
     }
 
-    val atBottom = settings.toolbarLayout != ToolbarLayout.TOP_BAR && settings.toolbarLayout != ToolbarLayout.SPLIT
+    val toolbar = settings.toolbar
+    val atBottom = toolbar.style != ToolbarStyle.SPLIT && toolbar.position == PillPosition.BOTTOM
     BackHandler { onClose() }
     LaunchedEffect(Unit) { focus.requestFocus() }
 

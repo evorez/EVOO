@@ -33,6 +33,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import `in`.evorez.browser.design.Evo
 import `in`.evorez.browser.design.EvoMotion
@@ -55,13 +56,29 @@ interface ToolbarSwipe {
     fun onCancel()
 }
 
+/** A panel that dragging away from the toolbar's edge pulls open. */
+internal interface PanelDrag {
+    /** [fraction] of the way open, from 0 to 1. */
+    fun drag(fraction: Float)
+
+    /** [velocity] is in fractions per second. */
+    fun release(open: Boolean, velocity: Float)
+}
+
 /** What the current drag would do, decided by the screen. */
 internal class SwipeConfig(
     val tabsState: () -> TabsState,
     val swipeTabs: Boolean,
+    /** Swiping away from the toolbar's edge leads to all tabs. */
     val swipeUp: Boolean,
+    /** Swiping towards the edge tucks the toolbar away. */
     val swipeDown: Boolean,
     val haptics: Boolean,
+    /** -1 with the toolbar at the bottom, so away from its edge is up; 1 with it at the top. */
+    val awayFromEdge: Int,
+    /** Above 1 needs shorter swipes. */
+    val sensitivity: Float,
+    val panel: PanelDrag?,
     val selectNeighbour: (Int) -> Unit,
     val openOverview: () -> Unit,
     val collapse: () -> Unit,
@@ -71,7 +88,8 @@ internal class SwipeConfig(
 /**
  * Finger-tracked tab switching: the page follows the toolbar swipe with the neighbouring
  * tab's preview beside it, and a release settles with a velocity-aware spring. Dragging
- * up lifts the page towards the tab overview.
+ * away from the toolbar's edge opens the page panel, or lifts the page towards the tab
+ * overview.
  */
 @Stable
 internal class TabSwipe(
@@ -84,6 +102,8 @@ internal class TabSwipe(
 
     /** Page width in pixels. */
     var width = 1f
+
+    val awayFromEdge: Int get() = config.awayFromEdge
 
     var offsetX by mutableFloatStateOf(0f)
         private set
@@ -119,35 +139,60 @@ internal class TabSwipe(
             val neighbour = neighbourFor(x)
             // Past the last tab the page resists, so the end can be felt.
             if (animated) offsetX = if (neighbour != null) x else x * 0.22f
-            arm(neighbour != null && abs(x) > width * COMMIT_FRACTION)
-        } else if (config.swipeUp) {
-            val progress = liftProgress(y)
-            if (animated) lift = progress
-            arm(progress > COMMIT_LIFT)
+            arm(neighbour != null && abs(x) > width * COMMIT_FRACTION / config.sensitivity)
+        } else {
+            val away = y * config.awayFromEdge
+            val panel = config.panel
+            if (panel != null) {
+                if (animated) panel.drag((away / distance(PANEL_DISTANCE)).coerceIn(0f, 1f))
+                arm(config.swipeUp && away > distance(OVERVIEW_DISTANCE))
+            } else if (config.swipeUp) {
+                val progress = liftProgress(away)
+                if (animated) lift = progress
+                arm(progress > COMMIT_LIFT)
+            }
         }
     }
 
-    private fun liftProgress(y: Float) = (-y / with(density) { LIFT_DISTANCE.toPx() }).coerceIn(0f, 1f)
+    /** A gesture distance in pixels, shorter the more sensitive the user set gestures. */
+    private fun distance(value: Dp) = with(density) { value.toPx() } / config.sensitivity
+
+    private fun liftProgress(away: Float) = (away / distance(LIFT_DISTANCE)).coerceIn(0f, 1f)
 
     override fun onRelease(x: Float, y: Float, velocityX: Float, velocityY: Float) {
         val wasHorizontal = horizontal ?: (abs(x) > abs(y))
         horizontal = null
         armed = false
-        val fling = with(density) { FLING.toPx() }
+        val fling = distance(FLING)
         val minimum = with(density) { 24.dp.toPx() }
         if (wasHorizontal) {
-            val far = abs(x) > width * COMMIT_FRACTION
+            val far = abs(x) > width * COMMIT_FRACTION / config.sensitivity
             val flung = abs(velocityX) > fling && sign(velocityX) == sign(x) && abs(x) > minimum
             val commit = config.swipeTabs && (far || flung) && neighbourFor(x) != null
             settleHorizontal(if (commit) x else 0f, velocityX)
-        } else {
-            when {
-                y < 0 && config.swipeUp && (liftProgress(y) > COMMIT_LIFT || (velocityY < -fling && y < -minimum)) -> {
-                    config.openOverview()
-                    settleLift()
-                }
-                y > 0 && config.swipeDown && (y > with(density) { 28.dp.toPx() } || velocityY > fling) -> config.collapse()
-                else -> settleLift()
+            return
+        }
+        val away = y * config.awayFromEdge
+        val speed = velocityY * config.awayFromEdge
+        val flung = speed > fling && away > minimum
+        val panel = config.panel
+        when {
+            away > 0 && panel != null -> {
+                val overview = config.swipeUp && away > distance(OVERVIEW_DISTANCE)
+                panel.release(open = !overview && (flung || away > distance(PANEL_COMMIT)), velocity = speed / distance(PANEL_DISTANCE))
+                if (overview) config.openOverview()
+            }
+            away > 0 && config.swipeUp && (liftProgress(away) > COMMIT_LIFT || flung) -> {
+                config.openOverview()
+                settleLift()
+            }
+            away < 0 && config.swipeDown && (-away > distance(28.dp) || -speed > fling) -> {
+                panel?.release(open = false, velocity = 0f)
+                config.collapse()
+            }
+            else -> {
+                panel?.release(open = false, velocity = 0f)
+                settleLift()
             }
         }
     }
@@ -155,6 +200,7 @@ internal class TabSwipe(
     override fun onCancel() {
         horizontal = null
         armed = false
+        config.panel?.release(open = false, velocity = 0f)
         settleHorizontal(0f, 0f)
         settleLift()
     }
@@ -209,6 +255,9 @@ internal class TabSwipe(
         const val COMMIT_LIFT = 0.45f
         val LIFT_DISTANCE = 180.dp
         val FLING = 800.dp
+        val PANEL_DISTANCE = 260.dp
+        val PANEL_COMMIT = 56.dp
+        val OVERVIEW_DISTANCE = 340.dp
     }
 }
 
@@ -231,7 +280,7 @@ internal fun Modifier.followSwipe(swipe: TabSwipe): Modifier = graphicsLayer {
     if (lift > 0f) {
         scaleX = 1f - 0.12f * lift
         scaleY = 1f - 0.12f * lift
-        translationY = -48.dp.toPx() * lift
+        translationY = swipe.awayFromEdge * 48.dp.toPx() * lift
     }
 }
 

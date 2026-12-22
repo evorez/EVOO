@@ -10,7 +10,6 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.LargeTest
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.UiDevice
-import `in`.evorez.browser.model.BlurQuality
 import `in`.evorez.browser.model.ThemeId
 import java.io.File
 import org.junit.Assume.assumeTrue
@@ -97,14 +96,14 @@ class ScreensTest : BrowserTest() {
         }
         wallpaper.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, 90, it) }
         try {
-            ui { container.updateSettings { it.copy(wallpaperFile = wallpaper.name, blurQuality = BlurQuality.HIGH) } }
+            ui { container.updateSettings { it.copy(wallpaperFile = wallpaper.name) } }
             waitFor("the wallpaper setting") { container.settings.wallpaperFile == wallpaper.name }
             openNewTab()
             // The wallpaper is decoded off the main thread.
             Thread.sleep(1_000)
             screenshot("21-wallpaper")
         } finally {
-            ui { container.updateSettings { it.copy(wallpaperFile = null, blurQuality = BlurQuality.BALANCED) } }
+            ui { container.updateSettings { it.copy(wallpaperFile = null) } }
             waitFor("no wallpaper") { container.settings.wallpaperFile == null }
             wallpaper.delete()
         }

@@ -256,7 +256,7 @@ fun EvoTextField(
         decorationBox = { inner ->
             Row(
                 Modifier
-                    .clip(RoundedCornerShape(if (singleLine) 28.dp else 18.dp))
+                    .clip(RoundedCornerShape(Evo.glass.corner(if (singleLine) 28.dp else 18.dp)))
                     .background(Evo.colors.text.copy(alpha = 0.06f))
                     .defaultMinSize(minHeight = 48.dp)
                     .padding(horizontal = 16.dp, vertical = 12.dp),
@@ -329,7 +329,7 @@ fun EvoDialog(
         containerColor = Evo.colors.surfaceRaised,
         titleContentColor = Evo.colors.text,
         textContentColor = Evo.colors.text,
-        shape = RoundedCornerShape(28.dp),
+        shape = RoundedCornerShape(Evo.glass.corner(28.dp)),
         title = { Text(title, style = Evo.type.title) },
         text = { Column(content = content) },
         confirmButton = {

@@ -12,87 +12,346 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import `in`.evorez.browser.browser.UiMessage
+import `in`.evorez.browser.design.Chip
 import `in`.evorez.browser.design.Evo
+import `in`.evorez.browser.design.EvoDialog
 import `in`.evorez.browser.design.EvoIconButton
 import `in`.evorez.browser.design.EvoPalette
+import `in`.evorez.browser.design.EvoSlider
 import `in`.evorez.browser.design.EvoTextField
 import `in`.evorez.browser.design.Glyphs
 import `in`.evorez.browser.design.ListRow
+import `in`.evorez.browser.design.LocalGlass
 import `in`.evorez.browser.design.SectionHeader
+import `in`.evorez.browser.design.backdropSource
+import `in`.evorez.browser.design.glassSamples
+import `in`.evorez.browser.design.glassStyle
+import `in`.evorez.browser.design.glassTintColor
+import `in`.evorez.browser.design.rememberBackdrop
+import `in`.evorez.browser.engine.SecurityLevel
 import `in`.evorez.browser.model.AccentColor
 import `in`.evorez.browser.model.AnimationIntensity
-import `in`.evorez.browser.model.BlurQuality
 import `in`.evorez.browser.model.BrowserSettings
 import `in`.evorez.browser.model.DoubleTapAction
+import `in`.evorez.browser.model.GlassPreset
+import `in`.evorez.browser.model.GlassRanges
+import `in`.evorez.browser.model.GlassSettings
+import `in`.evorez.browser.model.GlassTint
 import `in`.evorez.browser.model.HandMode
 import `in`.evorez.browser.model.HomeSection
 import `in`.evorez.browser.model.IconStyle
+import `in`.evorez.browser.model.LookPreset
+import `in`.evorez.browser.model.MotionRanges
+import `in`.evorez.browser.model.MotionSettings
+import `in`.evorez.browser.model.PerformancePreset
+import `in`.evorez.browser.model.PillAlignment
+import `in`.evorez.browser.model.PillContent
+import `in`.evorez.browser.model.PillPosition
 import `in`.evorez.browser.model.TabOverviewStyle
 import `in`.evorez.browser.model.ThemeId
-import `in`.evorez.browser.model.ToolbarLayout
+import `in`.evorez.browser.model.ToolbarRanges
+import `in`.evorez.browser.model.ToolbarSettings
+import `in`.evorez.browser.model.ToolbarStyle
 import `in`.evorez.browser.model.TypographyStyle
 import `in`.evorez.browser.ui.app
+import `in`.evorez.browser.ui.browser.AddressBand
+import `in`.evorez.browser.ui.browser.EdgeBar
+import `in`.evorez.browser.ui.browser.GlassToolbar
+import `in`.evorez.browser.ui.browser.ToolbarActions
+import `in`.evorez.browser.ui.browser.ToolbarState
+import `in`.evorez.browser.ui.browser.ToolbarSwipe
 import java.io.File
 import java.io.IOException
+import java.util.UUID
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-@Suppress("UnusedReceiverParameter")
+/** Appearance, with the toolbar previewed above the controls as they change. */
 @Composable
-internal fun ColumnScope.AppearanceSettings(settings: BrowserSettings, update: Update) {
-    val scope = app
+internal fun ColumnScope.AppearancePage(settings: BrowserSettings, update: Update) {
+    // What a slider shows while it is dragged; saving replaces it.
+    var draft by remember { mutableStateOf<BrowserSettings?>(null) }
+    LaunchedEffect(settings) { draft = null }
+    ToolbarPreview(draft ?: settings)
+    Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding()) {
+        val preview: Preview = { change -> draft = change(settings) }
+        LookSection(settings, update)
+        ThemeSection(settings, update)
+        GlassSection(settings, update, preview)
+        ToolbarSection(settings, update, preview)
+        MotionSection(settings, update, preview)
+        OtherSections(settings, update)
+        Spacer(Modifier.height(24.dp))
+    }
+}
+
+private typealias Change = BrowserSettings.() -> BrowserSettings
+private typealias Preview = (Change) -> Unit
+
+private const val MAX_SAVED_LOOKS = 12
+
+/** A slider that previews while dragged and saves when released. */
+@Composable
+private fun LiveSlider(
+    title: String,
+    value: Int,
+    range: IntRange,
+    format: (Int) -> String,
+    preview: Preview,
+    update: Update,
+    set: BrowserSettings.(Int) -> BrowserSettings,
+) {
+    var current by remember(value) { mutableFloatStateOf(value.toFloat()) }
+    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 2.dp)) {
+        Row(Modifier.fillMaxWidth()) {
+            Text(title, style = Evo.type.body, color = Evo.colors.text, modifier = Modifier.weight(1f))
+            Text(format(current.roundToInt()), style = Evo.type.caption, color = Evo.colors.textMuted)
+        }
+        EvoSlider(
+            current,
+            {
+                current = it
+                val next = it.roundToInt()
+                preview { set(next) }
+            },
+            range.first.toFloat()..range.last.toFloat(),
+            title,
+            onFinished = {
+                val next = current.roundToInt()
+                update { it.set(next) }
+            },
+        )
+    }
+}
+
+private fun percentText(value: Int) = "$value%"
+
+private fun dpText(value: Int) = "$value dp"
+
+@Composable
+private fun LookSection(settings: BrowserSettings, update: Update) {
+    var naming by remember { mutableStateOf(false) }
+    SectionHeader("Glass style")
+    Row(
+        Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        GlassPreset.entries.forEach { preset ->
+            Chip(preset.title, settings.glass == preset.glass, { update { it.withGlass { preset.glass } } })
+        }
+    }
+    settings.userPresets.forEach { preset ->
+        ListRow(
+            preset.name,
+            subtitle = "Saved look: glass, toolbar and motion",
+            glyph = Glyphs.Layers,
+            onClick = { update { it.withPreset(preset) } },
+            trailing = {
+                EvoIconButton(Glyphs.Trash, "Delete ${preset.name}", {
+                    update { s -> s.copy(userPresets = s.userPresets.filter { it.id != preset.id }) }
+                }, iconSize = 18.dp)
+            },
+        )
+    }
+    ListRow("Save this look", subtitle = "Keep the current glass, toolbar and motion", glyph = Glyphs.Save, onClick = { naming = true })
+    if (naming) {
+        var name by remember { mutableStateOf("") }
+        EvoDialog(
+            title = "Save look",
+            onDismiss = { naming = false },
+            confirmText = "Save",
+            onConfirm = {
+                val title = name.trim().ifEmpty { "My look" }.take(40)
+                update {
+                    val saved = LookPreset(UUID.randomUUID().toString(), title, it.glass, it.toolbar, it.motion)
+                    it.copy(userPresets = (it.userPresets + saved).takeLast(MAX_SAVED_LOOKS))
+                }
+                naming = false
+            },
+        ) {
+            EvoTextField(name, { name = it }, "Name")
+        }
+    }
+}
+
+@Composable
+private fun ThemeSection(settings: BrowserSettings, update: Update) {
     SectionHeader("Theme")
     ChoiceRow(null, ThemeId.entries, settings.theme, { it.label() }) { theme -> update { it.copy(theme = theme) } }
     AccentRow(settings.accent) { accent -> update { it.copy(accent = accent) } }
     SwitchRow("High contrast", settings.highContrast, { on -> update { it.copy(highContrast = on) } })
+}
 
-    SectionHeader("Toolbar")
-    ChoiceRow(null, ToolbarLayout.entries, settings.toolbarLayout, { it.label() }) { layout -> update { it.copy(toolbarLayout = layout) } }
-    SwitchRow("Adapt colour to the page", settings.adaptiveTint, { on -> update { it.copy(adaptiveTint = on) } })
-    SwitchRow("Collapse while scrolling", settings.collapseToolbarOnScroll, { on -> update { it.copy(collapseToolbarOnScroll = on) } })
+@Composable
+private fun GlassSection(settings: BrowserSettings, update: Update, preview: Preview) {
+    val glass = settings.glass
+    fun glassOf(change: GlassSettings.(Int) -> GlassSettings): BrowserSettings.(Int) -> BrowserSettings =
+        { value -> withGlass { it.change(value) } }
 
     SectionHeader("Glass")
-    SliderRow("Opacity", settings.glassOpacity, 0.3f..0.95f, { "${(it * 100).roundToInt()}%" }) { value -> update { it.copy(glassOpacity = value) } }
-    SliderRow("Blur", settings.glassBlurDp, 0f..40f, { "${it.roundToInt()}" }) { value -> update { it.copy(glassBlurDp = value) } }
-    SliderRow("Refraction", settings.glassRefraction, 0f..1f, { "${(it * 100).roundToInt()}%" }) { value -> update { it.copy(glassRefraction = value) } }
-    ChoiceRow("Blur quality", BlurQuality.entries, settings.blurQuality, { it.label() }) { quality -> update { it.copy(blurQuality = quality) } }
     Note(
         when {
             Build.VERSION.SDK_INT < 31 -> "Blur needs Android 12 and refraction Android 13; on this device glass is drawn with a tint."
-            Build.VERSION.SDK_INT < 33 -> "Menus and the floating toolbar (compact pill or immersive) blur what's behind them. Refraction needs Android 13."
-            else -> "Menus and the floating toolbar (compact pill or immersive) blur what's behind them. The toolbar also refracts at High quality."
+            Build.VERSION.SDK_INT < 33 -> "Blur, saturation and tint work on this device. Refraction needs Android 13."
+            else -> "Applies to the floating toolbar, its panel, menus and messages."
         },
     )
-    SliderRow("Corner radius", settings.cornerRadiusDp, 8f..36f, { "${it.roundToInt()}" }) { value -> update { it.copy(cornerRadiusDp = value) } }
+    LiveSlider("Transparency", glass.transparency, GlassRanges.transparency, ::percentText, preview, update, glassOf { copy(transparency = it) })
+    SwitchRow("Blur", glass.blur, { on -> update { it.withGlass { g -> g.copy(blur = on) } } })
+    if (glass.blur) {
+        LiveSlider("Blur radius", glass.blurRadius, GlassRanges.blurRadius, ::dpText, preview, update, glassOf { copy(blurRadius = it) })
+    }
+    TintRow(glass.tint) { tint -> update { it.withGlass { g -> g.copy(tint = tint) } } }
+    LiveSlider("Tint strength", glass.tintStrength, GlassRanges.tintStrength, ::percentText, preview, update, glassOf { copy(tintStrength = it) })
+    LiveSlider("Brightness", glass.brightness, GlassRanges.brightness, { if (it > 0) "+$it" else "$it" }, preview, update, glassOf { copy(brightness = it) })
+    LiveSlider("Saturation", glass.saturation, GlassRanges.saturation, ::percentText, preview, update, glassOf { copy(saturation = it) })
+    LiveSlider("Refraction", glass.refraction, GlassRanges.refraction, ::percentText, preview, update, glassOf { copy(refraction = it) })
+    LiveSlider("Edge highlight", glass.edgeHighlight, GlassRanges.edgeHighlight, ::percentText, preview, update, glassOf { copy(edgeHighlight = it) })
+    LiveSlider("Border width", glass.borderWidth, GlassRanges.borderWidth, { "%.1f dp".format(it / 10f) }, preview, update, glassOf { copy(borderWidth = it) })
+    LiveSlider("Border opacity", glass.borderOpacity, GlassRanges.borderOpacity, ::percentText, preview, update, glassOf { copy(borderOpacity = it) })
+    LiveSlider("Specular light", glass.specular, GlassRanges.specular, ::percentText, preview, update, glassOf { copy(specular = it) })
+    LiveSlider("Shadow strength", glass.shadowStrength, GlassRanges.shadowStrength, ::percentText, preview, update, glassOf { copy(shadowStrength = it) })
+    LiveSlider("Shadow softness", glass.shadowSize, GlassRanges.shadowSize, ::dpText, preview, update, glassOf { copy(shadowSize = it) })
+    LiveSlider("Shadow drop", glass.shadowOffset, GlassRanges.shadowOffset, ::dpText, preview, update, glassOf { copy(shadowOffset = it) })
+    LiveSlider("Roundness", glass.rounding, GlassRanges.rounding, ::percentText, preview, update, glassOf { copy(rounding = it) })
+    SwitchRow("Adapt colour to the page", settings.adaptiveTint, { on -> update { it.copy(adaptiveTint = on) } })
+    ListRow("Reset glass", glyph = Glyphs.Reset, onClick = { update { it.copy(savedGlass = GlassSettings()) } })
+}
 
-    SectionHeader("Type and icons")
-    ChoiceRow("Typography", TypographyStyle.entries, settings.typography, { it.label() }) { style -> update { it.copy(typography = style) } }
-    ChoiceRow("Icon weight", IconStyle.entries, settings.iconStyle, { it.label() }) { style -> update { it.copy(iconStyle = style) } }
+@Composable
+private fun TintRow(current: GlassTint, onSelect: (GlassTint) -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp)) {
+        Text("Tint colour", style = Evo.type.body, color = Evo.colors.text)
+        Spacer(Modifier.height(8.dp))
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            GlassTint.entries.forEach { tint ->
+                val color = glassTintColor(tint, Evo.colors.accent, Evo.colors.isDark)
+                Box(
+                    Modifier.size(36.dp).clip(CircleShape)
+                        .border(2.dp, if (tint == current) Evo.colors.text else Color.Transparent, CircleShape)
+                        .padding(4.dp).clip(CircleShape).background(color)
+                        .border(1.dp, Evo.colors.outline, CircleShape)
+                        .clickable(role = Role.RadioButton) { onSelect(tint) }
+                        .semantics {
+                            contentDescription = "Tint " + tint.label()
+                            this.selected = tint == current
+                        },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ToolbarSection(settings: BrowserSettings, update: Update, preview: Preview) {
+    val look = settings.toolbar
+    fun set(change: ToolbarSettings.() -> ToolbarSettings) = update { it.withToolbar { t -> t.change() } }
+    fun toolbarOf(change: ToolbarSettings.(Int) -> ToolbarSettings): BrowserSettings.(Int) -> BrowserSettings =
+        { value -> withToolbar { it.change(value) } }
+    val pill = look.style != ToolbarStyle.BAR
+
+    SectionHeader("Toolbar")
+    ChoiceRow("Style", ToolbarStyle.entries, look.style, { it.label() }) { chosen -> set { copy(style = chosen) } }
+    if (look.style != ToolbarStyle.SPLIT) {
+        ChoiceRow("Position", PillPosition.entries, look.position, { it.label() }) { chosen -> set { copy(position = chosen) } }
+    }
+    ChoiceRow("Buttons", PillContent.entries, look.content, { it.label() }) { chosen -> set { copy(content = chosen) } }
+    LiveSlider("Height", look.height, ToolbarRanges.height, ::dpText, preview, update, toolbarOf { copy(height = it) })
+    if (pill) {
+        LiveSlider("Width", look.widthPercent, ToolbarRanges.widthPercent, ::percentText, preview, update, toolbarOf { copy(widthPercent = it) })
+        if (look.widthPercent < 100) {
+            ChoiceRow("Alignment", PillAlignment.entries, look.alignment, { it.label() }) { chosen -> set { copy(alignment = chosen) } }
+        }
+        LiveSlider("Side margin", look.sideMargin, ToolbarRanges.sideMargin, ::dpText, preview, update, toolbarOf { copy(sideMargin = it) })
+        LiveSlider("Gap from the edge", look.edgeGap, ToolbarRanges.edgeGap, ::dpText, preview, update, toolbarOf { copy(edgeGap = it) })
+    }
+    LiveSlider("Icon size", look.iconSize, ToolbarRanges.iconSize, ::dpText, preview, update, toolbarOf { copy(iconSize = it) })
+    LiveSlider("Button spacing", look.spacing, ToolbarRanges.spacing, ::dpText, preview, update, toolbarOf { copy(spacing = it) })
+
+    SwitchRow("Collapse while scrolling", settings.collapseToolbarOnScroll, { on -> update { it.copy(collapseToolbarOnScroll = on) } })
+    if (settings.collapseToolbarOnScroll) {
+        SwitchRow(
+            "Hide completely while reading", look.hideWhenScrolling, { on -> set { copy(hideWhenScrolling = on) } },
+            subtitle = "Instead of shrinking to the site name",
+        )
+        SwitchRow("Show again on scrolling up", look.expandOnScrollUp, { on -> set { copy(expandOnScrollUp = on) } })
+    }
+    if (pill) {
+        SwitchRow(
+            "Float over page bars", look.floatOverPageBars, { on -> set { copy(floatOverPageBars = on) } },
+            subtitle = "Otherwise the toolbar sits beside a page's own fixed bars",
+        )
+    }
+    SwitchRow(
+        "Page panel", look.dragToExpand, { on -> set { copy(dragToExpand = on) } },
+        subtitle = "Drag the toolbar away from its edge for page actions and open tabs",
+    )
+    ListRow("Reset toolbar", glyph = Glyphs.Reset, onClick = { update { it.copy(savedToolbar = ToolbarSettings()) } })
+}
+
+@Composable
+private fun MotionSection(settings: BrowserSettings, update: Update, preview: Preview) {
+    val motion = settings.motion
+    fun motionOf(change: MotionSettings.(Int) -> MotionSettings): BrowserSettings.(Int) -> BrowserSettings =
+        { value -> withMotion { it.change(value) } }
 
     SectionHeader("Motion")
     ChoiceRow("Animation", AnimationIntensity.entries, settings.animationIntensity, { it.label() }) { value -> update { it.copy(animationIntensity = value) } }
-    Note("Android's \"Remove animations\" setting is always respected.")
+    LiveSlider("Spring stiffness", motion.stiffness, MotionRanges.stiffness, { "$it" }, preview, update, motionOf { copy(stiffness = it) })
+    LiveSlider("Spring damping", motion.damping, MotionRanges.damping, ::percentText, preview, update, motionOf { copy(damping = it) })
+    LiveSlider("Gesture sensitivity", motion.gestureSensitivity, MotionRanges.gestureSensitivity, ::percentText, preview, update, motionOf { copy(gestureSensitivity = it) })
     SwitchRow("Haptic feedback", settings.haptics, { on -> update { it.copy(haptics = on) } })
+    Note("Lower damping bounces more. Android's \"Remove animations\" setting is always respected.")
+    ListRow("Reset motion", glyph = Glyphs.Reset, onClick = { update { it.copy(savedMotion = MotionSettings()) } })
+}
+
+@Composable
+private fun OtherSections(settings: BrowserSettings, update: Update) {
+    val scope = app
+    SectionHeader("Type and icons")
+    ChoiceRow("Typography", TypographyStyle.entries, settings.typography, { it.label() }) { style -> update { it.copy(typography = style) } }
+    ChoiceRow("Icon weight", IconStyle.entries, settings.iconStyle, { it.label() }) { style -> update { it.copy(iconStyle = style) } }
 
     SectionHeader("Tabs")
     ChoiceRow("Tab overview", TabOverviewStyle.entries, settings.tabOverviewStyle, { it.label() }) { style -> update { it.copy(tabOverviewStyle = style) } }
@@ -108,6 +367,77 @@ internal fun ColumnScope.AppearanceSettings(settings: BrowserSettings, update: U
         update { it.copy(textZoomPercent = (value / 10).roundToInt() * 10) }
     }
     SwitchRow("Always allow zoom", settings.forceEnableZoom, { on -> update { it.copy(forceEnableZoom = on) } }, subtitle = "Even on pages that disable it")
+}
+
+/** The toolbar over a busy page, drawn with the settings being edited. */
+@Composable
+private fun ToolbarPreview(settings: BrowserSettings) {
+    val colors = Evo.colors
+    val glass = glassStyle(
+        settings.glass,
+        accent = colors.accent,
+        dark = colors.isDark,
+        canBlur = Build.VERSION.SDK_INT >= 31,
+        highContrast = settings.highContrast,
+        batterySaver = settings.performance == PerformancePreset.BATTERY_SAVER,
+        adaptiveTint = settings.adaptiveTint,
+    )
+    val backdrop = rememberBackdrop()
+    val look = settings.toolbar
+    val state = ToolbarState(
+        label = "evorez.in", security = SecurityLevel.SECURE, loading = false, blocked = 7, blockingEnabled = true,
+        tabCount = 3, private = false, canGoBack = true, canGoForward = false, onNewTabPage = false, handMode = settings.handMode,
+    )
+    CompositionLocalProvider(LocalGlass provides glass) {
+        Box(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).height(196.dp)
+                .clip(RoundedCornerShape(glass.corner(24.dp)))
+                .clearAndSetSemantics { contentDescription = "Toolbar preview" },
+        ) {
+            MockPage(Modifier.fillMaxSize().backdropSource(backdrop))
+            val top = look.position == PillPosition.TOP && look.style != ToolbarStyle.SPLIT
+            val edge = if (top) Alignment.TopCenter else Alignment.BottomCenter
+            if (look.style == ToolbarStyle.BAR) {
+                EdgeBar(state, previewActions, look, colors.surface, collapsed = false, onExpand = {}, modifier = Modifier.align(edge))
+            } else {
+                if (look.style == ToolbarStyle.SPLIT) {
+                    AddressBand(state, previewActions, colors.surface, Modifier.align(Alignment.TopCenter))
+                }
+                GlassToolbar(
+                    state, previewActions, look, collapse = { 0f }, onExpand = {},
+                    modifier = Modifier.align(edge).padding(vertical = look.edgeGap.dp),
+                    backdrop = backdrop.takeIf { glassSamples() }, floating = true,
+                )
+            }
+        }
+    }
+}
+
+private val previewActions = ToolbarActions(
+    edit = {}, site = {}, reload = {}, stop = {}, back = {}, forward = {}, history = {}, tabs = {}, newTab = {}, menu = {},
+    doubleTap = null,
+    swipe = object : ToolbarSwipe {
+        override fun onDrag(x: Float, y: Float) = Unit
+        override fun onRelease(x: Float, y: Float, velocityX: Float, velocityY: Float) = Unit
+        override fun onCancel() = Unit
+    },
+)
+
+/** Colour and detail for the glass to blur and bend. */
+@Composable
+private fun MockPage(modifier: Modifier) {
+    Box(modifier.background(Brush.linearGradient(listOf(Color(0xFFFF8A5B), Color(0xFFD65DB1), Color(0xFF4D7CFE))))) {
+        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            Text("Liquid glass", style = Evo.type.display, color = Color.White)
+            repeat(9) { line ->
+                Box(
+                    Modifier.fillMaxWidth(if (line % 3 == 2) 0.55f else 0.9f).height(8.dp).clip(CircleShape)
+                        .background(if (line % 2 == 0) Color.White.copy(alpha = 0.85f) else Color(0xFF1B1F3B).copy(alpha = 0.7f)),
+                )
+            }
+        }
+        Box(Modifier.align(Alignment.CenterEnd).padding(end = 28.dp).size(70.dp).clip(CircleShape).background(Color(0xFFFFD23F)))
+    }
 }
 
 @Composable
@@ -225,8 +555,12 @@ internal fun ColumnScope.HomeSettings(settings: BrowserSettings, update: Update)
 internal fun ColumnScope.GestureSettings(settings: BrowserSettings, update: Update) {
     SectionHeader("Toolbar gestures")
     SwitchRow("Swipe sideways to switch tabs", settings.swipeTabs, { on -> update { it.copy(swipeTabs = on) } })
-    SwitchRow("Swipe up for all tabs", settings.swipeUpOverview, { on -> update { it.copy(swipeUpOverview = on) } })
+    SwitchRow(
+        "Swipe up for all tabs", settings.swipeUpOverview, { on -> update { it.copy(swipeUpOverview = on) } },
+        subtitle = if (settings.toolbar.dragToExpand) "A long swipe; a short one opens the page panel" else null,
+    )
     SwitchRow("Swipe down to hide the toolbar", settings.swipeDownCollapse, { on -> update { it.copy(swipeDownCollapse = on) } })
+    if (settings.toolbar.position == PillPosition.TOP) Note("With the toolbar at the top, swipe the other way.")
     ChoiceRow("Double tap", DoubleTapAction.entries, settings.doubleTapAction, { it.label() }) { action -> update { it.copy(doubleTapAction = action) } }
 
     SectionHeader("Page gestures")

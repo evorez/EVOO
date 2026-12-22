@@ -3,11 +3,18 @@ package `in`.evorez.browser
 import android.graphics.Color
 import android.os.Build
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.LargeTest
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.UiDevice
+import `in`.evorez.browser.model.GlassPreset
+import `in`.evorez.browser.model.PillPosition
+import `in`.evorez.browser.model.ToolbarStyle
 import kotlin.math.roundToInt
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
@@ -31,10 +38,10 @@ class ToolbarTest : BrowserTest() {
         val columns = (bitmap.width / 5 until bitmap.width * 4 / 5)
         fun reds(y: Int) = columns.map { Color.red(bitmap.getPixel(it, y)) }
         val above = reds(top - 80)
-        val inside = reds(top + 6)
+        val inside = reds(top + 8)
         assertTrue("Stripes should be sharp above the pill: ${above.min()}..${above.max()}", above.max() - above.min() > 180)
         assertTrue("The pill should blur them: ${inside.min()}..${inside.max()} at $top..$bottom", inside.max() - inside.min() < 60)
-        val pixel = bitmap.getPixel(bitmap.width / 2, top + 6)
+        val pixel = bitmap.getPixel(bitmap.width / 2, top + 8)
         assertTrue(
             "The blurred page should show through: ${Integer.toHexString(pixel)}",
             Color.red(pixel) > Color.green(pixel) + 20 && Color.blue(pixel) > Color.green(pixel) + 20,
@@ -49,7 +56,7 @@ class ToolbarTest : BrowserTest() {
     }
 
     @Test
-    fun swipingTheToolbarSwitchesTabsAndOpensTheOverview() {
+    fun swipingTheToolbarSwitchesTabsAndOpensThePanelAndOverview() {
         load("/home", "EVO test home")
         openNewTab()
         load("/second", "Second page")
@@ -59,9 +66,77 @@ class ToolbarTest : BrowserTest() {
         swipeAddress(x = -1.5f, y = 0f)
         waitForTitle("Second page")
 
-        swipeAddress(x = 0f, y = -4f)
+        // A short swipe away from the toolbar pulls out the page panel.
+        swipeAddress(x = 0f, y = -3f)
+        waitForText("All tabs")
+        screenshot("24-page-panel")
+        back()
+        waitFor("the panel to close") { compose.onAllNodesWithText("All tabs").fetchSemanticsNodes().isEmpty() }
+
+        // A long one goes on to all tabs.
+        swipeAddress(x = 0f, y = -10f)
+        waitForText("Done")
         waitForText("EVO test home")
         screenshot("24-overview-from-swipe")
+    }
+
+    @Test
+    fun scrollingDownTucksTheToolbarAwayAndScrollingUpBringsItBack() {
+        load("/stripes", "Stripes")
+        waitFor("the page to reach under the pill") { pageBottom() >= pillBounds().second }
+        // Let the page draw before touching it.
+        Thread.sleep(1_500)
+        val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+        val x = device.displayWidth / 2
+        val high = device.displayHeight / 3
+        val low = device.displayHeight * 2 / 3
+        device.swipe(x, low, x, high, 40)
+        waitFor("the toolbar to tuck away") {
+            compose.onAllNodesWithContentDescription("Menu").fetchSemanticsNodes().isEmpty()
+        }
+        screenshot("27-reading")
+        device.swipe(x, high, x, low, 40)
+        waitFor("the toolbar to come back") {
+            compose.onAllNodesWithContentDescription("Menu").fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    @Test
+    fun aToolbarAtTheTopFloatsOverThePageButNotOverSiteHeaders() {
+        try {
+            ui { container.updateSettings { it.withToolbar { bar -> bar.copy(position = PillPosition.TOP) } } }
+            waitFor("the toolbar to move up") { container.settings.toolbar.position == PillPosition.TOP }
+            load("/stripes", "Stripes")
+            waitFor("the page to reach under the pill") { pageTop() <= pillBounds().first }
+            screenshot("25-glass-at-top")
+            load("/fixedheader", "Fixed header")
+            waitFor("the toolbar to sit above the site header") { pageTop() >= pillBounds().second }
+            screenshot("26-docked-at-top")
+        } finally {
+            ui { container.updateSettings { it.copy(savedToolbar = null) } }
+        }
+    }
+
+    @Test
+    fun everyToolbarStyleAndGlassPresetKeepsTheAddressAndMenu() {
+        load("/article", "The quiet science of tides")
+        try {
+            for (style in ToolbarStyle.entries) {
+                ui { container.updateSettings { it.withToolbar { bar -> bar.copy(style = style) } } }
+                waitFor("the $style toolbar") { container.settings.toolbar.style == style }
+                compose.onNodeWithContentDescription("Address:", substring = true).assertExists()
+                compose.onNodeWithContentDescription("Menu").assertExists()
+                screenshot("28-style-${style.name.lowercase()}")
+            }
+            ui { container.updateSettings { it.copy(savedToolbar = null) } }
+            for (preset in GlassPreset.entries) {
+                ui { container.updateSettings { it.withGlass { preset.glass } } }
+                waitFor("the $preset glass") { container.settings.glass == preset.glass }
+                screenshot("29-glass-${preset.name.lowercase()}")
+            }
+        } finally {
+            ui { container.updateSettings { it.copy(savedToolbar = null, savedGlass = null) } }
+        }
     }
 
     /** Swipes from the address by multiples of its size. */
@@ -76,11 +151,16 @@ class ToolbarTest : BrowserTest() {
         compose.waitForIdle()
     }
 
-    /** Top and bottom of the pill on screen, taken from its menu button plus the pill's padding. */
+    /** Top and bottom of the glass pill on screen. */
     private fun pillBounds(): Pair<Int, Int> {
-        val button = compose.onNodeWithContentDescription("Menu").fetchSemanticsNode().boundsInWindow
-        val padding = 4 * activity.resources.displayMetrics.density
-        return (button.top - padding).roundToInt() to (button.bottom + padding).roundToInt()
+        val pill = compose.onNodeWithTag("toolbar").fetchSemanticsNode().boundsInWindow
+        return pill.top.roundToInt() to pill.bottom.roundToInt()
+    }
+
+    private fun pageTop(): Int {
+        var top = Int.MAX_VALUE
+        ui { findWebView(activity.window.decorView)?.let { top = IntArray(2).also(it::getLocationInWindow)[1] } }
+        return top
     }
 
     private fun pageBottom(): Int {

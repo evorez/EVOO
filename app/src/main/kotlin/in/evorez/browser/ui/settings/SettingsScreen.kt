@@ -40,11 +40,13 @@ private class Page(
     val title: String,
     val summary: String,
     val glyph: Glyph,
+    /** Lays itself out instead of scrolling as one column, to keep something in view. */
+    val pinned: Boolean = false,
     val content: @Composable ColumnScope.(BrowserSettings, Update) -> Unit,
 )
 
 private val pages = listOf(
-    Page("appearance", "Appearance", "Themes, glass, toolbar, type and motion", Glyphs.Grid) { s, u -> AppearanceSettings(s, u) },
+    Page("appearance", "Appearance", "Themes, glass, toolbar, type and motion", Glyphs.Palette, pinned = true) { s, u -> AppearancePage(s, u) },
     Page("home", "Home page", "Greeting, wallpaper and sections", Glyphs.Home) { s, u -> HomeSettings(s, u) },
     Page("gestures", "Gestures and navigation", "Swipes, one-handed use and tabs", Glyphs.Forward) { s, u -> GestureSettings(s, u) },
     Page("search", "Search", "Search engine and suggestions", Glyphs.Search) { s, u -> SearchSettings(s, u) },
@@ -66,6 +68,10 @@ fun SettingsScreen(page: String?) {
     val current = pages.firstOrNull { it.id == page }
     val update: Update = { transform -> scope.container.updateSettings(transform) }
     ScreenScaffold(current?.title ?: "Settings", onBack = { scope.nav.back() }) {
+        if (current?.pinned == true) {
+            current.content(this, settings, update)
+            return@ScreenScaffold
+        }
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding()) {
             if (current != null) {
                 current.content(this, settings, update)

@@ -73,13 +73,13 @@ import java.util.Calendar
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** [bottomInset] is room to leave below the content for a toolbar floating over the page. */
+/** [topInset] and [bottomInset] are room for a toolbar floating over the page. */
 @Composable
-fun NewTabPage(onSearch: () -> Unit, bottomInset: Dp = 0.dp) {
+fun NewTabPage(onSearch: () -> Unit, topInset: Dp = 0.dp, bottomInset: Dp = 0.dp) {
     val scope = app
     val tabs by scope.vm.tabs.collectAsStateWithLifecycle()
     if (tabs.privateMode) {
-        PrivateHome(onSearch, bottomInset)
+        PrivateHome(onSearch, topInset, bottomInset)
         return
     }
     val settings = settingsState()
@@ -98,7 +98,7 @@ fun NewTabPage(onSearch: () -> Unit, bottomInset: Dp = 0.dp) {
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Spacer(Modifier.height(36.dp))
+            Spacer(Modifier.height(36.dp + topInset))
             val sections = (settings.homeSections + HomeSection.entries).distinct().filter { it !in settings.hiddenHomeSections }
             Column(Modifier.widthIn(max = 600.dp).fillMaxWidth()) {
                 for (section in sections) {
@@ -134,7 +134,7 @@ fun NewTabPage(onSearch: () -> Unit, bottomInset: Dp = 0.dp) {
                                 SectionHeader("Recently closed")
                                 closed.forEach { item ->
                                     Row(
-                                        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
+                                        Modifier.fillMaxWidth().clip(RoundedCornerShape(Evo.glass.corner(18.dp)))
                                             .clickable(role = Role.Button) { scope.vm.reopenClosed(item.tab.id) }
                                             .padding(horizontal = 8.dp, vertical = 8.dp),
                                         verticalAlignment = Alignment.CenterVertically,
@@ -250,7 +250,7 @@ private fun TileGrid(tiles: List<Tile>) {
     FlowRow(Modifier.fillMaxWidth(), maxItemsInEachRow = 4, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         tiles.forEach { tile ->
             Column(
-                Modifier.weight(1f).clip(RoundedCornerShape(20.dp))
+                Modifier.weight(1f).clip(RoundedCornerShape(Evo.glass.corner(20.dp)))
                     .combinedClickable(role = Role.Button, onClick = tile.onClick, onLongClick = tile.onLongClick)
                     .padding(vertical = 10.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -273,7 +273,7 @@ private fun TileGrid(tiles: List<Tile>) {
 @Composable
 private fun PrivacySummary(ads: Long, trackers: Long, upgrades: Long, onClick: () -> Unit, backdrop: Backdrop?) {
     SectionHeader("Protection")
-    GlassSurface(Modifier.fillMaxWidth(), cornerRadius = 24.dp, shadow = 0.4f, backdrop = backdrop) {
+    GlassSurface(Modifier.fillMaxWidth(), cornerRadius = Evo.glass.corner(24.dp), shadow = 0.4f, backdrop = backdrop) {
         Row(
             Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "Open privacy dashboard", onClick = onClick)
                 .padding(vertical = 16.dp),
@@ -322,12 +322,12 @@ private fun ShortcutDialog(current: QuickLink?, onDismiss: () -> Unit, onRemove:
 }
 
 @Composable
-private fun PrivateHome(onSearch: () -> Unit, bottomInset: Dp) {
+private fun PrivateHome(onSearch: () -> Unit, topInset: Dp, bottomInset: Dp) {
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 28.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Spacer(Modifier.height(56.dp))
+        Spacer(Modifier.height(56.dp + topInset))
         EvoIcon(Glyphs.Private, null, tint = Evo.colors.privateAccent, size = 44.dp)
         Spacer(Modifier.height(14.dp))
         Text("Private browsing", style = Evo.type.display, color = Evo.colors.text, textAlign = TextAlign.Center)

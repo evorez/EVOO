@@ -10,6 +10,7 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Base64
 import android.view.View
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -78,6 +79,7 @@ import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -144,7 +146,20 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     var message by mutableStateOf<UiMessage?>(null)
     var fullscreen by mutableStateOf<Fullscreen?>(null)
         private set
-    var toolbarCollapsed by mutableStateOf(false)
+
+    /** How far the toolbar has tucked away: 0 is fully shown, 1 the reading state. */
+    var toolbarCollapse by mutableFloatStateOf(0f)
+        private set
+
+    /** Whether [toolbarCollapse] is following the finger, rather than a state to animate to. */
+    var toolbarTracking by mutableStateOf(false)
+        private set
+    private val collapsedState = derivedStateOf { toolbarCollapse >= 0.5f }
+    var toolbarCollapsed: Boolean
+        get() = collapsedState.value
+        set(value) = settleToolbar(value)
+    private var settleJob: Job? = null
+
     var pullDistance by mutableFloatStateOf(0f)
         private set
     var contextTarget by mutableStateOf<Pair<EngineSession, ContextTarget>?>(null)
@@ -1288,19 +1303,37 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    private fun settleToolbar(collapsed: Boolean) {
+        settleJob?.cancel()
+        toolbarTracking = false
+        toolbarCollapse = if (collapsed) 1f else 0f
+    }
+
+    /** The toolbar follows the scroll, then settles open or tucked once the page rests. */
     override fun onScroll(session: EngineSession, scrollY: Int, delta: Int) {
         if (session !== mutableSession.value || !settings.collapseToolbarOnScroll) return
         val density = getApplication<Application>().resources.displayMetrics.density
-        when {
-            scrollY <= 40 * density -> toolbarCollapsed = false
-            delta > 6 * density -> toolbarCollapsed = true
-            delta < -6 * density -> toolbarCollapsed = false
+        if (scrollY <= 40 * density) {
+            if (toolbarCollapse != 0f) settleToolbar(false)
+            return
+        }
+        if (delta == 0 || (delta < 0 && !settings.toolbar.expandOnScrollUp)) return
+        val distance = COLLAPSE_DISTANCE_DP * density * 100f / settings.motion.gestureSensitivity
+        val next = (toolbarCollapse + delta / distance).coerceIn(0f, 1f)
+        if (next != toolbarCollapse) {
+            toolbarTracking = true
+            toolbarCollapse = next
+        }
+        settleJob?.cancel()
+        settleJob = viewModelScope.launch {
+            delay(SETTLE_DELAY_MILLIS)
+            settleToolbar(toolbarCollapse >= 0.5f)
         }
     }
 
     override fun onPull(session: EngineSession, distance: Float, released: Boolean) {
         if (session !== mutableSession.value || !settings.pullToRefresh) return
-        val threshold = PULL_THRESHOLD_DP * getApplication<Application>().resources.displayMetrics.density
+        val threshold = pullThreshold()
         if (released) {
             if (pullDistance >= threshold) session.reload()
             pullDistance = 0f
@@ -1309,13 +1342,19 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    /** How far a page is pulled, in pixels, before letting go reloads it. */
+    fun pullThreshold(): Float =
+        PULL_THRESHOLD_DP * getApplication<Application>().resources.displayMetrics.density * 100f / settings.motion.gestureSensitivity
+
     override fun onMediaStateChanged(session: EngineSession, media: MediaState) {
         val tab = tabFor(session) ?: return
         container.media.update(session, media, UrlDisplay.titleOr(tab.title, tab.url), UrlDisplay.hostLabel(tab.url), tab.isPrivate)
     }
 
     companion object {
-        const val PULL_THRESHOLD_DP = 110
+        private const val PULL_THRESHOLD_DP = 110
+        private const val COLLAPSE_DISTANCE_DP = 96
+        private const val SETTLE_DELAY_MILLIS = 180L
         private const val MAX_BLOB = 25 * 1024 * 1024
         private val URL_IN_TEXT = Regex("https?://[^\\s]+")
     }

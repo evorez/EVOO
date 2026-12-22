@@ -15,9 +15,10 @@ import kotlinx.coroutines.delay
 
 /**
  * Whether the floating glass pill would hide something the page can't move out of its
- * way: a bar fixed to the bottom (cookie banners, app-like navigation) or a page that
- * doesn't scroll. Such pages get the toolbar docked below them instead. Pages that do
- * scroll get bottom space, so their end can be scrolled clear of the pill.
+ * way: a bar fixed to the pill's edge (cookie banners, site headers, app-like navigation)
+ * or a page that doesn't scroll. Such pages get the toolbar docked beside them instead.
+ * Pages that do scroll get space at that edge, so their end can be scrolled clear of the
+ * pill. With [floatOver] the pill never docks, but the space is still added.
  */
 @Composable
 internal fun rememberDocked(
@@ -27,12 +28,14 @@ internal fun rememberDocked(
     javaScript: Boolean,
     toolbarDp: Float,
     widthDp: Float,
+    top: Boolean,
+    floatOver: Boolean,
     loading: () -> Boolean,
 ): Boolean {
     var docked by remember(session) { mutableStateOf(false) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val isLoading by rememberUpdatedState(loading)
-    LaunchedEffect(session, url, active, javaScript, toolbarDp, widthDp) {
+    LaunchedEffect(session, url, active, javaScript, toolbarDp, widthDp, top, floatOver) {
         if (session == null || !active || !javaScript || toolbarDp <= 0f || widthDp <= 0f) return@LaunchedEffect
         // Late banners are common, so keep looking at a relaxed pace while visible.
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
@@ -43,32 +46,50 @@ internal fun rememberDocked(
                 waited += wait
                 wait = (wait * 2).coerceAtMost(4_000L)
                 if (isLoading() && waited < 3_000L) continue
-                session.evaluate(dockScript(toolbarDp, widthDp, docked)) { result ->
+                session.evaluate(dockScript(toolbarDp, widthDp, docked, top, floatOver)) { result ->
                     if (result == "true" || result == "false") docked = result == "true"
                 }
             }
         }
     }
-    // Without scripts the page can't be inspected, so never cover it.
-    return docked || !javaScript
+    // Without scripts the page can't be inspected, so it is never covered unless asked.
+    return !floatOver && (docked || !javaScript)
 }
 
-/** Returns true to dock. [docked] tells the script whether the viewport currently excludes the pill. */
-internal fun dockScript(toolbarDp: Float, widthDp: Float, docked: Boolean): String = """
-(function(h, w, docked) {
+/**
+ * Returns true to dock. [docked] tells the script whether the viewport currently excludes
+ * the pill, [top] which edge it floats at.
+ */
+internal fun dockScript(toolbarDp: Float, widthDp: Float, docked: Boolean, top: Boolean, floatOver: Boolean): String = """
+(function(h, w, docked, top, over) {
   var body = document.body, root = document.documentElement;
   if (!body || !root) return false;
   var space = Math.ceil(h * innerWidth / w), sheet = document.getElementById('__evo_space');
+  var edge = top ? '::before' : '::after';
+  if (sheet && sheet.getAttribute('data-edge') !== edge) {
+    sheet.parentNode.removeChild(sheet);
+    sheet = null;
+  }
   var full = innerHeight + (docked ? space : 0);
   var content = root.scrollHeight - (sheet && !docked ? space : 0);
-  var dock = content <= full + (docked ? space : 4);
-  var ys = [innerHeight - 4, innerHeight - space / 2, innerHeight - space + 4];
+  var dock = !over && content <= full + (docked ? space : 4);
+  if (!over && !dock && !sheet) {
+    // A decorative pseudo-element on the body would be turned into the spacer.
+    var pseudo = getComputedStyle(body, edge);
+    if (pseudo.content !== 'none' && pseudo.position !== 'static') dock = true;
+    // Space above the content can't be added to a row or a grid.
+    var layout = getComputedStyle(body);
+    if (top && (layout.display.indexOf('grid') >= 0 ||
+        (layout.display.indexOf('flex') >= 0 && layout.flexDirection.indexOf('row') === 0))) dock = true;
+  }
+  var ys = top ? [4, space / 2, space - 4, space + 8] : [innerHeight - 4, innerHeight - space / 2, innerHeight - space + 4];
   var xs = [innerWidth * 0.08, innerWidth * 0.5, innerWidth * 0.92];
-  for (var i = 0; !dock && i < ys.length; i++) {
+  for (var i = 0; !over && !dock && i < ys.length; i++) {
     for (var j = 0; !dock && j < xs.length; j++) {
       for (var e = document.elementFromPoint(xs[j], ys[i]); e && e !== body && e !== root; e = e.parentElement) {
         var position = getComputedStyle(e).position;
-        if (position === 'fixed' || (position === 'sticky' && e.getBoundingClientRect().bottom > innerHeight - space)) {
+        var box = e.getBoundingClientRect();
+        if (position === 'fixed' || (position === 'sticky' && (top ? box.top < space + 8 : box.bottom > innerHeight - space))) {
           dock = true;
           break;
         }
@@ -81,11 +102,13 @@ internal fun dockScript(toolbarDp: Float, widthDp: Float, docked: Boolean): Stri
     if (!sheet) {
       sheet = document.createElement('style');
       sheet.id = '__evo_space';
+      sheet.setAttribute('data-edge', edge);
       (document.head || root).appendChild(sheet);
     }
-    var css = 'body::after{content:"";display:block;flex:none;clear:both;height:' + space + 'px}';
+    var css = 'body' + edge + '{content:"";display:block;flex:none;clear:both;height:' + space + 'px}' +
+      'html{scroll-padding-' + (top ? 'top' : 'bottom') + ':' + space + 'px}';
     if (sheet.textContent !== css) sheet.textContent = css;
   }
   return dock;
-})($toolbarDp, $widthDp, $docked)
+})($toolbarDp, $widthDp, $docked, $top, $floatOver)
 """

@@ -5,6 +5,7 @@ import android.widget.FrameLayout
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -28,21 +29,26 @@ import androidx.compose.foundation.layout.windowInsetsTopHeight
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -56,14 +62,18 @@ import `in`.evorez.browser.design.glassSamples
 import `in`.evorez.browser.design.rememberBackdrop
 import `in`.evorez.browser.engine.EngineSession
 import `in`.evorez.browser.model.DoubleTapAction
-import `in`.evorez.browser.model.ToolbarLayout
+import `in`.evorez.browser.model.PillPosition
+import `in`.evorez.browser.model.ToolbarSettings
+import `in`.evorez.browser.model.ToolbarStyle
 import `in`.evorez.browser.navigation.UrlDisplay
 import `in`.evorez.browser.ui.Screen
 import `in`.evorez.browser.ui.app
 import `in`.evorez.browser.ui.settingsState
 import `in`.evorez.browser.ui.shareText
 import kotlin.math.abs
+import kotlin.math.round
 import kotlin.math.roundToInt
+import kotlinx.coroutines.flow.collectLatest
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -89,8 +99,11 @@ fun BrowserScreen() {
 
     val newTabPage = tab == null || UrlDisplay.isNewTab(tab.url)
     val error = tab?.let { vm.ownErrors[it.id] } ?: page.error
-    val collapsed = vm.toolbarCollapsed && !newTabPage && error == null && !findOpen
-    val layout = settings.toolbarLayout
+    val collapsible = !newTabPage && error == null && !findOpen
+    val collapsed = vm.toolbarCollapsed && collapsible
+    val look = settings.toolbar
+    // A split toolbar keeps its address at the top and its buttons at the bottom.
+    val top = look.position == PillPosition.TOP && look.style != ToolbarStyle.SPLIT
 
     val url = if (newTabPage) "" else error?.url ?: tab?.url.orEmpty()
     val policy = remember(url, settings, siteMap) { vm.policyFor(url) }
@@ -115,6 +128,11 @@ fun BrowserScreen() {
         nav.open(Screen.Tabs)
     }
 
+    fun newTab() {
+        vm.newTab()
+        editing = true
+    }
+
     val context = scope.activity
     val doubleTap: (() -> Unit)? = when (settings.doubleTapAction) {
         DoubleTapAction.NONE -> null
@@ -125,6 +143,7 @@ fun BrowserScreen() {
         DoubleTapAction.READER -> ({ if (tab != null && vm.readerAvailable[tab.id] == true) nav.open(Screen.Reader()) })
         DoubleTapAction.SHARE -> ({ if (url.isNotEmpty()) context.shareText(url) })
     }
+    val panel = rememberPanelState()
     val swipe = rememberTabSwipe(
         SwipeConfig(
             tabsState = { vm.tabs.value },
@@ -132,6 +151,9 @@ fun BrowserScreen() {
             swipeUp = settings.swipeUpOverview,
             swipeDown = settings.swipeDownCollapse && !newTabPage,
             haptics = settings.haptics,
+            awayFromEdge = if (top) 1 else -1,
+            sensitivity = settings.motion.gestureSensitivity / 100f,
+            panel = panel.takeIf { look.dragToExpand },
             selectNeighbour = { vm.selectNeighbour(it) },
             openOverview = ::openTabs,
             collapse = { vm.toolbarCollapsed = true },
@@ -147,10 +169,7 @@ fun BrowserScreen() {
         forward = vm::goForward,
         history = { nav.open(Screen.History) },
         tabs = ::openTabs,
-        newTab = {
-            vm.newTab()
-            editing = true
-        },
+        newTab = ::newTab,
         menu = { menuOpen = true },
         doubleTap = doubleTap,
         swipe = swipe,
@@ -167,91 +186,130 @@ fun BrowserScreen() {
     val matchingTheme = themeColor?.takeIf { (it.luminance() < 0.5f) == colors.isDark }
     val chrome by animateColorAsState(matchingTheme ?: colors.surface, Evo.motion.effects(), label = "chrome")
     val keyboard = WindowInsets.isImeVisible
-    val topBar = layout == ToolbarLayout.TOP_BAR || layout == ToolbarLayout.SPLIT
 
-    // The pill layouts float over the page as glass, unless the page needs its bottom edge.
+    // The glass pill floats over the page, unless the page needs that edge.
     val density = LocalDensity.current
+    var pillExtent by remember { mutableIntStateOf(0) }
     var chromeHeight by remember { mutableIntStateOf(0) }
-    var pillHeight by remember { mutableIntStateOf(0) }
     var pageWidth by remember { mutableIntStateOf(0) }
-    val floatingLayout = (layout == ToolbarLayout.COMPACT_PILL || layout == ToolbarLayout.IMMERSIVE) && !findOpen && !keyboard
+    val floatingLayout = look.style != ToolbarStyle.BAR && !findOpen && (top || !keyboard)
     val webPage = !newTabPage && error == null
     val docked = rememberDocked(
         session,
         url,
         active = floatingLayout && webPage,
         javaScript = policy.javaScript,
-        toolbarDp = with(density) { pillHeight.toDp().value },
+        toolbarDp = with(density) { pillExtent.toDp().value },
         widthDp = with(density) { pageWidth.toDp().value },
+        top = top,
+        floatOver = look.floatOverPageBars,
         loading = { pageState.value.loading },
     )
     val floating = floatingLayout && !(webPage && docked)
     val backdrop = rememberBackdrop()
     // The page is only recorded when something will blur it.
-    val blurred = backdrop.takeIf { floating && glassSamples() }
+    val blurred = backdrop.takeIf { (floating || panel.visible) && glassSamples() }
 
-    Column(Modifier.fillMaxSize().background(colors.background).imePadding()) {
-        if (topBar && !(collapsed && layout == ToolbarLayout.TOP_BAR)) {
-            Box(Modifier.fillMaxWidth().background(chrome).statusBarsPadding()) {
-                FlatToolbar(state, actions, if (layout == ToolbarLayout.SPLIT) ToolbarLayout.EXPANDED else layout, chrome, showNavigationRow = false)
-            }
-        } else {
-            Spacer(Modifier.fillMaxWidth().background(if (newTabPage) colors.background else chrome).windowInsetsTopHeight(WindowInsets.statusBars))
+    // The pill follows the finger while the page scrolls, and springs to rest otherwise.
+    val motion = Evo.motion
+    val collapse = remember { Animatable(0f) }
+    LaunchedEffect(collapsible, floating, motion) {
+        snapshotFlow { vm.toolbarTracking to if (collapsible) vm.toolbarCollapse else 0f }.collectLatest { (tracking, value) ->
+            // A docked pill resizes the page, so it only moves between its two states.
+            val target = if (floating) value else round(value)
+            if (tracking && floating) collapse.snapTo(target) else collapse.animateTo(target, motion.spatial(0.001f))
         }
+    }
+    fun expand() {
+        vm.toolbarCollapsed = false
+    }
+    val measure = Modifier.onSizeChanged { if (collapse.value == 0f) pillExtent = it.height }
 
-        Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
-            val below = if (floating) 0.dp else with(density) { chromeHeight.toDp() }
-            val inset = if (floating) with(density) { chromeHeight.toDp() } else 0.dp
-            Box(
-                Modifier.fillMaxSize()
-                    .padding(bottom = below)
-                    .onSizeChanged {
-                        pageWidth = it.width
-                        swipe.width = it.width.toFloat()
-                    }
-                    .then(if (blurred != null) Modifier.backdropSource(blurred) else Modifier),
-            ) {
-                Box(Modifier.fillMaxSize().followSwipe(swipe).background(colors.background)) {
-                    when {
-                        newTabPage -> NewTabPage(onSearch = { editing = true }, bottomInset = inset)
-                        error != null -> Box(Modifier.fillMaxSize().padding(bottom = inset)) { ErrorPage(error) }
-                        else -> {
-                            WebContent(session, vm, settings.edgeHistorySwipe)
-                            PullIndicator(vm)
+    Box(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize().background(colors.background).imePadding()) {
+            val band = if (newTabPage) colors.background else chrome
+            when {
+                look.style == ToolbarStyle.SPLIT -> Box(Modifier.fillMaxWidth().background(band).statusBarsPadding()) {
+                    AddressBand(state, actions, band)
+                }
+                top && look.style == ToolbarStyle.BAR -> Box(Modifier.fillMaxWidth().background(band).statusBarsPadding()) {
+                    BarChrome(look, state, actions, band, collapsed, ::expand, top = true)
+                }
+                top && !floating -> Box(Modifier.fillMaxWidth().background(band).statusBarsPadding()) {
+                    GlassChrome(
+                        look, state, actions, top = true, collapse = { collapse.value }, onExpand = ::expand,
+                        floating = false, backdrop = null, tint = null, modifier = measure,
+                    )
+                }
+                else -> Spacer(Modifier.fillMaxWidth().background(band).windowInsetsTopHeight(WindowInsets.statusBars))
+            }
+
+            Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
+                val extent = with(density) { pillExtent.toDp() }
+                val topInset = if (floating && top) extent else 0.dp
+                val bottomInset = if (floating && !top) extent else 0.dp
+                val below = if (floating) 0.dp else with(density) { chromeHeight.toDp() }
+                Box(
+                    Modifier.fillMaxSize()
+                        .padding(bottom = below)
+                        .onSizeChanged {
+                            pageWidth = it.width
+                            swipe.width = it.width.toFloat()
+                        }
+                        .then(if (blurred != null) Modifier.backdropSource(blurred) else Modifier),
+                ) {
+                    Box(Modifier.fillMaxSize().followSwipe(swipe).background(colors.background)) {
+                        when {
+                            newTabPage -> NewTabPage(onSearch = { editing = true }, topInset = topInset, bottomInset = bottomInset)
+                            error != null -> Box(Modifier.fillMaxSize().padding(top = topInset, bottom = bottomInset)) { ErrorPage(error) }
+                            else -> {
+                                WebContent(session, vm, settings.edgeHistorySwipe)
+                                PullIndicator(vm, topInset)
+                            }
                         }
                     }
+                    SwipePreview(swipe, tabs, thumbnail = { vm.thumbnails[it] })
+                    if (showProgress && !newTabPage) {
+                        LinearProgressIndicator(
+                            progress = { pageState.value.progress / 100f },
+                            modifier = Modifier.fillMaxWidth().height(2.dp).align(Alignment.TopCenter),
+                            color = colors.accent,
+                            trackColor = Color.Transparent,
+                            drawStopIndicator = {},
+                        )
+                    }
                 }
-                SwipePreview(swipe, tabs, thumbnail = { vm.thumbnails[it] })
-                if (showProgress && !newTabPage) {
-                    LinearProgressIndicator(
-                        progress = { pageState.value.progress / 100f },
-                        modifier = Modifier.fillMaxWidth().height(2.dp).align(Alignment.TopCenter),
-                        color = colors.accent,
-                        trackColor = Color.Transparent,
-                        drawStopIndicator = {},
-                    )
-                }
-            }
 
-            Box(
-                Modifier.align(Alignment.BottomCenter).fillMaxWidth().onSizeChanged {
-                    chromeHeight = it.height
-                    if (!collapsed && !findOpen && it.height > 0) pillHeight = it.height
-                },
-            ) {
-                if (findOpen) {
-                    FindBar(session, onClose = { findOpen = false })
-                } else if (!keyboard) {
-                    BottomChrome(
-                        layout, state, actions, collapsed, chrome, newTabPage,
-                        floating = floating,
-                        backdrop = blurred,
-                        tint = matchingTheme?.takeIf { floating },
-                        onExpand = { vm.toolbarCollapsed = false },
+                Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().onSizeChanged { chromeHeight = it.height }) {
+                    when {
+                        findOpen -> FindBar(session, onClose = { findOpen = false })
+                        keyboard || top -> {}
+                        look.style == ToolbarStyle.BAR -> BarChrome(look, state, actions, band, collapsed, ::expand, top = false)
+                        else -> GlassChrome(
+                            look, state, actions, top = false, collapse = { collapse.value }, onExpand = ::expand,
+                            floating = floating, backdrop = blurred, tint = matchingTheme?.takeIf { floating },
+                            modifier = measure.then(if (floating) Modifier else Modifier.background(band)),
+                        )
+                    }
+                }
+                if (floating && top) {
+                    GlassChrome(
+                        look, state, actions, top = true, collapse = { collapse.value }, onExpand = ::expand,
+                        floating = true, backdrop = blurred, tint = matchingTheme,
+                        modifier = Modifier.align(Alignment.TopCenter).then(measure),
                     )
                 }
             }
         }
+        PagePanel(
+            panel,
+            fromTop = top,
+            backdrop = blurred,
+            onFind = { findOpen = true },
+            onSite = { siteOpen = true },
+            onTabs = ::openTabs,
+            onNewTab = ::newTab,
+        )
     }
 
     if (editing) AddressEditor(initial = url, onClose = { editing = false })
@@ -262,44 +320,73 @@ fun BrowserScreen() {
     vm.contextTarget?.let { (source, target) -> ContextMenuSheet(source, target) }
 }
 
-/** The bottom toolbar: a glass pill over the page when [floating], else a solid band. */
+/** The glass pill at one edge; while reading it shrinks, or slides away leaving a handle. */
 @Composable
-private fun BottomChrome(
-    layout: ToolbarLayout,
+private fun GlassChrome(
+    look: ToolbarSettings,
     state: ToolbarState,
     actions: ToolbarActions,
-    collapsed: Boolean,
-    chrome: Color,
-    newTabPage: Boolean,
+    top: Boolean,
+    collapse: () -> Float,
+    onExpand: () -> Unit,
     floating: Boolean,
     backdrop: Backdrop?,
     tint: Color?,
-    onExpand: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    val background = if (newTabPage) Evo.colors.background else chrome
+    val gap = look.edgeGap.dp
+    val spacing = if (top) Modifier.padding(top = gap, bottom = 6.dp) else Modifier.padding(top = 6.dp, bottom = gap)
+    Box(
+        modifier.fillMaxWidth().then(if (top) Modifier else Modifier.navigationBarsPadding()),
+        contentAlignment = if (top) Alignment.TopCenter else Alignment.BottomCenter,
+    ) {
+        if (!look.hideWhenScrolling) {
+            GlassToolbar(
+                state, actions, look, collapse = collapse, onExpand = onExpand,
+                modifier = spacing, backdrop = backdrop, floating = floating, tint = tint,
+            )
+        } else {
+            val current by rememberUpdatedState(collapse)
+            val shown by remember { derivedStateOf { current() < 0.99f } }
+            val hidden by remember { derivedStateOf { current() > 0.5f } }
+            if (shown) {
+                val travel = (look.height * 2 + look.edgeGap + 80).dp
+                GlassToolbar(
+                    state, actions, look, collapse = { 0f }, onExpand = onExpand,
+                    modifier = spacing
+                        .offset {
+                            val y = current().coerceIn(0f, 1f) * travel.toPx()
+                            IntOffset(0, (if (top) -y else y).roundToInt())
+                        }
+                        .graphicsLayer { alpha = 1f - current().coerceIn(0f, 1f) },
+                    backdrop = backdrop, floating = floating, tint = tint,
+                )
+            }
+            if (hidden) ToolbarHandle(actions, onExpand, backdrop)
+        }
+    }
+}
+
+/** The solid bar style; [top] bars sit under the status bar. */
+@Composable
+private fun BarChrome(
+    look: ToolbarSettings,
+    state: ToolbarState,
+    actions: ToolbarActions,
+    color: Color,
+    collapsed: Boolean,
+    onExpand: () -> Unit,
+    top: Boolean,
+) {
     Box(
         Modifier.fillMaxWidth()
-            .then(if (floating) Modifier else Modifier.background(background))
-            .navigationBarsPadding()
+            .background(color)
+            .then(if (top) Modifier else Modifier.navigationBarsPadding())
             .animateContentSize(Evo.motion.size()),
-        contentAlignment = Alignment.BottomCenter,
+        contentAlignment = Alignment.Center,
     ) {
-        when {
-            layout == ToolbarLayout.TOP_BAR -> Spacer(Modifier.height(0.dp))
-            collapsed && layout == ToolbarLayout.IMMERSIVE -> Box(
-                Modifier.fillMaxWidth().height(14.dp).toolbarGestures(actions),
-                contentAlignment = Alignment.Center,
-            ) {
-                GlassSurface(Modifier.size(width = 44.dp, height = 5.dp), cornerRadius = 3.dp, shadow = 0f, backdrop = backdrop, minFill = 0.6f) {}
-            }
-            collapsed && layout != ToolbarLayout.SPLIT ->
-                CollapsedPill(state, onExpand, Modifier.padding(vertical = 3.dp), floating = floating, backdrop = backdrop, tint = tint)
-            layout == ToolbarLayout.COMPACT_PILL || layout == ToolbarLayout.IMMERSIVE ->
-                PillToolbar(state, actions, Modifier.padding(horizontal = 10.dp, vertical = 6.dp), floating = floating, backdrop = backdrop, tint = tint)
-            layout == ToolbarLayout.BOTTOM_BAR -> FlatToolbar(state, actions, layout, background, showNavigationRow = false)
-            layout == ToolbarLayout.EXPANDED -> FlatToolbar(state, actions, layout, background, showNavigationRow = true)
-            layout == ToolbarLayout.SPLIT -> NavigationRow(state, actions, Modifier.padding(vertical = 4.dp))
-        }
+        if (collapsed && look.hideWhenScrolling) ToolbarHandle(actions, onExpand, backdrop = null)
+        else EdgeBar(state, actions, look, color, collapsed, onExpand)
     }
 }
 
@@ -348,13 +435,12 @@ private fun WebContent(session: EngineSession?, vm: BrowserViewModel, edgeSwipe:
 }
 
 @Composable
-private fun PullIndicator(vm: BrowserViewModel) {
+private fun PullIndicator(vm: BrowserViewModel, topInset: Dp) {
     val pull = vm.pullDistance
     if (pull <= 0f) return
     val density = LocalDensity.current
-    val threshold = with(density) { BrowserViewModel.PULL_THRESHOLD_DP.dp.toPx() }
-    val fraction = (pull / threshold).coerceIn(0f, 1f)
-    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+    val fraction = (pull / vm.pullThreshold()).coerceIn(0f, 1f)
+    Box(Modifier.fillMaxWidth().padding(top = topInset), contentAlignment = Alignment.TopCenter) {
         GlassSurface(
             Modifier.offset { IntOffset(0, (fraction * with(density) { 56.dp.toPx() }).roundToInt()) - with(density) { IntOffset(0, 24.dp.roundToPx()) } }
                 .size(40.dp),

@@ -117,6 +117,11 @@ class TestServer : Closeable {
             "<div style=\"height:3000px\">Scroll me</div>" +
                 "<div style=\"position:fixed;left:0;right:0;bottom:0;height:56px;background:#2a7;color:#fff\">Accept cookies</div>",
         )
+        "/fixedheader" -> page(
+            "Fixed header",
+            "<div style=\"position:fixed;left:0;right:0;top:0;height:56px;background:#27a;color:#fff\">Site header</div>" +
+                "<div style=\"height:3000px;padding-top:56px\">Scroll me</div>",
+        )
         "/login" -> Reply(
             html("Signed in", "<p>Cookie stored.</p>"),
             headers = listOf("Set-Cookie: session=evo-test; Path=/; Max-Age=3600; SameSite=Lax"),
