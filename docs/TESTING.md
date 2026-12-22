@@ -4,8 +4,8 @@
 
 Pure Kotlin logic is tested on the JVM: URL classification, protection policy,
 tracking-parameter removal, filter parsing and matching, tab state, session
-encoding, DNS validation and testing, resumable downloads, backups and reader
-rendering (74 tests).
+encoding, DNS validation, lookups and the local proxy, resumable downloads,
+backups and reader rendering.
 
 ```sh
 ./gradlew testDebugUnitTest test
@@ -19,9 +19,11 @@ small HTTP server on the device itself, so no network is needed.
 | Class | Covers |
 |---|---|
 | `BrowsingTest` | Address bar, links, Back, history, links from other apps, session saving, error page |
-| `FeaturesTest` | Downloads (including links that open tabs), reader view, bookmarks, tab overview, media controls after leaving the app |
+| `FeaturesTest` | Downloads (including links that open tabs), reader view, bookmarks, tab overview and undo, media controls after leaving the app (pausing when headphones are unplugged), picture-in-picture from full-screen video |
 | `PrivacyTest` | Private history and cookie isolation, screenshot blocking, ad and tracker blocking |
-| `ScreensTest` | Every settings page, library screens, privacy dashboard, all themes |
+| `ScreensTest` | Every settings page, library screens, privacy dashboard, all themes, glass over a wallpaper |
+| `ToolbarTest` | Blur of the page behind the pill (Android 12+), docking below pages with bottom bars, swiping between tabs and up to the overview |
+| `DnsRoutingTest` | Pages resolving through a fake encrypted resolver, and EVO's error for unknown names |
 
 ```sh
 ./gradlew :app:connectedDebugAndroidTest
@@ -49,6 +51,8 @@ artifacts.
 Before a release, check on a physical device:
 
 * camera, microphone and location prompts, and file uploads;
+* Secure DNS on Wi-Fi and mobile data, including switching between them;
+* another app's music pausing and resuming around a video;
 * app lock and private-tab lock with fingerprint and screen lock;
 * fullscreen video, rotation and picture-in-picture;
 * media controls in the notification with the screen off;

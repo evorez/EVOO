@@ -19,10 +19,18 @@ What EVO can't do, or does only partially, and why.
 
 ## DNS
 
-* **No per-app encrypted DNS.** WebView resolves names with Android's resolver
-  and offers no way to replace it. Use Android's **Private DNS** (Android 9+),
-  which covers every app. EVO shows its status, offers resolver hostnames to
-  copy, and tests whether DoH and DoT resolvers are reachable.
+EVO can look names up with an encrypted resolver (Settings, Secure DNS). WebView
+has no resolver setting, so EVO sends pages through a small proxy inside the
+app, which has limits:
+
+* It covers pages, downloads and EVO's own requests. Other apps keep using
+  Android's DNS; Android's **Private DNS** (Android 9+) covers every app.
+* HTTP/3 isn't used while it is on.
+* Local network names (such as `router` or `printer.local`) and IP addresses
+  still go to Android.
+* With DNS-over-HTTPS, the resolver's own name is looked up by Android.
+* It needs a WebView that supports proxy override. Where it doesn't, Secure DNS
+  says so and offers Private DNS instead.
 
 ## Content blocking
 
@@ -38,7 +46,7 @@ What EVO can't do, or does only partially, and why.
 
 ## Privacy
 
-* No Tor, VPN or proxy. `.onion` addresses don't resolve.
+* No Tor or VPN, and no remote proxy. `.onion` addresses don't resolve.
 * No anti-fingerprinting beyond presenting a standard mobile browser user agent.
 * HTTPS upgrading skips local network addresses, non-default ports and `.onion`.
 * Safe Browsing relies on Google's service through WebView.
@@ -51,14 +59,19 @@ What EVO can't do, or does only partially, and why.
 * Downloads use one connection each. Resuming needs a server that supports
   partial requests.
 * Background playback and picture-in-picture depend on the website; some sites
-  pause video when hidden.
+  pause video when hidden. Picture-in-picture is offered for video in full
+  screen.
+* Audio focus (pausing for calls or other players) is left to WebView.
 
 ## Appearance
 
-* Live blur applies behind menus and sheets (some devices turn window blur off)
-  and over the new tab wallpaper. Glass over web pages is tinted translucency: a WebView can't be sampled
-  reliably for blurring.
-* Edge refraction shows only over the new tab wallpaper, at High blur quality.
+* Live blur applies behind menus and sheets (some devices turn window blur off),
+  over the new tab wallpaper, and under the floating toolbar (compact pill or
+  immersive) as pages pass behind it. The other toolbar layouts are solid.
+* The pill moves below the page instead when the page has a bar fixed to its
+  bottom edge, can't scroll, or has JavaScript off.
+* Edge refraction shows under the pill and over the wallpaper, at High blur
+  quality.
 
 ## Android versions
 
@@ -72,6 +85,6 @@ What EVO can't do, or does only partially, and why.
 ## Testing coverage
 
 Automated tests run on Android emulators (API 26 and 36), not on physical
-devices. Camera, microphone and location prompts, biometric locks,
-picture-in-picture and read aloud are not covered by automated tests (see
+devices. Camera, microphone and location prompts, biometric locks and read
+aloud are not covered by automated tests (see
 [TESTING.md](TESTING.md)).

@@ -79,8 +79,8 @@ internal fun ColumnScope.AppearanceSettings(settings: BrowserSettings, update: U
     Note(
         when {
             Build.VERSION.SDK_INT < 31 -> "Blur needs Android 12 and refraction Android 13; on this device glass is drawn with a tint."
-            Build.VERSION.SDK_INT < 33 -> "Blur shows behind menus and over the new tab wallpaper. Refraction needs Android 13."
-            else -> "Blur shows behind menus and over the new tab wallpaper. Refraction shows over the wallpaper at High quality."
+            Build.VERSION.SDK_INT < 33 -> "Menus and the floating toolbar (compact pill or immersive) blur what's behind them. Refraction needs Android 13."
+            else -> "Menus and the floating toolbar (compact pill or immersive) blur what's behind them. The toolbar also refracts at High quality."
         },
     )
     SliderRow("Corner radius", settings.cornerRadiusDp, 8f..36f, { "${it.roundToInt()}" }) { value -> update { it.copy(cornerRadiusDp = value) } }

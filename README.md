@@ -21,6 +21,8 @@ Android System WebView with Jetpack Compose.
   picture-in-picture.
 
 **Privacy**
+* Encrypted DNS (DoH or DoT) applied by EVO to pages, downloads and its own
+  requests.
 * Ad and tracker blocking with EasyList, EasyPrivacy and a small built-in list,
   plus element hiding.
 * HTTPS upgrading, third-party cookie blocking, tracking-parameter removal and
@@ -32,7 +34,8 @@ Android System WebView with Jetpack Compose.
 * No accounts, telemetry or ads. [What EVO stores and sends](docs/PRIVACY.md).
 
 **Make it yours**
-* Themes, accent colours, six toolbar layouts, gestures, a customisable new tab
+* Themes, accent colours, six toolbar layouts, a floating glass toolbar that
+  blurs the page behind it (Android 12+), swipe gestures, a customisable new tab
   page, and encrypted backup and restore.
 
 ## Building

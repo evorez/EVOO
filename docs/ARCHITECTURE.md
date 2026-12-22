@@ -12,7 +12,7 @@ doesn't need Android is plain Kotlin/JVM, so it is unit-tested without a device.
 | `core/privacy` | no | Protection policy, HTTPS upgrading, tracking-parameter removal, Public Suffix List |
 | `core/blocker` | no | Adblock-syntax parser, token-indexed matcher, cosmetic selectors, bundled baseline lists |
 | `core/tabs` | no | Immutable tab state, reducer, groups, recently closed, session codec, suspension policy |
-| `core/dns` | no | DoH/DoT profile validation and resolver tests |
+| `core/dns` | no | DoH/DoT lookups, the local DNS proxy, profile validation and resolver tests |
 | `core/downloads` | no | Resumable HTTP transfer and safe file naming |
 | `core/reader` | no | Readability extraction scripts, HTML sanitiser, reader page rendering |
 | `core/backup` | no | Backup file format (with encryption) and Netscape bookmark import/export |
@@ -62,6 +62,10 @@ different engine would implement the same interface.
 4. Cosmetic rules are applied by a script injected into the page.
 
 Certificate errors cancel the load; there is no "proceed anyway".
+
+With a resolver chosen, `app/dns/EncryptedDns` starts `core/dns`'s `LocalProxy`
+and points WebView at it with AndroidX's proxy override. The proxy resolves
+names over DoH or DoT and tunnels the traffic.
 
 ## Storage
 

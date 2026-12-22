@@ -30,6 +30,9 @@ reliable signal that they are being closed for good.
 
 * **Pages you open**, with the resources they request (minus anything blocked).
   Sites see your IP address as with any browser.
+* **DNS lookups** go through Android by default. If you choose a resolver under
+  Secure DNS, the host names of pages, downloads and EVO's own requests go to it
+  over DNS-over-HTTPS or DNS-over-TLS, so it sees them and your IP address.
 * **Searches** go to the search engine you select. The default is DuckDuckGo.
 * **Search suggestions** are off by default. When you turn them on, the text you
   type in the address bar is sent to your search engine as you type, except in

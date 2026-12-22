@@ -17,6 +17,15 @@
 * Cleartext HTTP is permitted, as a browser must, but addresses are upgraded to
   HTTPS first (see Protection levels in [PRIVACY.md](PRIVACY.md)).
 
+## Encrypted DNS
+
+With a resolver chosen under Secure DNS, pages go through an HTTP proxy inside
+the app, bound to a random address in 127.0.0.0/8. It requires a random password
+that only EVO's process knows, so other apps can't use it. HTTPS stays encrypted
+end to end: the proxy sees host names and ports, not contents. A name that can't
+be looked up fails to load; it is never retried with Android's resolver. If the
+proxy can't start at all, Secure DNS says so and Android's DNS is used.
+
 ## Leaving the browser
 
 Links for other apps (`tel:`, `mailto:`, `intent:` and app schemes) always ask
