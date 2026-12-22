@@ -125,8 +125,12 @@ class FeaturesTest : BrowserTest() {
         compose.onNodeWithContentDescription("Picture in picture").performClick()
         poll("picture-in-picture") { activity.isInPictureInPictureMode }
 
-        reopenEvo()
-        poll("EVO to fill the screen again") { !activity.isInPictureInPictureMode }
+        // Android can ignore a relaunch while the window is still moving into the corner, so ask again.
+        var checks = 0
+        poll("EVO to fill the screen again") {
+            if (checks++ % 25 == 5) reopenEvo()
+            !activity.isInPictureInPictureMode
+        }
         back()
         waitFor("fullscreen to close") { vm.fullscreen == null }
     }
