@@ -141,6 +141,7 @@ class DownloadsTest {
         assertEquals("download.txt", FileNames.resolve("https://a.com/", null, "text/plain; charset=utf-8"))
         assertEquals("hidden", FileNames.sanitize("...hidden"))
         assertEquals("gnp.exe", FileNames.sanitize("gnp\u202E.exe"))
+        assertEquals("photo_gpj.apk", FileNames.sanitize("photo_\u2067gpj.apk\u2069"))
         assertEquals(120, FileNames.sanitize("a".repeat(200) + ".pdf").length)
     }
 

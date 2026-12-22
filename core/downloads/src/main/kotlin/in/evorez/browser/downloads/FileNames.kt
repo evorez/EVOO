@@ -19,6 +19,9 @@ object FileNames {
 
     private const val MAX_LENGTH = 120
 
+    /** Characters that reorder text, so "gnp.apk" can be made to read as "kpa.png". */
+    private val BIDI_CONTROLS = setOf('\u061C', '\u200E', '\u200F') + ('\u202A'..'\u202E') + ('\u2066'..'\u2069')
+
     fun resolve(url: String, contentDisposition: String?, mimeType: String?): String {
         val name = fromDisposition(contentDisposition)?.let(::sanitize)?.takeIf { it.isNotEmpty() }
             ?: fromUrl(url)?.let(::sanitize)?.takeIf { it.isNotEmpty() }
@@ -51,7 +54,7 @@ object FileNames {
     /** Removes path separators, control and reserved characters so the name cannot escape the folder. */
     fun sanitize(name: String): String {
         var clean = name.substringAfterLast('/').substringAfterLast('\\')
-            .filterNot { it.isISOControl() || it in "<>:\"|?*" || it == '\u202E' || it == '\u200F' || it == '\u200E' }
+            .filterNot { it.isISOControl() || it in "<>:\"|?*" || it in BIDI_CONTROLS }
             .trim().trimStart('.').trim()
         if (clean.length > MAX_LENGTH) {
             val extension = clean.substringAfterLast('.', "").takeIf { it.length in 1..10 }
