@@ -22,8 +22,11 @@ fun formatBytes(bytes: Long): String {
     return if (value >= 100) "${value.toInt()} $suffix" else "%.1f %s".format(value, suffix)
 }
 
-fun formatRelative(time: Long): String =
-    DateUtils.getRelativeTimeSpanString(time, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS).toString()
+fun formatRelative(time: Long): String {
+    val now = System.currentTimeMillis()
+    if (now - time in 0 until DateUtils.MINUTE_IN_MILLIS) return "Just now"
+    return DateUtils.getRelativeTimeSpanString(time, now, DateUtils.MINUTE_IN_MILLIS).toString()
+}
 
 fun formatDay(time: Long): String = when {
     DateUtils.isToday(time) -> "Today"

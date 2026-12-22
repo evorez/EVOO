@@ -779,10 +779,12 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         val fileName = FileNames.resolve(request.url, request.contentDisposition, request.mimeType)
         val dangerous = DangerousFiles.isDangerous(fileName, request.mimeType)
         val private = session?.profile == ProfileKind.PRIVATE
+        // Only blob: files need their page to read them; other downloads must outlive the tab.
+        val source = session.takeIf { request.url.startsWith("blob:") }
         if (!settings.confirmDownloads && !dangerous) {
-            startDownload(session, request, fileName, private)
+            startDownload(source, request, fileName, private)
         } else {
-            prompts.add(Prompt.Download(session, request, fileName, dangerous, private))
+            prompts.add(Prompt.Download(source, request, fileName, dangerous, private))
         }
     }
 
@@ -1075,7 +1077,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         if (!(url == "about:blank" && tab.url.isEmpty())) mutableTabs.update { TabReducer.update(it, tab.id, url = url) }
         val state = session.state.value
         // Single-page apps change the URL without loading a new document.
-        if (!state.loading && !isReload && !tab.isPrivate && url.startsWith("http")) {
+        if (!state.loading && !isReload && !tab.isPrivate && url.startsWith("http") && state.error == null) {
             viewModelScope.launch { container.history.record(url, state.title) }
         }
     }
@@ -1083,7 +1085,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     override fun onTitle(session: EngineSession, url: String, title: String) {
         val tab = tabFor(session) ?: return
         mutableTabs.update { TabReducer.update(it, tab.id, title = title) }
-        if (!tab.isPrivate) viewModelScope.launch { container.history.updateTitle(url, title) }
+        if (!tab.isPrivate && title.isNotEmpty()) viewModelScope.launch { container.history.updateTitle(url, title) }
     }
 
     override fun onLoadFailed(session: EngineSession, error: PageError): Boolean {
@@ -1153,9 +1155,40 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
 
     override fun onDownload(session: EngineSession, request: DownloadRequest) {
         requestDownload(session, request)
-        // A tab that was opened only to start a download is closed again.
-        if (session in uncommittedPopups && !request.url.startsWith("blob:")) {
-            tabIds[session]?.let { id -> handler.post { closeTab(id, announce = false) } }
+        val id = tabIds[session] ?: return
+        // Posted because a session mustn't be destroyed inside its own callback.
+        handler.post { leaveDownload(session, id, request.url) }
+    }
+
+    /** A link that turned out to be a download leaves the page it was on, or the new tab page. */
+    private fun leaveDownload(session: EngineSession, tabId: String, downloadUrl: String) {
+        if (sessions[tabId] !== session) return
+        val tab = mutableTabs.value.tab(tabId) ?: return
+        val page = session.state.value
+        // A tab opened for this link alone has nothing of its own to show.
+        val onlyFetched = session in uncommittedPopups ||
+            (tab.openerId != null && UrlDisplay.isNewTab(page.url) && !page.canGoBack)
+        when {
+            !onlyFetched && page.url.isNotEmpty() -> {
+                pages[session]?.let {
+                    it.committed = page.url
+                    it.pending = null
+                }
+                mutableTabs.update { TabReducer.update(it, tabId, url = page.url, title = page.title) }
+            }
+            // The page holds a blob: file until it has been read.
+            downloadUrl.startsWith("blob:") -> Unit
+            onlyFetched -> {
+                // Blank, so it isn't kept under recently closed tabs.
+                mutableTabs.update { TabReducer.update(it, tabId, url = "", title = "") }
+                closeTab(tabId, announce = false)
+            }
+            else -> {
+                release(tabId, keepState = false)
+                fromHome.remove(tabId)
+                mutableTabs.update { TabReducer.update(it, tabId, url = NEW_TAB_URL, title = "") }
+                activate()
+            }
         }
     }
 

@@ -108,8 +108,14 @@ internal class WebViewSession(
         webView.webViewClient = Client()
         webView.webChromeClient = Chrome()
         webView.setDownloadListener { url, userAgent, disposition, mimeType, length ->
+            // A navigation that becomes a download leaves the committed page on screen.
+            val committed = webView.copyBackForwardList().currentItem
+            val page = committed?.url.orEmpty()
+            update {
+                copy(url = page, title = committed?.title.orEmpty(), loading = false, progress = 100, security = securityFor(page))
+            }
             update { copy(loading = false, progress = 100) }
-            delegate.onDownload(this, DownloadRequest(url, userAgent, disposition, mimeType, length, webView.url))
+            delegate.onDownload(this, DownloadRequest(url, userAgent, disposition, mimeType, length, page.ifEmpty { null }))
         }
         webView.setFindListener { ordinal, count, done ->
             mutableFind.value = FindResult(if (count == 0) 0 else ordinal + 1, count, done)
@@ -361,12 +367,14 @@ internal class WebViewSession(
         update {
             copy(
                 error = error,
+                title = "",
                 loading = false,
                 progress = 100,
                 url = error.url,
                 security = if (error.kind == PageErrorKind.SSL || error.kind == PageErrorKind.SAFE_BROWSING) SecurityLevel.DANGEROUS else security,
             )
         }
+        delegate.onTitle(this, error.url, "")
     }
 
     private fun queryThemeColor() {
@@ -550,6 +558,8 @@ internal class WebViewSession(
         }
 
         override fun onReceivedTitle(view: WebView, title: String?) {
+            // The engine's own error page reports a title too ("Webpage not available").
+            if (mutableState.value.error != null) return
             val text = title.orEmpty()
             update { copy(title = text) }
             delegate.onTitle(this@WebViewSession, view.url ?: mutableState.value.url, text)
