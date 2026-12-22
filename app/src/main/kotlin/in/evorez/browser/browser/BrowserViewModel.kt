@@ -1079,7 +1079,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         page.pending = null
         page.loaded = false
         page.failed = false
-        page.resetCounts()
+        page.documentStarted()
         page.policy = policyFor(url)
         session.configure(configFor(tab, page.policy))
         if (!(url == "about:blank" && tab.url.isEmpty())) mutableTabs.update { TabReducer.update(it, tab.id, url = url) }
@@ -1100,6 +1100,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         applyCosmetics(session, url)
         val state = session.state.value
         val page = pages[session]
+        page?.documentFinished()
         if (!url.startsWith("http") || state.error != null || page?.failed == true || ownErrors.containsKey(tab.id)) return
         page?.loaded = true
         if (!tab.isPrivate) viewModelScope.launch { container.history.record(url, state.title) }

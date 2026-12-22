@@ -2,6 +2,7 @@ package `in`.evorez.browser
 
 import android.view.WindowManager
 import android.webkit.WebView
+import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.LargeTest
 import androidx.test.platform.app.InstrumentationRegistry
@@ -61,8 +62,10 @@ class PrivacyTest : BrowserTest() {
     fun adsAndTrackersAreBlocked() {
         waitFor("the built-in filters") { container.blocker.engine.value.networkRuleCount > 0 }
         load("/ads", "Ads page")
-        waitFor("blocked requests (ads ${vm.adsOnPage()}, trackers ${vm.trackersOnPage()})") {
-            vm.adsOnPage() >= 1 && vm.trackersOnPage() >= 1
+        try {
+            waitFor("blocked requests") { vm.adsOnPage() >= 1 && vm.trackersOnPage() >= 1 }
+        } catch (e: ComposeTimeoutException) {
+            throw AssertionError("Blocked: ${vm.adsOnPage()} ads, ${vm.trackersOnPage()} trackers", e)
         }
         tapIcon("Menu")
         screenshot("06-menu")
@@ -83,6 +86,7 @@ class PrivacyTest : BrowserTest() {
             assertTrue(server.requests.toString(), "/fixtures/evo-banner.png" !in server.requests)
             assertTrue(server.requests.toString(), "/fixtures/evo-spy.js" !in server.requests)
             assertEquals("false", evaluate("window.spy === true"))
+            waitFor("the banner and script to be counted") { vm.adsOnPage() >= 2 }
 
             // With blocking off for this site, the page reloads with everything.
             server.requests.clear()

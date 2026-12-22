@@ -31,9 +31,36 @@ class PageContext(@Volatile var policy: EffectivePolicy) {
 
     val blocked: Int get() = ads.get() + trackers.get()
 
-    fun resetCounts() {
-        ads.set(0)
-        trackers.set(0)
+    /** What had been blocked when the next document was requested. */
+    private var requested: Pair<Int, Int>? = null
+
+    /** The next document was requested: what is blocked from now on belongs to it. */
+    @Synchronized
+    fun documentRequested() {
+        requested = ads.get() to trackers.get()
+    }
+
+    /**
+     * A document started. Newer WebViews report that only when it commits, by which
+     * time it may have had requests blocked, so those are kept.
+     */
+    @Synchronized
+    fun documentStarted() {
+        val before = requested
+        requested = null
+        if (before == null) {
+            ads.set(0)
+            trackers.set(0)
+        } else {
+            ads.addAndGet(-before.first)
+            trackers.addAndGet(-before.second)
+        }
+    }
+
+    /** A document finished loading, so an earlier request was its own, not the next one's. */
+    @Synchronized
+    fun documentFinished() {
+        requested = null
     }
 
     /** The top-level page a subresource with [referrer] most likely belongs to. */
@@ -52,6 +79,7 @@ class RequestFilter(
     fun decide(page: PageContext, request: ResourceRequest): BlockCategory? {
         if (request.isMainFrame) {
             page.pending = request.url
+            page.documentRequested()
             return null
         }
         val policy = page.policy
