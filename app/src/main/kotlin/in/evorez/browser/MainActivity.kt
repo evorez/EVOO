@@ -237,6 +237,9 @@ class MainActivity : FragmentActivity(), ActivityBridge {
     override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
         inPictureInPicture = isInPictureInPictureMode
+        // The small window floats over other apps without the activity ever stopping, so lock
+        // now: expanding it back into EVO then asks to unlock.
+        if (isInPictureInPictureMode) lock()
     }
 
     private fun holds(permission: String) = ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED

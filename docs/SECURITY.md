@@ -43,8 +43,9 @@ name a specific component, and cannot carry `file:` or `content:` data.
 ## On the device
 
 * The optional app lock and private-tab lock use the system biometric or screen
-  lock prompt. EVO locks again when you leave it, or two minutes after you leave
-  it from its own file picker or camera. The locks guard the interface; data at
+  lock prompt. EVO locks again when you leave it, including into
+  picture-in-picture, or two minutes after you leave it from its own file picker
+  or camera. The locks guard the interface; data at
   rest is protected by Android's own storage encryption.
 * Private tabs block screenshots and recent-apps previews by default.
 * Android auto-backup is disabled.

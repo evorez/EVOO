@@ -25,6 +25,7 @@ import `in`.evorez.browser.model.TabOverviewStyle
 import `in`.evorez.browser.navigation.UrlDisplay
 import java.io.File
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
@@ -124,13 +125,20 @@ class FeaturesTest : BrowserTest() {
         waitFor("the picture-in-picture button") {
             compose.onAllNodesWithContentDescription("Picture in picture").fetchSemanticsNodes().isNotEmpty()
         }
+        // As if both locks had been opened.
+        ui {
+            activity.appUnlocked = true
+            activity.privateUnlocked = true
+        }
         compose.onNodeWithContentDescription("Picture in picture").performClick()
+        var unlockedBehindTheWindow = true
         val attempts = mutableListOf<String>()
         var checks = 0
         try {
             // Android flags the activity as soon as it asks. Wait until EVO is told the window has
             // arrived: asked back before that, EVO hears of neither change and the flag sticks.
             poll("picture-in-picture") { activity.inPictureInPicture }
+            unlockedBehindTheWindow = activity.appUnlocked || activity.privateUnlocked
             Thread.sleep(1_000)
 
             // Without -W: on Android 8 it waits forever for a window that is already visible.
@@ -146,6 +154,7 @@ class FeaturesTest : BrowserTest() {
         }
         back()
         waitFor("fullscreen to close") { vm.fullscreen == null }
+        assertFalse("EVO stayed unlocked behind the small window", unlockedBehindTheWindow)
     }
 
     /** As the launcher icon does. Any other intent would replace the one the activity started with. */

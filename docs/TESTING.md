@@ -24,7 +24,7 @@ small HTTP server on the device itself, so no network is needed.
 | Class | Covers |
 |---|---|
 | `BrowsingTest` | Address bar, links, Back, history (error pages stay out, latest titles), links from other apps, session saving, desktop sites, error page |
-| `FeaturesTest` | Downloads (including links that open tabs), reader view, bookmarks, tab overview, carousel and undo, media controls after leaving the app (pausing when headphones are unplugged), picture-in-picture from full-screen video, tab preview timing |
+| `FeaturesTest` | Downloads (including links that open tabs), reader view, bookmarks, tab overview, carousel and undo, media controls after leaving the app (pausing when headphones are unplugged), picture-in-picture from full-screen video (locking EVO) and leaving full screen with the tab, tab preview timing |
 | `PrivacyTest` | Private history and cookie isolation, screenshot blocking, ad and tracker blocking; first-party, third-party and hidden-element fixtures, and turning blocking off for a site |
 | `ScreensTest` | Every settings page, the default-browser setting, library screens, privacy dashboard, all themes, glass over a wallpaper |
 | `ToolbarTest` | Blur of the page behind the pill (Android 12+), docking below pages with bottom bars, swiping between tabs and up to the overview |
@@ -61,7 +61,8 @@ Before a release, check on a physical device:
 * camera, microphone and location prompts, and file uploads;
 * Secure DNS on Wi-Fi and mobile data, including switching between them;
 * another app's music pausing and resuming around a video;
-* app lock and private-tab lock with fingerprint and screen lock;
+* app lock and private-tab lock with fingerprint and screen lock, including
+  after expanding a picture-in-picture window;
 * fullscreen video, rotation and picture-in-picture;
 * media controls in the notification with the screen off;
 * read aloud in reader view;

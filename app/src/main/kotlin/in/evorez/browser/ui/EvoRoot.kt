@@ -149,7 +149,8 @@ fun EvoRoot(vm: BrowserViewModel, activity: MainActivity) {
                 // Nothing from a private tab may show before it is unlocked.
                 val privateLocked = tabs.privateMode && settings.privateTabLock && !activity.privateUnlocked
                 when {
-                    activity.inPictureInPicture && fullscreen != null -> FullscreenView()
+                    // The small window shows the video and nothing else: no pages, lists or unlock prompts.
+                    activity.inPictureInPicture -> { if (fullscreen != null) FullscreenView() }
                     settings.appLock && !activity.appUnlocked -> LockScreen("EVO is locked", "Unlock EVO") { activity.appUnlocked = true }
                     else -> {
                         BackHandler(enabled = nav.stack.size > 1) { nav.back() }
