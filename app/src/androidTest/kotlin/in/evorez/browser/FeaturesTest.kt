@@ -1,5 +1,8 @@
 package `in`.evorez.browser
 
+import android.app.Notification
+import android.app.NotificationManager
+import android.os.SystemClock
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
@@ -10,9 +13,13 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.LargeTest
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.UiDevice
 import `in`.evorez.browser.browser.Prompt
 import `in`.evorez.browser.model.DownloadStatus
 import `in`.evorez.browser.navigation.UrlDisplay
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -60,6 +67,49 @@ class FeaturesTest : BrowserTest() {
         compose.onNode(hasText("Cancel") and hasClickAction()).performClick()
         compose.waitForIdle()
         waitFor("the prompt to close") { vm.prompts.none { it is Prompt.Download } }
+    }
+
+    @Test
+    fun playingMediaGetsSystemControls() {
+        assumeTrue("This WebView can't report playback", container.engine.capabilities.mediaBridge)
+        ui { container.updateSettings { it.copy(backgroundPlayback = true) } }
+        waitFor("background playback to be on") { container.settings.backgroundPlayback }
+        try {
+            load("/media", "Tone")
+            tapElement("play")
+            waitFor("playback to reach system controls") { container.media.current.value?.playing == true }
+
+            // Leaving EVO keeps it playing, with controls in a notification. Compose
+            // can't be waited on while EVO is in the background, so poll instead.
+            val launched = activity.intent
+            val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+            device.pressHome()
+            poll("the media notification") { mediaNotification()?.actions?.isNotEmpty() == true }
+            Thread.sleep(1_000)
+            assertTrue(container.media.current.value?.playing == true)
+
+            mediaNotification()!!.actions.first().actionIntent.send()
+            poll("playback to pause") { container.media.current.value?.playing == false }
+
+            device.executeShellCommand("am start -W -n ${activity.packageName}/${MainActivity::class.java.name}")
+            poll("the notification to go") { mediaNotification() == null }
+            ui { activity.intent = launched }
+        } finally {
+            ui { container.updateSettings { it.copy(backgroundPlayback = false) } }
+        }
+    }
+
+    private fun mediaNotification(): Notification? =
+        activity.getSystemService(NotificationManager::class.java).activeNotifications
+            .map { it.notification }
+            .firstOrNull { it.channelId == EvoApplication.CHANNEL_MEDIA }
+
+    private fun poll(what: String, condition: () -> Boolean) {
+        val deadline = SystemClock.uptimeMillis() + 30_000
+        while (!condition()) {
+            check(SystemClock.uptimeMillis() < deadline) { "Timed out waiting for $what" }
+            Thread.sleep(200)
+        }
     }
 
     @Test

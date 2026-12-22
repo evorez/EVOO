@@ -4,12 +4,19 @@ import java.io.Closeable
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.Executors
+import kotlin.math.PI
+import kotlin.math.sin
 
 /** A minimal HTTP server on localhost, so the tests need no network. */
 class TestServer : Closeable {
-    private class Reply(val body: String, val type: String = "text/html; charset=utf-8", val headers: List<String> = emptyList())
+    private class Reply(val body: ByteArray, val type: String = "text/html; charset=utf-8", val headers: List<String> = emptyList()) {
+        constructor(body: String, type: String = "text/html; charset=utf-8", headers: List<String> = emptyList()) :
+            this(body.toByteArray(), type, headers)
+    }
 
     private val socket = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
     private val executor = Executors.newCachedThreadPool()
@@ -41,7 +48,7 @@ class TestServer : Closeable {
         val target = requestLine.split(' ').getOrNull(1) ?: return@use
         requests += target
         val reply = reply(target.substringBefore('?'), cookie)
-        val body = (reply?.body ?: "Not found").toByteArray()
+        val body = reply?.body ?: "Not found".toByteArray()
         val head = buildString {
             append(if (reply == null) "HTTP/1.1 404 Not Found\r\n" else "HTTP/1.1 200 OK\r\n")
             append("Content-Type: ${reply?.type ?: "text/plain"}\r\n")
@@ -81,6 +88,12 @@ class TestServer : Closeable {
             type = "text/plain",
             headers = listOf("Content-Disposition: attachment; filename=\"evo-report.txt\""),
         )
+        "/media" -> page(
+            "Tone",
+            "<audio id=\"tone\" src=\"/tone.wav\" loop></audio><p><button id=\"play\" style=\"font-size:32px;padding:16px\" " +
+                "onclick=\"document.getElementById('tone').play()\">Play tone</button></p>",
+        )
+        "/tone.wav" -> Reply(TONE, type = "audio/wav")
         "/favicon.ico" -> null
         else -> null
     }
@@ -98,6 +111,18 @@ class TestServer : Closeable {
     }
 
     private companion object {
+        /** Five seconds of a quiet 440 Hz tone, as 8 kHz 16-bit mono PCM. */
+        val TONE: ByteArray = run {
+            val samples = 8_000 * 5
+            val wav = ByteBuffer.allocate(44 + samples * 2).order(ByteOrder.LITTLE_ENDIAN)
+            wav.put("RIFF".toByteArray()).putInt(36 + samples * 2).put("WAVE".toByteArray())
+            wav.put("fmt ".toByteArray()).putInt(16).putShort(1).putShort(1)
+                .putInt(8_000).putInt(16_000).putShort(2).putShort(16)
+            wav.put("data".toByteArray()).putInt(samples * 2)
+            repeat(samples) { wav.putShort((sin(it * 2 * PI * 440 / 8_000) * 1_000).toInt().toShort()) }
+            wav.array()
+        }
+
         val ARTICLE = buildString {
             append("<nav><a href=\"/home\">Home</a> <a href=\"/second\">News</a></nav><article><h1>The quiet science of tides</h1>")
             val paragraphs = listOf(

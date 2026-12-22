@@ -114,8 +114,8 @@ abstract class BrowserTest {
     /** A real touch on an element of the page, so that the page sees a user gesture. */
     protected fun tapElement(id: String) {
         waitFor("the page to load") { vm.session.value?.state?.value?.loading == false }
-        // A software renderer can be slow to draw the first frame, and touches before it are dropped.
         Thread.sleep(1_000)
+        evaluate("window.__tapped = false; document.addEventListener('click', function(){ window.__tapped = true }, true)")
         val box = JSONArray(
             evaluate(
                 "(function(){var r=document.getElementById('$id').getBoundingClientRect();" +
@@ -131,8 +131,15 @@ abstract class BrowserTest {
             x = origin[0] + (box.getDouble(0) * scale).toInt()
             y = origin[1] + (box.getDouble(1) * scale).toInt()
         }
-        UiDevice.getInstance(InstrumentationRegistry.getInstrumentation()).click(x, y)
-        compose.waitForIdle()
+        // A software renderer can be slow to draw its first frame and drop a touch that
+        // comes before it, so touch again if the page never saw a click.
+        for (attempt in 1..3) {
+            UiDevice.getInstance(InstrumentationRegistry.getInstrumentation()).click(x, y)
+            compose.waitForIdle()
+            Thread.sleep(1_500)
+            // Anything but "false" means it was clicked, or another page replaced it.
+            if (evaluate("window.__tapped") != "false") return
+        }
     }
 
     private fun findWebView(view: View): WebView? = when {
