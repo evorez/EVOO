@@ -1,7 +1,7 @@
 package `in`.evorez.browser.ui
 
+import android.app.KeyguardManager
 import android.os.Build
-import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricManager.Authenticators
 import androidx.biometric.BiometricPrompt
 import androidx.core.content.ContextCompat
@@ -15,9 +15,12 @@ private val authenticators: Int
         Authenticators.BIOMETRIC_STRONG or Authenticators.DEVICE_CREDENTIAL
     }
 
-/** Whether this device has a screen lock or biometric that locks can rely on. */
+/**
+ * Whether this device has a screen lock that EVO's locks can rely on. Asked of the
+ * keyguard: whatever goes wrong with biometrics, a secured device must still ask.
+ */
 fun canAuthenticate(activity: FragmentActivity): Boolean =
-    BiometricManager.from(activity).canAuthenticate(authenticators) == BiometricManager.BIOMETRIC_SUCCESS
+    activity.getSystemService(KeyguardManager::class.java)?.isDeviceSecure != false
 
 fun authenticate(activity: FragmentActivity, title: String, onSuccess: () -> Unit) {
     if (!canAuthenticate(activity)) {

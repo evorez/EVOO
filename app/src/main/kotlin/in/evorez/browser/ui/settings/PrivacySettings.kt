@@ -172,16 +172,22 @@ internal fun ColumnScope.PrivacySettings(settings: BrowserSettings, update: Upda
             update { it.apply(on) }
         }
     }
+    // Without a screen lock there is nothing to ask for, so a lock left on doesn't hold.
+    fun lockSubtitle(on: Boolean, normal: String) = when {
+        lockAvailable -> normal
+        on -> "Not protecting anything until you set up a screen lock in Android"
+        else -> "Set up a screen lock in Android first"
+    }
     SwitchRow(
         "Lock EVO", settings.appLock,
         { on -> toggleLock(on, if (on) "Turn on app lock" else "Turn off app lock") { value -> copy(appLock = value) } },
-        subtitle = if (lockAvailable) "Require your fingerprint, face or screen lock" else "Set up a screen lock in Android first",
+        subtitle = lockSubtitle(settings.appLock, "Require your fingerprint, face or screen lock"),
         enabled = lockAvailable || settings.appLock,
     )
     SwitchRow(
         "Lock private tabs", settings.privateTabLock,
         { on -> toggleLock(on, "Private tabs") { value -> copy(privateTabLock = value) } },
-        subtitle = "Ask to unlock when returning to private tabs",
+        subtitle = lockSubtitle(settings.privateTabLock, "Ask to unlock when returning to private tabs"),
         enabled = lockAvailable || settings.privateTabLock,
     )
     SwitchRow(
