@@ -92,6 +92,8 @@ class TestServer : Closeable {
             "<h1>Ads</h1><img src=\"https://doubleclick.net/pixel.gif\">" +
                 "<script src=\"https://www.google-analytics.com/analytics.js\"></script>",
         )
+        "/card-a" -> page("Card A", "<p>First card.</p>")
+        "/card-b" -> page("Card B", "<p>Second card.</p>")
         // Blocking fixtures; `localhost` is a third party to a page on 127.0.0.1.
         "/fixtures" -> page(
             "Blocking fixtures",

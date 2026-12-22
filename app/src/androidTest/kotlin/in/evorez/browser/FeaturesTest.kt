@@ -12,12 +12,15 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.LargeTest
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.UiDevice
 import `in`.evorez.browser.browser.Prompt
 import `in`.evorez.browser.model.DownloadStatus
+import `in`.evorez.browser.model.TabOverviewStyle
 import `in`.evorez.browser.navigation.UrlDisplay
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -190,6 +193,30 @@ class FeaturesTest : BrowserTest() {
         }
         assertEquals("Tab closed", offered)
         assertNull(afterNewTab)
+    }
+
+    @Test
+    fun swipingACarouselCardAwayShowsTheNextOne() {
+        ui { vm.closeAll(private = false) }
+        load("/card-a", "Card A")
+        val first = checkNotNull(vm.tabs.value.selectedId)
+        openNewTab()
+        load("/card-b", "Card B")
+        ui { vm.select(first) }
+        ui { container.updateSettings { it.copy(tabOverviewStyle = TabOverviewStyle.CAROUSEL) } }
+        try {
+            waitFor("the carousel setting") { container.settings.tabOverviewStyle == TabOverviewStyle.CAROUSEL }
+            compose.onNodeWithContentDescription("Tabs:", substring = true).performClick()
+            waitFor("the cards") {
+                compose.onAllNodesWithContentDescription("Card A").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithContentDescription("Card A").performTouchInput { swipeUp() }
+            waitFor("the card to close") { vm.tabs.value.tabs.none { it.title == "Card A" } }
+            compose.waitForIdle()
+            compose.onNodeWithContentDescription("Card B").assertIsDisplayed()
+        } finally {
+            ui { container.updateSettings { it.copy(tabOverviewStyle = TabOverviewStyle.GRID) } }
+        }
     }
 
     @Test

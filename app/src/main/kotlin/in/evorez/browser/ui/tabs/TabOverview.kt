@@ -1,7 +1,7 @@
 package `in`.evorez.browser.ui.tabs
 
 import android.graphics.Bitmap
-import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animate
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -39,9 +39,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -52,6 +53,8 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
@@ -88,7 +91,8 @@ import `in`.evorez.browser.ui.formatRelative
 import `in`.evorez.browser.ui.settingsState
 import `in`.evorez.browser.ui.shareText
 import kotlin.math.abs
-import kotlinx.coroutines.launch
+import kotlin.math.min
+import kotlin.math.sign
 
 private val GroupColors = listOf(Color(0xFF4F7DF3), Color(0xFF9B6BE8), Color(0xFFE05C6E), Color(0xFF2FAE7A), Color(0xFFD59A2A))
 
@@ -216,6 +220,8 @@ fun TabOverview() {
                         ) { visible.size }
                         HorizontalPager(
                             pager,
+                            // Keyed by tab, so a card swiped away doesn't pass its offset to the next one.
+                            key = { visible.getOrNull(it)?.id ?: it },
                             contentPadding = PaddingValues(horizontal = 56.dp),
                             pageSpacing = 14.dp,
                             modifier = Modifier.fillMaxSize(),
@@ -276,33 +282,36 @@ private fun GroupHeader(entry: Entry.Header, onEdit: () -> Unit) {
 /** Swipe a card sideways (or up, in the carousel) to close it. */
 @Composable
 private fun Swipeable(vertical: Boolean, onClose: () -> Unit, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    val offset = remember { Animatable(0f) }
-    val scope = rememberCoroutineScope()
+    var offset by remember { mutableFloatStateOf(0f) }
+    var size by remember { mutableIntStateOf(1) }
     val motion = Evo.motion
     val haptics = LocalHapticFeedback.current
     val enabled = settingsState().haptics
+    val density = LocalDensity.current
     val state = rememberDraggableState { delta ->
-        scope.launch { offset.snapTo(if (vertical) (offset.value + delta).coerceAtMost(0f) else offset.value + delta) }
+        offset = if (vertical) (offset + delta).coerceAtMost(0f) else offset + delta
     }
     Box(
         modifier
+            .onSizeChanged { size = if (vertical) it.height else it.width }
             .draggable(
                 state,
                 if (vertical) Orientation.Vertical else Orientation.Horizontal,
                 onDragStopped = { velocity ->
-                    val size = 140.dp.value * 3
-                    if (abs(offset.value) > size * 0.7f || abs(velocity) > 2200f) {
+                    // Far enough, or flung the same way (not back towards the start).
+                    val (far, fling) = with(density) { min(size * 0.45f, 140.dp.toPx()) to 800.dp.toPx() }
+                    if (abs(offset) > far || abs(velocity) > fling && velocity * offset > 0) {
                         if (enabled) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                        offset.animateTo(if (offset.value < 0) -size * 3 else size * 3, motion.effects())
+                        animate(offset, sign(offset) * size * 1.5f, velocity, motion.effects()) { value, _ -> offset = value }
                         onClose()
                     } else {
-                        offset.animateTo(0f, motion.spatial(0.5f))
+                        animate(offset, 0f, velocity, motion.spatial(0.5f)) { value, _ -> offset = value }
                     }
                 },
             )
             .graphicsLayer {
-                if (vertical) translationY = offset.value else translationX = offset.value
-                alpha = 1f - (abs(offset.value) / 1200f).coerceIn(0f, 0.7f)
+                if (vertical) translationY = offset else translationX = offset
+                alpha = 1f - (abs(offset) / size).coerceIn(0f, 0.7f)
             },
     ) {
         content()
