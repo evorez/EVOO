@@ -53,13 +53,20 @@ What EVO can't do, or does only partially, and why.
 * Background playback and picture-in-picture depend on the website; some sites
   pause video when hidden.
 
+## Appearance
+
+* Live blur applies behind menus and sheets and over the new tab wallpaper.
+  Glass over web pages is tinted translucency: a WebView can't be sampled
+  reliably for blurring.
+* Edge refraction shows only over the new tab wallpaper, at High blur quality.
+
 ## Android versions
 
 | Feature | Needs |
 |---|---|
 | EVO | Android 8.0 (API 26) |
 | Private DNS status | Android 9 |
-| Glass backdrop blur | Android 12; earlier versions use translucent tint |
+| Glass blur | Android 12; earlier versions use translucent tint |
 | Edge refraction | Android 13 |
 
 ## Testing coverage

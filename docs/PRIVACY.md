@@ -12,7 +12,8 @@ device and everything EVO itself sends over the network.
 | Browsing history | EVO's database | History screen, Clear browsing data |
 | Bookmarks, reading list, offline articles | EVO's database and files | Deleting them |
 | Open normal tabs and their back/forward state | EVO's files | Closing tabs; turning off tab restore |
-| Tab thumbnails | EVO's cache | Clearing the cache |
+| Recently closed tabs | EVO's files | Clearing history; turning off tab restore |
+| Tab thumbnails | EVO's cache | Clearing the cache; turning off tab restore |
 | Per-site settings and permission answers | EVO's database | Site settings, Clear browsing data |
 | Cookies, site storage, HTTP cache | Android System WebView, inside EVO's sandbox | Clear browsing data |
 | Settings, search engines, custom DNS resolvers | EVO's settings store | Settings |
@@ -74,9 +75,12 @@ private tab are kept.
 | Strict | yes | blocked | blocked | required |
 | Custom | your choice | your choice | your choice | your choice |
 
-All levels also remove common tracking parameters (such as `utm_*` and
-`fbclid`) from addresses, hide ad placeholders, block pop-ups that you didn't
-ask for, and use Safe Browsing. You can turn blocking off for individual sites.
+Standard, Balanced and Strict also remove common tracking parameters (such as
+`utm_*` and `fbclid`) from addresses, hide ad placeholders, block pop-ups that
+you didn't ask for, and use Safe Browsing. Custom starts from the Balanced
+choices and lets you change each of these too. Turning blocking off for a site
+stops ad, tracker, script and frame blocking there; the other protections stay
+on.
 
 ## Android permissions
 

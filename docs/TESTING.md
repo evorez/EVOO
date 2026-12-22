@@ -28,7 +28,8 @@ small HTTP server on the device itself, so no network is needed.
 ```
 
 Each test is limited to four minutes. Tests that need multiple WebView profiles
-or playback reporting are skipped where the installed WebView lacks them.
+or playback reporting are skipped where the installed WebView lacks them; on the
+API 26 emulator (WebView 69) that is the private-tab and media tests.
 
 ## Continuous integration
 
