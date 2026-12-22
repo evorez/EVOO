@@ -1,8 +1,14 @@
 package `in`.evorez.browser
 
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.LargeTest
+import `in`.evorez.browser.model.BlurQuality
 import `in`.evorez.browser.model.ThemeId
+import java.io.File
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -42,6 +48,32 @@ class ScreensTest : BrowserTest() {
             tap(name)
             compose.waitForIdle()
             tapIcon("Back")
+        }
+    }
+
+    /** Draws blurred and, on Android 13+, refracted glass over a striped wallpaper. */
+    @Test
+    fun glassShowsTheWallpaper() {
+        val wallpaper = File(activity.filesDir, "wallpaper-test.jpg")
+        val bitmap = Bitmap.createBitmap(360, 800, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        val paint = Paint()
+        for (stripe in 0 until 40) {
+            paint.color = if (stripe % 2 == 0) Color.rgb(232, 110, 40) else Color.rgb(36, 70, 170)
+            canvas.drawRect(0f, stripe * 20f, 360f, (stripe + 1) * 20f, paint)
+        }
+        wallpaper.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+        try {
+            ui { container.updateSettings { it.copy(wallpaperFile = wallpaper.name, blurQuality = BlurQuality.HIGH) } }
+            waitFor("the wallpaper setting") { container.settings.wallpaperFile == wallpaper.name }
+            openNewTab()
+            // The wallpaper is decoded off the main thread.
+            Thread.sleep(1_000)
+            screenshot("21-wallpaper")
+        } finally {
+            ui { container.updateSettings { it.copy(wallpaperFile = null, blurQuality = BlurQuality.BALANCED) } }
+            waitFor("no wallpaper") { container.settings.wallpaperFile == null }
+            wallpaper.delete()
         }
     }
 

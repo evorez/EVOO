@@ -46,6 +46,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import `in`.evorez.browser.design.Backdrop
 import `in`.evorez.browser.design.Evo
 import `in`.evorez.browser.design.EvoDialog
 import `in`.evorez.browser.design.EvoIcon
@@ -54,6 +55,8 @@ import `in`.evorez.browser.design.GlassSurface
 import `in`.evorez.browser.design.Glyph
 import `in`.evorez.browser.design.Glyphs
 import `in`.evorez.browser.design.SectionHeader
+import `in`.evorez.browser.design.backdropSource
+import `in`.evorez.browser.design.rememberBackdrop
 import `in`.evorez.browser.model.HomeSection
 import `in`.evorez.browser.model.QuickLink
 import `in`.evorez.browser.navigation.Omnibox
@@ -84,8 +87,11 @@ fun NewTabPage(onSearch: () -> Unit) {
     var editing by remember { mutableStateOf<QuickLink?>(null) }
     var adding by remember { mutableStateOf(false) }
 
+    // The wallpaper is the only content behind this page's glass, so it is what gets blurred.
+    val wallpaper = rememberBackdrop()
+    val backdrop = wallpaper.takeIf { settings.wallpaperFile != null }
     Box(Modifier.fillMaxSize()) {
-        Wallpaper(settings.wallpaperFile)
+        Box(Modifier.fillMaxSize().backdropSource(wallpaper)) { Wallpaper(settings.wallpaperFile) }
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -96,7 +102,7 @@ fun NewTabPage(onSearch: () -> Unit) {
                 for (section in sections) {
                     when (section) {
                         HomeSection.GREETING -> Greeting(settings.greeting)
-                        HomeSection.SEARCH -> SearchPill(onSearch)
+                        HomeSection.SEARCH -> SearchPill(onSearch, backdrop)
                         HomeSection.SHORTCUTS -> {
                             SectionHeader("Shortcuts")
                             TileGrid(
@@ -146,6 +152,7 @@ fun NewTabPage(onSearch: () -> Unit) {
                             trackers = stats.sumOf { it.trackersBlocked },
                             upgrades = stats.sumOf { it.httpsUpgrades },
                             onClick = { scope.nav.open(Screen.Privacy) },
+                            backdrop = backdrop,
                         )
                     }
                 }
@@ -209,9 +216,9 @@ private fun Greeting(custom: String) {
 }
 
 @Composable
-private fun SearchPill(onSearch: () -> Unit) {
+private fun SearchPill(onSearch: () -> Unit, backdrop: Backdrop?) {
     val settings = settingsState()
-    GlassSurface(Modifier.fillMaxWidth().padding(vertical = 14.dp)) {
+    GlassSurface(Modifier.fillMaxWidth().padding(vertical = 14.dp), backdrop = backdrop) {
         Row(
             Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "Search", onClick = onSearch)
                 .padding(horizontal = 20.dp, vertical = 16.dp),
@@ -262,9 +269,9 @@ private fun TileGrid(tiles: List<Tile>) {
 }
 
 @Composable
-private fun PrivacySummary(ads: Long, trackers: Long, upgrades: Long, onClick: () -> Unit) {
+private fun PrivacySummary(ads: Long, trackers: Long, upgrades: Long, onClick: () -> Unit, backdrop: Backdrop?) {
     SectionHeader("Protection")
-    GlassSurface(Modifier.fillMaxWidth(), cornerRadius = 24.dp, shadow = 8.dp) {
+    GlassSurface(Modifier.fillMaxWidth(), cornerRadius = 24.dp, shadow = 8.dp, backdrop = backdrop) {
         Row(
             Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "Open privacy dashboard", onClick = onClick)
                 .padding(vertical = 16.dp),
@@ -331,6 +338,6 @@ private fun PrivateHome(onSearch: () -> Unit) {
                 "This doesn't make you anonymous: websites, your network and your internet provider can still see your activity.",
             ).forEach { Text(it, style = Evo.type.body, color = Evo.colors.textMuted) }
         }
-        SearchPill(onSearch)
+        SearchPill(onSearch, backdrop = null)
     }
 }

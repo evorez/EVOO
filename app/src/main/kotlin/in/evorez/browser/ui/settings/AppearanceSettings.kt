@@ -76,7 +76,13 @@ internal fun ColumnScope.AppearanceSettings(settings: BrowserSettings, update: U
     SliderRow("Blur", settings.glassBlurDp, 0f..40f, { "${it.roundToInt()}" }) { value -> update { it.copy(glassBlurDp = value) } }
     SliderRow("Refraction", settings.glassRefraction, 0f..1f, { "${(it * 100).roundToInt()}%" }) { value -> update { it.copy(glassRefraction = value) } }
     ChoiceRow("Blur quality", BlurQuality.entries, settings.blurQuality, { it.label() }) { quality -> update { it.copy(blurQuality = quality) } }
-    if (Build.VERSION.SDK_INT < 31) Note("Live blur needs Android 12 or newer; on this device glass is drawn with a tint.")
+    Note(
+        when {
+            Build.VERSION.SDK_INT < 31 -> "Blur and refraction need Android 12 or newer; on this device glass is drawn with a tint."
+            Build.VERSION.SDK_INT < 33 -> "Blur shows behind menus and over the new tab wallpaper. Refraction needs Android 13."
+            else -> "Blur shows behind menus and over the new tab wallpaper. Refraction shows over the wallpaper at High quality."
+        },
+    )
     SliderRow("Corner radius", settings.cornerRadiusDp, 8f..36f, { "${it.roundToInt()}" }) { value -> update { it.copy(cornerRadiusDp = value) } }
 
     SectionHeader("Type and icons")

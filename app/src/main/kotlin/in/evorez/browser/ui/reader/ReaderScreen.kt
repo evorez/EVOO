@@ -37,6 +37,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
@@ -216,7 +217,7 @@ fun ReaderScreen(savedId: String?) {
                 Modifier.align(Alignment.Center),
             )
         }
-        Column(Modifier.align(Alignment.TopCenter).fillMaxWidth().background(background.copy(alpha = 0.96f))) {
+        Column(Modifier.align(Alignment.TopCenter).fillMaxWidth().background(background)) {
             Row(Modifier.statusBarsPadding().height(56.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 EvoIconButton(Glyphs.Back, "Close reader", { scope.nav.back() }, tint = ink)
                 Spacer(Modifier.width(6.dp))
@@ -235,9 +236,10 @@ fun ReaderScreen(savedId: String?) {
         if (current != null) {
             GlassSurface(
                 Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(12.dp),
-                tint = background,
-                // It floats over article text in a WebView, which can't be blurred.
-                minAlpha = 0.97f,
+                // A shade apart from the page so its edge shows without a shadow (before Android 9).
+                tint = lerp(background, ink, 0.06f),
+                // It floats over article text in a WebView, which can't be blurred, so it is opaque.
+                minAlpha = 1f,
             ) {
                 Row(Modifier.padding(horizontal = 8.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (readAloud.count > 0) {
