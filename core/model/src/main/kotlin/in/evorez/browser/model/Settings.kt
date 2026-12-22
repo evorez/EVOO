@@ -1,5 +1,7 @@
 package `in`.evorez.browser.model
 
+import kotlin.math.roundToInt
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 @Serializable enum class ThemeId { LIQUID_GLASS, OBSIDIAN, PORCELAIN, MIDNIGHT, SYSTEM }
@@ -12,7 +14,7 @@ import kotlinx.serialization.Serializable
 
 @Serializable enum class IconStyle { FINE, REGULAR, BOLD }
 
-@Serializable enum class TypographyStyle { EDITORIAL, SYSTEM, MONOSPACE }
+@Serializable enum class TypographyStyle { MODERN, EDITORIAL, SYSTEM, MONOSPACE }
 
 @Serializable enum class TabOverviewStyle { GRID, LIST, CAROUSEL }
 
@@ -101,6 +103,12 @@ data class BrowserSettings(
     val theme: ThemeId = ThemeId.LIQUID_GLASS,
     val accent: AccentColor = AccentColor.SAPPHIRE,
     val toolbarLayout: ToolbarLayout = ToolbarLayout.COMPACT_PILL,
+    /** Null until changed; read through [glass]. */
+    @SerialName("glass") val savedGlass: GlassSettings? = null,
+    @SerialName("toolbar") val savedToolbar: ToolbarSettings? = null,
+    @SerialName("motion") val savedMotion: MotionSettings? = null,
+    val userPresets: List<LookPreset> = emptyList(),
+    // Glass values saved by 0.1.0-preview.1, read only while [savedGlass] is null.
     val glassOpacity: Float = 0.62f,
     val glassBlurDp: Float = 22f,
     val glassRefraction: Float = 0.5f,
@@ -108,7 +116,7 @@ data class BrowserSettings(
     val cornerRadiusDp: Float = 28f,
     val adaptiveTint: Boolean = true,
     val iconStyle: IconStyle = IconStyle.REGULAR,
-    val typography: TypographyStyle = TypographyStyle.EDITORIAL,
+    val typography: TypographyStyle = TypographyStyle.MODERN,
     val tabOverviewStyle: TabOverviewStyle = TabOverviewStyle.GRID,
     val animationIntensity: AnimationIntensity = AnimationIntensity.FULL,
     val haptics: Boolean = true,
@@ -176,4 +184,46 @@ data class BrowserSettings(
     val userAgentProfile: UserAgentProfile = UserAgentProfile.DEFAULT,
     val customUserAgent: String = "",
     val javaScriptEnabled: Boolean = true,
-)
+    /** The welcome screens were finished or skipped. */
+    val onboardingDone: Boolean = false,
+) {
+    val glass: GlassSettings get() = savedGlass ?: previewOneGlass()
+
+    /** Until changed, follows the layout chosen in 0.1.0-preview.1. */
+    val toolbar: ToolbarSettings
+        get() = savedToolbar ?: ToolbarSettings(
+            style = when (toolbarLayout) {
+                ToolbarLayout.EXPANDED -> ToolbarStyle.EXPANDED
+                ToolbarLayout.TOP_BAR, ToolbarLayout.BOTTOM_BAR -> ToolbarStyle.BAR
+                ToolbarLayout.SPLIT -> ToolbarStyle.SPLIT
+                ToolbarLayout.COMPACT_PILL, ToolbarLayout.IMMERSIVE -> ToolbarStyle.FLOATING
+            },
+            position = if (toolbarLayout == ToolbarLayout.TOP_BAR) PillPosition.TOP else PillPosition.BOTTOM,
+            hideWhenScrolling = toolbarLayout == ToolbarLayout.IMMERSIVE,
+        )
+
+    val motion: MotionSettings get() = savedMotion ?: MotionSettings()
+
+    fun withGlass(transform: (GlassSettings) -> GlassSettings) = copy(savedGlass = transform(glass).sanitized())
+
+    fun withToolbar(transform: (ToolbarSettings) -> ToolbarSettings) = copy(savedToolbar = transform(toolbar).sanitized())
+
+    fun withMotion(transform: (MotionSettings) -> MotionSettings) = copy(savedMotion = transform(motion).sanitized())
+
+    fun withPreset(preset: LookPreset) = copy(
+        savedGlass = preset.glass.sanitized(),
+        savedToolbar = preset.toolbar.sanitized(),
+        savedMotion = preset.motion.sanitized(),
+    )
+
+    /** Glass set up in 0.1.0-preview.1 keeps its character; untouched values get the new defaults. */
+    private fun previewOneGlass(): GlassSettings {
+        var glass = GlassSettings()
+        if (glassOpacity != 0.62f) glass = glass.copy(transparency = ((1 - glassOpacity) * 100).roundToInt())
+        if (glassBlurDp != 22f) glass = glass.copy(blurRadius = glassBlurDp.roundToInt())
+        if (glassRefraction != 0.5f) glass = glass.copy(refraction = (glassRefraction * 100).roundToInt())
+        if (blurQuality == BlurQuality.OFF) glass = glass.copy(blur = false)
+        if (cornerRadiusDp != 28f) glass = glass.copy(rounding = (cornerRadiusDp / 28f * 100).roundToInt())
+        return glass.sanitized()
+    }
+}

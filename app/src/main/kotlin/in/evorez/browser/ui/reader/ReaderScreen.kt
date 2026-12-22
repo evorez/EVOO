@@ -59,7 +59,7 @@ import `in`.evorez.browser.design.EvoIconButton
 import `in`.evorez.browser.design.EvoSheet
 import `in`.evorez.browser.design.EvoSlider
 import `in`.evorez.browser.design.EvoSwitch
-import `in`.evorez.browser.design.glassBlurs
+import `in`.evorez.browser.design.glassSamples
 import `in`.evorez.browser.design.GlassSurface
 import `in`.evorez.browser.design.Glyphs
 import `in`.evorez.browser.design.ListRow
@@ -213,7 +213,7 @@ fun ReaderScreen(savedId: String?) {
 
     // The article is only recorded when the controls will blur it.
     val backdrop = rememberBackdrop()
-    val blurred = backdrop.takeIf { glassBlurs() }
+    val blurred = backdrop.takeIf { glassSamples() }
 
     Box(Modifier.fillMaxSize().background(background)) {
         AndroidView(
@@ -248,10 +248,10 @@ fun ReaderScreen(savedId: String?) {
             GlassSurface(
                 Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(12.dp),
                 // A shade apart from the page so its edge shows without a shadow (before Android 9).
-                tint = lerp(background, ink, 0.06f),
+                base = lerp(background, ink, 0.06f),
                 backdrop = blurred,
                 // It floats over article text: opaque enough to read on even without blur.
-                minAlpha = if (blurred != null) 0.7f else 1f,
+                minFill = if (blurred != null) 0.7f else 1f,
             ) {
                 Row(Modifier.padding(horizontal = 8.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (readAloud.count > 0) {

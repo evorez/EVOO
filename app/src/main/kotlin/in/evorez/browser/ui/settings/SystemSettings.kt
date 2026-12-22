@@ -513,7 +513,11 @@ private suspend fun restore(
     if (restoreSettings && restored != null) {
         // The wallpaper and download folder refer to files and grants that only exist on the source device.
         container.settingsStore.update { current ->
-            restored.copy(wallpaperFile = current.wallpaperFile, downloadTreeUri = current.downloadTreeUri)
+            restored.copy(
+                wallpaperFile = current.wallpaperFile,
+                downloadTreeUri = current.downloadTreeUri,
+                onboardingDone = current.onboardingDone,
+            )
         }
     }
     container.bookmarks.insertAll(BookmarkMerge.additions(container.bookmarks.snapshot(), content.bookmarks))
@@ -545,14 +549,17 @@ internal fun ColumnScope.AboutSettings(settings: BrowserSettings, update: Update
 
     // The licence asks for a copy of itself and of any notices to travel with the app.
     val context = LocalContext.current
-    var licence by remember { mutableStateOf<String?>(null) }
-    ListRow("Apache License 2.0", subtitle = "Full text and notices", onClick = {
-        licence = listOf("NOTICE.txt", "Apache-2.0.txt").joinToString("\n") { name ->
+    var licence by remember { mutableStateOf<Pair<String, String>?>(null) }
+    fun show(title: String, vararg files: String) {
+        licence = title to files.joinToString("\n") { name ->
             context.assets.open("licenses/$name").bufferedReader().use { it.readText() }
         }
-    })
-    licence?.let { text ->
-        EvoSheet("Apache License 2.0", onDismiss = { licence = null }) {
+    }
+    ListRow("Apache License 2.0", subtitle = "Full text and notices", onClick = { show("Apache License 2.0", "NOTICE.txt", "Apache-2.0.txt") })
+    ListRow("Inter typeface", subtitle = "SIL Open Font License 1.1 · © The Inter Project Authors", onClick = { show("Inter typeface", "Inter-OFL.txt") })
+    ListRow("Lucide icons", subtitle = "ISC License · parts from Feather, MIT", onClick = { show("Lucide icons", "Lucide.txt") })
+    licence?.let { (title, text) ->
+        EvoSheet(title, onDismiss = { licence = null }) {
             Text(text, Modifier.padding(horizontal = 20.dp), style = Evo.type.caption, color = Evo.colors.text)
         }
     }

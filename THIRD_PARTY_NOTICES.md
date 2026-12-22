@@ -13,10 +13,12 @@ in the app under **Settings › About EVO**.
 | Jetpack Compose (UI, foundation, animation, Material 3) | Compose BOM, see catalog | Apache License 2.0 | Gradle dependencies |
 | Kotlin standard library, kotlinx.coroutines, kotlinx.serialization | see catalog | Apache License 2.0 | Gradle dependencies |
 | ZXing core (QR codes) | see catalog | Apache License 2.0 | Gradle dependency |
+| Inter typeface | 4.1.1 (`InterVariable`, from npm `inter-ui`) | SIL Open Font License 1.1, © 2016-2018 The Inter Project Authors | `core/designsystem/src/main/res/font/inter_variable.ttf` (converted to TTF and subset to Latin, Greek, Cyrillic and symbols; no Reserved Font Name is declared) |
+| Lucide icons | 1.95.0 (from npm `lucide-static`) | ISC, © Lucide Icons and Contributors; Feather-derived icons MIT, © 2013-present Cole Bemis | path data in `core/designsystem/.../EvoIcons.kt` |
 
-The full Apache License 2.0 text, and ZXing's notice for the Barcode4J code it
-contains, ship with the app (Settings › About EVO, and
-`app/src/main/assets/licenses/`). The Mozilla Public License 2.0 is
+The full Apache License 2.0 text, ZXing's notice for the Barcode4J code it
+contains, the Inter font licence and the Lucide licence ship with the app
+(Settings › About EVO, and `app/src/main/assets/licenses/`). The Mozilla Public License 2.0 is
 at <https://mozilla.org/MPL/2.0/>.
 
 ## Downloaded at runtime (not redistributed)

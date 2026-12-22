@@ -52,7 +52,7 @@ import `in`.evorez.browser.design.Backdrop
 import `in`.evorez.browser.design.Evo
 import `in`.evorez.browser.design.GlassSurface
 import `in`.evorez.browser.design.backdropSource
-import `in`.evorez.browser.design.glassBlurs
+import `in`.evorez.browser.design.glassSamples
 import `in`.evorez.browser.design.rememberBackdrop
 import `in`.evorez.browser.engine.EngineSession
 import `in`.evorez.browser.model.DoubleTapAction
@@ -188,7 +188,7 @@ fun BrowserScreen() {
     val floating = floatingLayout && !(webPage && docked)
     val backdrop = rememberBackdrop()
     // The page is only recorded when something will blur it.
-    val blurred = backdrop.takeIf { floating && glassBlurs() }
+    val blurred = backdrop.takeIf { floating && glassSamples() }
 
     Column(Modifier.fillMaxSize().background(colors.background).imePadding()) {
         if (topBar && !(collapsed && layout == ToolbarLayout.TOP_BAR)) {
@@ -290,7 +290,7 @@ private fun BottomChrome(
                 Modifier.fillMaxWidth().height(14.dp).toolbarGestures(actions),
                 contentAlignment = Alignment.Center,
             ) {
-                GlassSurface(Modifier.size(width = 44.dp, height = 5.dp), cornerRadius = 3.dp, shadow = 0.dp, backdrop = backdrop, minAlpha = 0.6f) {}
+                GlassSurface(Modifier.size(width = 44.dp, height = 5.dp), cornerRadius = 3.dp, shadow = 0f, backdrop = backdrop, minFill = 0.6f) {}
             }
             collapsed && layout != ToolbarLayout.SPLIT ->
                 CollapsedPill(state, onExpand, Modifier.padding(vertical = 3.dp), floating = floating, backdrop = backdrop, tint = tint)

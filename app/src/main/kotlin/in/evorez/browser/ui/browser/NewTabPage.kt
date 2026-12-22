@@ -273,7 +273,7 @@ private fun TileGrid(tiles: List<Tile>) {
 @Composable
 private fun PrivacySummary(ads: Long, trackers: Long, upgrades: Long, onClick: () -> Unit, backdrop: Backdrop?) {
     SectionHeader("Protection")
-    GlassSurface(Modifier.fillMaxWidth(), cornerRadius = 24.dp, shadow = 8.dp, backdrop = backdrop) {
+    GlassSurface(Modifier.fillMaxWidth(), cornerRadius = 24.dp, shadow = 0.4f, backdrop = backdrop) {
         Row(
             Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "Open privacy dashboard", onClick = onClick)
                 .padding(vertical = 16.dp),

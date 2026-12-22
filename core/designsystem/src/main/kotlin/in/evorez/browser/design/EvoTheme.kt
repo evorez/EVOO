@@ -1,6 +1,9 @@
 package `in`.evorez.browser.design
 
+import android.database.ContentObserver
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.VisibilityThreshold
@@ -15,58 +18,61 @@ import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import `in`.evorez.browser.model.AccentColor
 import `in`.evorez.browser.model.AnimationIntensity
-import `in`.evorez.browser.model.BlurQuality
 import `in`.evorez.browser.model.BrowserSettings
+import `in`.evorez.browser.model.GlassSettings
 import `in`.evorez.browser.model.IconStyle
 import `in`.evorez.browser.model.PerformancePreset
 import `in`.evorez.browser.model.ThemeId
 import `in`.evorez.browser.model.TypographyStyle
 
+/** [stiffness] and [damping] shape the springs; [sensitivity] scales gesture distances. */
 @Immutable
-data class EvoMotion(val intensity: AnimationIntensity) {
+data class EvoMotion(
+    val intensity: AnimationIntensity,
+    val stiffness: Float = 420f,
+    val damping: Float = 0.82f,
+    val sensitivity: Float = 1f,
+) {
     val enabled: Boolean get() = intensity != AnimationIntensity.NONE
 
     /** Springs are interruptible and frame-synchronised; reduced motion snaps. */
     fun <T> spatial(visibilityThreshold: T? = null): FiniteAnimationSpec<T> = when (intensity) {
-        AnimationIntensity.FULL -> spring(dampingRatio = 0.82f, stiffness = 420f, visibilityThreshold = visibilityThreshold)
-        AnimationIntensity.SUBTLE -> spring(dampingRatio = 1f, stiffness = 900f, visibilityThreshold = visibilityThreshold)
+        AnimationIntensity.FULL -> spring(dampingRatio = damping, stiffness = stiffness, visibilityThreshold = visibilityThreshold)
+        AnimationIntensity.SUBTLE -> spring(dampingRatio = 1f, stiffness = stiffness * 2f, visibilityThreshold = visibilityThreshold)
         AnimationIntensity.NONE -> snap()
     }
 
     fun <T> effects(): FiniteAnimationSpec<T> = when (intensity) {
-        AnimationIntensity.FULL -> spring(stiffness = 700f)
-        AnimationIntensity.SUBTLE -> spring(stiffness = 1600f)
+        AnimationIntensity.FULL -> spring(stiffness = stiffness * 1.7f)
+        AnimationIntensity.SUBTLE -> spring(stiffness = stiffness * 3.8f)
         AnimationIntensity.NONE -> snap()
     }
 
     fun size(): FiniteAnimationSpec<IntSize> = spatial(IntSize.VisibilityThreshold)
     fun offset(): FiniteAnimationSpec<IntOffset> = spatial(IntOffset.VisibilityThreshold)
 }
-
-@Immutable
-data class GlassStyle(
-    val opacity: Float,
-    val blur: Dp,
-    val refraction: Float,
-    val blurQuality: BlurQuality,
-    val cornerRadius: Dp,
-    val adaptiveTint: Boolean,
-)
 
 @Immutable
 data class EvoType(
@@ -79,29 +85,51 @@ data class EvoType(
     val overline: TextStyle,
 )
 
+/** Inter, instanced from the variable font at the weights EVO uses and one optical size. */
+@OptIn(ExperimentalTextApi::class)
+private fun inter(opticalSize: Float) = FontFamily(
+    listOf(FontWeight.Normal, FontWeight.Medium, FontWeight.SemiBold, FontWeight.Bold).map { weight ->
+        Font(
+            R.font.inter_variable,
+            weight = weight,
+            variationSettings = FontVariation.Settings(FontVariation.weight(weight.weight), FontVariation.Setting("opsz", opticalSize)),
+        )
+    },
+)
+
+private val InterText by lazy { inter(14f) }
+private val InterDisplay by lazy { inter(32f) }
+
 private fun typography(style: TypographyStyle): EvoType {
     val display = when (style) {
+        TypographyStyle.MODERN -> InterDisplay
         TypographyStyle.EDITORIAL -> FontFamily.Serif
         TypographyStyle.SYSTEM -> FontFamily.Default
         TypographyStyle.MONOSPACE -> FontFamily.Monospace
     }
-    val body = if (style == TypographyStyle.MONOSPACE) FontFamily.Monospace else FontFamily.SansSerif
+    val body = when (style) {
+        TypographyStyle.MODERN, TypographyStyle.EDITORIAL -> InterText
+        TypographyStyle.SYSTEM -> FontFamily.SansSerif
+        TypographyStyle.MONOSPACE -> FontFamily.Monospace
+    }
+    val modern = style == TypographyStyle.MODERN
+    val heading = if (modern) FontWeight.SemiBold else FontWeight.Normal
     return EvoType(
-        wordmark = TextStyle(fontFamily = display, fontWeight = FontWeight.Normal, fontSize = 52.sp, letterSpacing = 0.34.em),
-        display = TextStyle(fontFamily = display, fontWeight = FontWeight.Normal, fontSize = 30.sp, lineHeight = 36.sp, letterSpacing = (-0.01).em),
-        title = TextStyle(fontFamily = display, fontWeight = FontWeight.Medium, fontSize = 20.sp, lineHeight = 26.sp),
+        wordmark = TextStyle(fontFamily = display, fontWeight = heading, fontSize = if (modern) 46.sp else 52.sp, letterSpacing = if (modern) 0.22.em else 0.34.em),
+        display = TextStyle(fontFamily = display, fontWeight = heading, fontSize = 30.sp, lineHeight = 36.sp, letterSpacing = (-0.02).em),
+        title = TextStyle(fontFamily = display, fontWeight = if (modern) FontWeight.SemiBold else FontWeight.Medium, fontSize = 20.sp, lineHeight = 26.sp, letterSpacing = (-0.01).em),
         body = TextStyle(fontFamily = body, fontSize = 16.sp, lineHeight = 22.sp),
         label = TextStyle(fontFamily = body, fontWeight = FontWeight.Medium, fontSize = 14.sp, lineHeight = 18.sp),
         caption = TextStyle(fontFamily = body, fontSize = 12.5.sp, lineHeight = 16.sp),
-        overline = TextStyle(fontFamily = body, fontWeight = FontWeight.SemiBold, fontSize = 11.sp, letterSpacing = 0.16.em),
+        overline = TextStyle(fontFamily = body, fontWeight = FontWeight.SemiBold, fontSize = 11.sp, letterSpacing = 0.14.em),
     )
 }
 
-val LocalEvoColors = staticCompositionLocalOf { EvoPalette.colors(ThemeId.LIQUID_GLASS, `in`.evorez.browser.model.AccentColor.SAPPHIRE, false, false) }
-val LocalEvoType = staticCompositionLocalOf { typography(TypographyStyle.EDITORIAL) }
+val LocalEvoColors = staticCompositionLocalOf { EvoPalette.colors(ThemeId.LIQUID_GLASS, AccentColor.SAPPHIRE, false, false) }
+val LocalEvoType = staticCompositionLocalOf { typography(TypographyStyle.SYSTEM) }
 val LocalEvoMotion = staticCompositionLocalOf { EvoMotion(AnimationIntensity.FULL) }
-val LocalGlass = staticCompositionLocalOf { GlassStyle(0.7f, 22.dp, 0.5f, BlurQuality.BALANCED, 28.dp, true) }
-val LocalIconStroke = staticCompositionLocalOf { 1.7f }
+val LocalGlass = staticCompositionLocalOf { glassStyle(GlassSettings(), Color.Blue, dark = false, canBlur = true) }
+val LocalIconStroke = staticCompositionLocalOf { 1.75f }
 
 object Evo {
     val colors: EvoColors @Composable @ReadOnlyComposable get() = LocalEvoColors.current
@@ -110,13 +138,30 @@ object Evo {
     val glass: GlassStyle @Composable @ReadOnlyComposable get() = LocalGlass.current
 }
 
+/** Whether Android's "Remove animations" (animator scale 0) is on, followed live. */
+@Composable
+private fun rememberReducedMotion(): Boolean {
+    val context = LocalContext.current
+    fun read() = Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+    var reduced by remember(context) { mutableStateOf(read()) }
+    DisposableEffect(context) {
+        val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
+            override fun onChange(selfChange: Boolean) {
+                reduced = read()
+            }
+        }
+        context.contentResolver.registerContentObserver(Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE), false, observer)
+        reduced = read()
+        onDispose { context.contentResolver.unregisterContentObserver(observer) }
+    }
+    return reduced
+}
+
 @Composable
 fun EvoTheme(settings: BrowserSettings, content: @Composable () -> Unit) {
     val context = LocalContext.current
     val systemDark = isSystemInDarkTheme()
-    val reducedMotion = remember(context, systemDark) {
-        Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
-    }
+    val reducedMotion = rememberReducedMotion()
     var colors = EvoPalette.colors(settings.theme, settings.accent, systemDark, settings.highContrast)
     val dynamic = settings.theme == ThemeId.SYSTEM && Build.VERSION.SDK_INT >= 31
     val scheme = if (dynamic) {
@@ -139,26 +184,31 @@ fun EvoTheme(settings: BrowserSettings, content: @Composable () -> Unit) {
     }
 
     val battery = settings.performance == PerformancePreset.BATTERY_SAVER
+    val look = settings.motion
     val motion = EvoMotion(
-        when {
+        intensity = when {
             reducedMotion -> AnimationIntensity.NONE
             battery && settings.animationIntensity == AnimationIntensity.FULL -> AnimationIntensity.SUBTLE
             else -> settings.animationIntensity
         },
+        stiffness = look.stiffness.toFloat(),
+        damping = look.damping / 100f,
+        sensitivity = look.gestureSensitivity / 100f,
     )
-    val glass = GlassStyle(
-        opacity = if (settings.highContrast) 0.96f else settings.glassOpacity.coerceIn(0.3f, 1f),
-        blur = settings.glassBlurDp.coerceIn(0f, 48f).dp,
-        refraction = settings.glassRefraction.coerceIn(0f, 1f),
-        blurQuality = if (battery || settings.highContrast) BlurQuality.OFF else settings.blurQuality,
-        cornerRadius = settings.cornerRadiusDp.coerceIn(4f, 36f).dp,
+    val glass = glassStyle(
+        settings.glass,
+        accent = colors.accent,
+        dark = colors.isDark,
+        canBlur = Build.VERSION.SDK_INT >= 31,
+        highContrast = settings.highContrast,
+        batterySaver = battery,
         adaptiveTint = settings.adaptiveTint,
     )
     val type = remember(settings.typography) { typography(settings.typography) }
     val stroke = when (settings.iconStyle) {
-        IconStyle.FINE -> 1.3f
-        IconStyle.REGULAR -> 1.7f
-        IconStyle.BOLD -> 2.25f
+        IconStyle.FINE -> 1.35f
+        IconStyle.REGULAR -> 1.75f
+        IconStyle.BOLD -> 2.3f
     }
     CompositionLocalProvider(
         LocalEvoColors provides colors,

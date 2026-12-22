@@ -246,8 +246,8 @@ fun PillToolbar(
     GlassSurface(
         modifier.widthIn(max = 640.dp).fillMaxWidth().toolbarGestures(actions),
         backdrop = backdrop,
-        tint = tint ?: Evo.colors.glassTint,
-        minAlpha = floatingAlpha(floating, backdrop),
+        base = tint ?: Evo.colors.glassTint,
+        minFill = floatingAlpha(floating, backdrop),
     ) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Sides(
@@ -279,10 +279,10 @@ fun CollapsedPill(
     GlassSurface(
         modifier,
         cornerRadius = 16.dp,
-        shadow = 8.dp,
+        shadow = 0.4f,
         backdrop = backdrop,
-        tint = tint ?: Evo.colors.glassTint,
-        minAlpha = floatingAlpha(floating, backdrop),
+        base = tint ?: Evo.colors.glassTint,
+        minFill = floatingAlpha(floating, backdrop),
     ) {
         Row(
             Modifier.clickable(role = Role.Button, onClickLabel = "Show toolbar", onClick = onExpand).padding(horizontal = 16.dp, vertical = 5.dp),

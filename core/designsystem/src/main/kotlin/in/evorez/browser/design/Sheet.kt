@@ -4,6 +4,7 @@ import android.os.Build
 import android.view.Gravity
 import android.view.ViewGroup
 import android.view.WindowManager
+import android.view.WindowManager.LayoutParams
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.Orientation
@@ -21,7 +22,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -36,6 +36,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -59,6 +60,13 @@ fun EvoSheet(
 ) {
     val motion = Evo.motion
     val glass = Evo.glass
+    val colors = Evo.colors
+    val context = LocalContext.current
+    // Cross-window blur can be missing (older devices, battery saver, some GPUs).
+    val blursBehind = Build.VERSION.SDK_INT >= 31 && glass.blur > 0.dp &&
+        context.getSystemService(WindowManager::class.java).isCrossWindowBlurEnabled
+    val corner = glass.corner(32.dp)
+    val fill = if (blursBehind) glass.sheetFill else glass.sheetFill.coerceAtLeast(0.94f)
     val scope = rememberCoroutineScope()
     val offset = remember { Animatable(1f) }
     var height by remember { mutableFloatStateOf(1f) }
@@ -83,8 +91,8 @@ fun EvoSheet(
             window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
             window.setGravity(Gravity.BOTTOM)
             window.setDimAmount(0.32f)
-            if (Build.VERSION.SDK_INT >= 31 && glass.blurQuality != `in`.evorez.browser.model.BlurQuality.OFF) {
-                window.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+            if (Build.VERSION.SDK_INT >= 31 && blursBehind) {
+                window.addFlags(LayoutParams.FLAG_BLUR_BEHIND)
                 window.attributes = window.attributes.apply { blurBehindRadius = with(density) { glass.blur.roundToPx() } }
             }
         }
@@ -99,8 +107,8 @@ fun EvoSheet(
                     .fillMaxWidth()
                     .onSizeChanged { height = it.height.toFloat().coerceAtLeast(1f) }
                     .graphicsLayer { translationY = offset.value * size.height }
-                    .clip(RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp))
-                    .background(Evo.colors.surface.copy(alpha = if (Build.VERSION.SDK_INT >= 31) 0.92f else 0.98f))
+                    .clip(GlassShape(GlassCorners.TOP, corner))
+                    .glassBody(glass, colors, colors.surface, fill, GlassCorners.TOP, corner)
                     .semantics { paneTitle = title }
                     .navigationBarsPadding()
                     .heightIn(max = maxHeight),
