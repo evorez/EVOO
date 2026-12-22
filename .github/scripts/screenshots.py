@@ -13,8 +13,11 @@ SOURCE = "app/build/outputs/connected_android_test_additional_output"
 
 def main(label):
     device = [line for info in glob.glob(f"{SOURCE}/**/device-info*.txt", recursive=True) for line in open(info).read().splitlines()]
-    if device:
-        print("::notice title=device::" + "%0A".join(device))
+    text = "\n".join(device)
+    # In chunks, as GitHub cuts long annotations short.
+    for start in range(0, len(text), 3500):
+        chunk = text[start:start + 3500].replace("%", "%25").replace("\r", "").replace("\n", "%0A")
+        print(f"::notice title=device::{chunk}")
     shots = sorted(glob.glob(f"{SOURCE}/**/*.png", recursive=True), key=os.path.basename)
     if not shots:
         print("::warning title=screenshots::No screenshots were produced")

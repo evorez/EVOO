@@ -127,21 +127,49 @@ class FeaturesTest : BrowserTest() {
         compose.onNodeWithContentDescription("Picture in picture").performClick()
         poll("picture-in-picture") { activity.isInPictureInPictureMode }
 
-        // Android can ignore a relaunch while the window is still moving into the corner, so ask again.
+        // Android can ignore a relaunch while the window is still moving into the corner, so ask
+        // again. Without -W: on Android 8 it waits forever for a window that is already visible.
+        val attempts = mutableListOf<String>()
         var checks = 0
-        poll("EVO to fill the screen again") {
-            if (checks++ % 25 == 5) reopenEvo()
-            !activity.isInPictureInPictureMode
+        try {
+            poll("EVO to fill the screen again") {
+                if (checks++ % 25 == 0) attempts += reopenEvo(waitUntilDrawn = false)
+                !activity.isInPictureInPictureMode
+            }
+        } catch (e: IllegalStateException) {
+            recordPictureInPictureState(attempts)
+            // Otherwise the small window stays up over the tests that follow.
+            ui { activity.finishAndRemoveTask() }
+            throw e
         }
         back()
         waitFor("fullscreen to close") { vm.fullscreen == null }
     }
 
     /** As the launcher icon does. Any other intent would replace the one the activity started with. */
-    private fun reopenEvo() {
-        UiDevice.getInstance(InstrumentationRegistry.getInstrumentation()).executeShellCommand(
-            "am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER " +
+    private fun reopenEvo(waitUntilDrawn: Boolean = true): String {
+        val start = SystemClock.uptimeMillis()
+        val output = shell(
+            "am start ${if (waitUntilDrawn) "-W " else ""}-a android.intent.action.MAIN -c android.intent.category.LAUNCHER " +
                 "-n ${activity.packageName}/${MainActivity::class.java.name}",
+        )
+        return "am start took ${SystemClock.uptimeMillis() - start} ms: ${output.lines().filter { it.isNotBlank() }.joinToString("; ")}"
+    }
+
+    private fun shell(command: String): String =
+        UiDevice.getInstance(InstrumentationRegistry.getInstrumentation()).executeShellCommand(command)
+
+    /** What Android says when picture-in-picture doesn't give way, for the CI log. */
+    private fun recordPictureInPictureState(attempts: List<String>) {
+        val directory = InstrumentationRegistry.getArguments().getString("additionalTestOutputDir") ?: return
+        val tasks = shell("dumpsys activity activities").lines().map { it.trim() }
+            .filter { line -> listOf("* Task{", "ResumedActivity", "mWindowingMode=").any { it in line } }
+        val log = shell("logcat -d -v time -t 3000").lines()
+            .filter { line -> listOf("Pip", "PictureInPicture", "Transition", "ANR in", "has died", "FATAL").any { it in line } }
+        File(directory, "device-info-pip-api${Build.VERSION.SDK_INT}.txt").writeText(
+            (listOf("Picture-in-picture didn't give way.") + attempts + tasks.take(20) + log.takeLast(30))
+                .joinToString("\n") { it.take(200) }
+                .take(9_000) + "\n",
         )
     }
 
