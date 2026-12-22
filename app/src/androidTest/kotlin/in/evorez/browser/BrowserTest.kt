@@ -141,6 +141,26 @@ abstract class BrowserTest {
         else -> null
     }
 
+    /** Waits until the current tab has a preview that shows the page, not a blank sheet. */
+    protected fun waitForThumbnail() {
+        waitFor("a preview of the page") {
+            var drawn = false
+            ui {
+                vm.captureThumbnail()
+                drawn = vm.tabs.value.selectedId?.let { vm.thumbnails[it] }?.let(::hasContent) == true
+            }
+            drawn
+        }
+    }
+
+    private fun hasContent(bitmap: Bitmap): Boolean {
+        val background = bitmap.getPixel(0, 0)
+        for (y in 0 until bitmap.height step 2) {
+            for (x in 0 until bitmap.width step 2) if (bitmap.getPixel(x, y) != background) return true
+        }
+        return false
+    }
+
     /** Loads [path] from the test server in the current tab. */
     protected fun load(path: String, title: String) {
         val url = server.url(path)

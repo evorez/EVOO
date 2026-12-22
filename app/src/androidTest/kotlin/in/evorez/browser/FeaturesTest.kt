@@ -91,8 +91,10 @@ class FeaturesTest : BrowserTest() {
     fun tabOverviewSwitchesBetweenTabs() {
         ui { vm.closeAll(private = false) }
         load("/home", "EVO test home")
+        waitForThumbnail()
         openNewTab()
         load("/second", "Second page")
+        waitForThumbnail()
 
         compose.onNodeWithContentDescription("Tabs:", substring = true).performClick()
         waitFor("the tab cards") {
