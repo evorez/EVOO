@@ -13,6 +13,15 @@ kotlin {
     }
 }
 
+// The real default lists, when the build provides them (CI does), for RealListsTest.
+val filterLists = providers.environmentVariable("EVO_FILTER_LISTS")
+tasks.withType<Test>().configureEach {
+    filterLists.orNull?.let {
+        inputs.dir(it).withPathSensitivity(PathSensitivity.RELATIVE)
+        environment("EVO_FILTER_LISTS", it)
+    }
+}
+
 dependencies {
     api(project(":core:model"))
     implementation(project(":core:privacy"))

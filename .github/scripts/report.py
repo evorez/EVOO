@@ -33,8 +33,11 @@ def build_errors(path):
 def junit_results(pattern):
     totals = {}
     failures = []
+    metrics = []
     for xml in glob.glob(pattern, recursive=True):
         suite = ET.parse(xml).getroot()
+        for output in suite.iter("system-out"):
+            metrics += [line[len("REPORT: "):] for line in (output.text or "").splitlines() if line.startswith("REPORT: ")]
         module = xml.split("/build/")[0]
         counts = totals.setdefault(module, [0, 0, 0])
         for case in suite.iter("testcase"):
@@ -52,7 +55,7 @@ def junit_results(pattern):
                 own = [line.strip() for line in body[1:] if "in.evorez." in line][:8]
                 top = [line.strip() for line in body[1:13]] if not own else body[1:2]
                 failures.append(f"{case.get('classname')}.{case.get('name')}: " + " / ".join(body[:1] + top + own)[:1500])
-    return totals, failures
+    return totals, failures, metrics
 
 
 def lint_issues():
@@ -108,12 +111,14 @@ def main():
     if errors:
         annotate("error", f"{kind} errors", errors[:80])
     pattern = "**/build/test-results/**/*.xml" if kind == "unit" else "**/build/outputs/androidTest-results/**/*.xml"
-    totals, failures = junit_results(pattern)
+    totals, failures, metrics = junit_results(pattern)
     summary = [f"{m}: {c[0]} tests, {c[1]} failed, {c[2]} skipped" for m, c in sorted(totals.items())]
     total = sum(c[0] for c in totals.values())
     failed = sum(c[1] for c in totals.values())
     summary.append(f"TOTAL: {total} tests, {failed} failed")
     annotate("notice", f"{kind} test results", summary)
+    if metrics:
+        annotate("notice", "measurements", sorted(metrics))
     if failures:
         annotate("error", f"{kind} test failures", failures[:30])
     if kind == "instrumentation":
