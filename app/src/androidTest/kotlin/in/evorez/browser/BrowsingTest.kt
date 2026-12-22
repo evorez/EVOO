@@ -70,6 +70,21 @@ class BrowsingTest : BrowserTest() {
     }
 
     @Test
+    fun turningOffTabRestoreForgetsSavedTabs() {
+        load("/home", "EVO test home")
+        val url = server.url("/home")
+        val files = SessionFiles(activity)
+        waitFor("the tab to be saved") { files.load()?.tabs?.any { it.url == url } == true }
+        try {
+            ui { container.updateSettings { it.copy(restoreTabs = false) } }
+            waitFor("the saved tabs to be removed") { files.load() == null }
+        } finally {
+            ui { container.updateSettings { it.copy(restoreTabs = true) } }
+            waitFor("tab restore") { container.settings.restoreTabs }
+        }
+    }
+
+    @Test
     fun unreachableSiteShowsAnErrorPage() {
         // A port that was just free has nothing listening on it.
         val port = ServerSocket(0).use { it.localPort }

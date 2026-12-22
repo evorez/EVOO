@@ -83,10 +83,12 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -183,7 +185,13 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch { container.settingsOrNull.filterNotNull().drop(1).collect { reconfigureAll() } }
         viewModelScope.launch { container.siteMap.drop(1).collect { reconfigureAll() } }
         viewModelScope.launch { container.blocker.engine.drop(1).collect { sessions.values.forEach(::installCosmetics) } }
-        viewModelScope.launch { mutableTabs.debounce(700).collect { if (restored) files.save(it) } }
+        viewModelScope.launch { mutableTabs.debounce(700).collect(::saveSession) }
+        // Turning tab restore off forgets the saved tabs straight away, not at the next start.
+        viewModelScope.launch {
+            container.settingsOrNull.filterNotNull().map { it.restoreTabs }.distinctUntilChanged().drop(1).collect { restore ->
+                if (restore) saveSession(mutableTabs.value) else files.clear()
+            }
+        }
         // Opening a tab commits the closed ones, so an Undo offered before would do nothing.
         viewModelScope.launch { mutableTabs.collect { if (it.undoStack.isEmpty()) withdrawUndo() } }
         viewModelScope.launch {
@@ -271,12 +279,17 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         if (id != null) fromOutside[id] = true
     }
 
+    /** Saves the tab list once it has been restored, unless tabs aren't to be kept. */
+    private fun saveSession(state: TabsState) {
+        if (restored && settings.restoreTabs) files.save(state)
+    }
+
     fun onStop(playingInBackground: Boolean) {
         captureThumbnail()
-        files.save(mutableTabs.value)
+        saveSession(mutableTabs.value)
         sessions.forEach { (id, session) ->
             val tab = mutableTabs.value.tab(id) ?: return@forEach
-            if (!tab.isPrivate && !UrlDisplay.isNewTab(tab.url)) {
+            if (settings.restoreTabs && !tab.isPrivate && !UrlDisplay.isNewTab(tab.url)) {
                 session.saveState()?.let { files.saveState(id, tab.url, it) }
             }
             val playing = session.state.value.media.playing
@@ -435,7 +448,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         }
         val bitmap = session.captureThumbnail(360) ?: return
         thumbnails[tab.id] = bitmap
-        if (!tab.isPrivate) files.saveThumbnail(tab.id, bitmap)
+        if (!tab.isPrivate && settings.restoreTabs) files.saveThumbnail(tab.id, bitmap)
     }
 
     // ---- Sessions ----
