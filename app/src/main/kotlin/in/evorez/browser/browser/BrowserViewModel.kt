@@ -23,6 +23,7 @@ import `in`.evorez.browser.blocker.BlockCategory
 import `in`.evorez.browser.blocking.Cosmetics
 import `in`.evorez.browser.blocking.PageContext
 import `in`.evorez.browser.blocking.RequestFilter
+import `in`.evorez.browser.dns.EncryptedDns
 import `in`.evorez.browser.downloads.DangerousFiles
 import `in`.evorez.browser.downloads.FileNames
 import `in`.evorez.browser.engine.ContextTarget
@@ -240,8 +241,13 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             viewModelScope.launch {
                 ids.forEach { id -> withContext(Dispatchers.IO) { files.loadThumbnail(id) }?.let { thumbnails[id] = it } }
             }
-            // Give the filter engine a moment so the first restored page is protected too.
+            // Give the filter engine a moment so the first restored page is protected too,
+            // and let EVO's DNS routing apply so it can't go out another way.
+            withTimeoutOrNull(3_000) { container.dns.awaitApplied(current) }
             withTimeoutOrNull(2_500) { container.blocker.ready.await() }
+            (container.dns.state.value as? EncryptedDns.State.Failed)?.let {
+                message = UiMessage("EVO's encrypted DNS couldn't start, so Android's DNS is used")
+            }
             restored = true
             pendingIntent?.let { pendingIntent = null; handleIntent(it) }
             activate()

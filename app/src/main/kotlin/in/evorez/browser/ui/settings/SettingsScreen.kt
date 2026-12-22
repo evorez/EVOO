@@ -51,7 +51,7 @@ private val pages = listOf(
     Page("privacy", "Privacy and security", "Protection level, locks and clearing data", Glyphs.ShieldCheck) { s, u -> PrivacySettings(s, u) },
     Page("blocking", "Content blocking", "Filter lists, rules and allowed sites", Glyphs.Filter) { s, u -> BlockingSettings(s, u) },
     Page("sites", "Site permissions", "Camera, microphone, location and site data", Glyphs.Lock) { s, u -> SitePermissionSettings(s, u) },
-    Page("dns", "Secure DNS", "Private DNS status and resolver tests", Glyphs.Server) { s, u -> DnsSettings(s, u) },
+    Page("dns", "Secure DNS", "Encrypted DNS for EVO, and Android's Private DNS", Glyphs.Server) { s, u -> DnsSettings(s, u) },
     Page("downloads", "Downloads", "Location and confirmation", Glyphs.Download) { s, u -> DownloadSettings(s, u) },
     Page("media", "Media", "Picture-in-picture and background play", Glyphs.Play) { s, u -> MediaSettings(s, u) },
     Page("advanced", "Performance and advanced", "Memory, JavaScript and user agent", Glyphs.Settings) { s, u -> AdvancedSettings(s, u) },

@@ -11,6 +11,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -27,11 +28,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLocale
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import `in`.evorez.browser.BuildConfig
 import `in`.evorez.browser.backup.BackupCodec
 import `in`.evorez.browser.backup.BackupContent
@@ -50,6 +56,7 @@ import `in`.evorez.browser.design.SectionHeader
 import `in`.evorez.browser.dns.DnsProfiles
 import `in`.evorez.browser.dns.DnsTestResult
 import `in`.evorez.browser.dns.DnsTester
+import `in`.evorez.browser.dns.EncryptedDns
 import `in`.evorez.browser.model.BrowserSettings
 import `in`.evorez.browser.model.DnsProfile
 import `in`.evorez.browser.model.PerformancePreset
@@ -91,62 +98,111 @@ internal fun ColumnScope.DnsSettings(settings: BrowserSettings, update: Update) 
     val results = remember { mutableStateMapOf<String, String>() }
     var adding by remember { mutableStateOf(false) }
 
+    val dns = app.container.dns
+    val routing by dns.state.collectAsStateWithLifecycle()
+    val profiles = DnsProfiles.all(settings.customDnsProfiles)
+    val chosen = profiles.firstOrNull { it.id == settings.encryptedDnsProfileId }
+
+    SectionHeader("DNS for pages in EVO")
     Note(
-        "Web pages in EVO are loaded by Android System WebView, which resolves names with Android's own DNS. " +
-            "To encrypt DNS for EVO and every other app, use Android's Private DNS with one of the resolvers below.",
+        when {
+            !dns.supported -> "This version of Android System WebView can't send pages through EVO, so names are looked up by Android. " +
+                "Android's Private DNS below still encrypts them."
+            routing is EncryptedDns.State.Failed -> "EVO's DNS couldn't start, so Android's DNS is used."
+            chosen != null -> "Applied by EVO: pages, downloads and EVO's own requests look names up with ${chosen.name}. Other apps don't."
+            else -> "System-managed: Android resolves names, using Private DNS if it is set up."
+        },
     )
+    DnsChoice("Android's DNS", "System-managed", selected = chosen == null, onSelect = {
+        update { it.copy(encryptedDnsProfileId = null) }
+    })
+    profiles.forEach { profile ->
+        DnsChoice(
+            profile.name,
+            results[profile.id] ?: if (profile.dohUrl != null) "Applied by EVO over DNS-over-HTTPS" else "Applied by EVO over DNS-over-TLS",
+            selected = chosen?.id == profile.id,
+            enabled = dns.supported,
+            onSelect = { update { it.copy(encryptedDnsProfileId = profile.id) } },
+        ) {
+            profile.dotHost?.let { host ->
+                EvoIconButton(Glyphs.Copy, "Copy ${profile.name} hostname", {
+                    context.copyText("Private DNS hostname", host)
+                    vm.message = UiMessage("Copied $host")
+                }, iconSize = 17.dp)
+            }
+            EvoIconButton(Glyphs.Play, "Test ${profile.name}", {
+                results[profile.id] = "Testing…"
+                scope.launch {
+                    results[profile.id] = withContext(Dispatchers.IO) { test(profile) }
+                }
+            }, iconSize = 15.dp)
+            if (!profile.builtIn) {
+                EvoIconButton(Glyphs.Trash, "Delete ${profile.name}", {
+                    update {
+                        it.copy(
+                            customDnsProfiles = it.customDnsProfiles - profile,
+                            encryptedDnsProfileId = it.encryptedDnsProfileId.takeUnless { id -> id == profile.id },
+                        )
+                    }
+                }, iconSize = 17.dp)
+            }
+        }
+    }
+    ListRow("Add a resolver", glyph = Glyphs.Plus, onClick = { adding = true })
+    Note(
+        "While a resolver is chosen, EVO passes pages through a small proxy on this phone that only this app can use. " +
+            "Pages stay encrypted end to end, but HTTP/3 is not used, and names on your local network still go to Android. " +
+            "Tests look up example.com with the resolver directly, so they show whether this network lets you reach it.",
+    )
+
+    SectionHeader("Android Private DNS (all apps)")
     ListRow(
         "Private DNS on this network",
         subtitle = when {
             Build.VERSION.SDK_INT < 28 -> "Android 9 or newer is needed for Private DNS"
             status.server != null -> {
                 val known = DnsProfiles.forDotHost(status.server, settings.customDnsProfiles)?.name
-                "Encrypted with ${status.server}" + (known?.let { " ($it)" } ?: "")
+                "System-managed: encrypted with ${status.server}" + (known?.let { " ($it)" } ?: "")
             }
-            status.active -> "Automatic: encrypted because this network's resolver supports it"
-            else -> "Not encrypted"
+            status.active -> "System-managed: encrypted because this network's resolver supports it"
+            else -> "System-managed: not encrypted"
         },
         glyph = if (status.active) Glyphs.ShieldCheck else Glyphs.Shield,
         glyphTint = if (status.active) Evo.colors.accent else Evo.colors.textMuted,
     )
-    ListRow("Open Android network settings", subtitle = "Choose Private DNS and paste a hostname", glyph = Glyphs.External, onClick = {
+    ListRow("Open Android network settings", subtitle = "Configuration only: paste a resolver's hostname under Private DNS", glyph = Glyphs.External, onClick = {
         runCatching { context.startActivity(Intent(Settings.ACTION_WIRELESS_SETTINGS)) }
             .onFailure { vm.message = UiMessage("Open Settings, then Network & internet") }
     })
-
-    SectionHeader("Resolvers")
-    DnsProfiles.all(settings.customDnsProfiles).forEach { profile ->
-        ListRow(
-            profile.name,
-            subtitle = results[profile.id] ?: listOfNotNull(profile.dotHost, profile.dohUrl).joinToString("\n"),
-            trailing = {
-                profile.dotHost?.let { host ->
-                    EvoIconButton(Glyphs.Copy, "Copy ${profile.name} hostname", {
-                        context.copyText("Private DNS hostname", host)
-                        vm.message = UiMessage("Copied $host")
-                    }, iconSize = 17.dp)
-                }
-                EvoIconButton(Glyphs.Play, "Test ${profile.name}", {
-                    results[profile.id] = "Testing…"
-                    scope.launch {
-                        results[profile.id] = withContext(Dispatchers.IO) { test(profile) }
-                    }
-                }, iconSize = 15.dp)
-                if (!profile.builtIn) {
-                    EvoIconButton(Glyphs.Trash, "Delete ${profile.name}", {
-                        update { it.copy(customDnsProfiles = it.customDnsProfiles - profile) }
-                    }, iconSize = 17.dp)
-                }
-            },
-        )
-    }
-    ListRow("Add a resolver", glyph = Glyphs.Plus, onClick = { adding = true })
-    Note("Tests look up example.com directly with each resolver, so they show whether this network lets you reach it.")
 
     if (adding) AddResolver(onDismiss = { adding = false }) { profile ->
         update { it.copy(customDnsProfiles = it.customDnsProfiles + profile) }
         adding = false
     }
+}
+
+@Composable
+private fun DnsChoice(
+    title: String,
+    subtitle: String,
+    selected: Boolean,
+    enabled: Boolean = true,
+    onSelect: () -> Unit,
+    actions: @Composable RowScope.() -> Unit = {},
+) {
+    ListRow(
+        title,
+        subtitle = subtitle,
+        onClick = onSelect,
+        enabled = enabled,
+        modifier = Modifier.semantics {
+            this.selected = selected
+            role = Role.RadioButton
+        },
+        glyph = if (selected) Glyphs.Check else Glyphs.Server,
+        glyphTint = if (selected) Evo.colors.accent else Evo.colors.textMuted,
+        trailing = { actions() },
+    )
 }
 
 private fun test(profile: DnsProfile): String {

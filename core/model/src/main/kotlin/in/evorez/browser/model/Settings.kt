@@ -154,7 +154,9 @@ data class BrowserSettings(
     val userRules: String = "",
     val allowlist: Set<String> = emptySet(),
     val autoUpdateFilterLists: Boolean = true,
-    // DNS: EVO can test resolvers and read the system Private DNS state; WebView cannot use a per-app resolver.
+    // DNS: null uses Android's resolver (and its Private DNS setting); a profile id makes
+    // EVO resolve names for its pages with that resolver through a loopback proxy.
+    val encryptedDnsProfileId: String? = null,
     val customDnsProfiles: List<DnsProfile> = emptyList(),
     // Reader
     val reader: ReaderPreferences = ReaderPreferences(),

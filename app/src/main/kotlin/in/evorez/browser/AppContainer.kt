@@ -10,6 +10,7 @@ import `in`.evorez.browser.data.SettingsStore
 import `in`.evorez.browser.data.SiteSettingsRepository
 import `in`.evorez.browser.data.StatsRepository
 import `in`.evorez.browser.data.db.EvoDatabase
+import `in`.evorez.browser.dns.EncryptedDns
 import `in`.evorez.browser.downloads.DownloadController
 import `in`.evorez.browser.engine.webview.WebViewEngine
 import `in`.evorez.browser.media.MediaCenter
@@ -21,6 +22,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -41,7 +43,7 @@ class AppContainer(private val app: Context) {
     val siteSettings by lazy { SiteSettingsRepository(database) }
     val downloadRecords by lazy { DownloadRepository(database) }
     val articles by lazy { ArticleRepository(database) }
-    val offlineArticles by lazy { OfflineArticles(app, articles) }
+    val offlineArticles by lazy { OfflineArticles(app, articles, dns::open) }
     val stats by lazy { StatsRepository(database) }
 
     /** Per-site overrides by host, kept in memory so request filtering can read them on any thread. */
@@ -49,10 +51,15 @@ class AppContainer(private val app: Context) {
         siteSettings.all.map { list -> list.associateBy { it.host } }.stateIn(scope, SharingStarted.Eagerly, emptyMap())
     }
 
-    val engine by lazy { WebViewEngine(app) }
-    val blocker by lazy { BlockerManager(app, settingsStore, scope) }
+    val dns = EncryptedDns()
+    val engine by lazy { WebViewEngine(app).also { it.proxyCredentials = dns::credentialsFor } }
+    val blocker by lazy { BlockerManager(app, settingsStore, scope, dns::open) }
     val downloads by lazy { DownloadController(app, this) }
     val media by lazy { MediaCenter(app) }
+
+    init {
+        scope.launch { settingsOrNull.filterNotNull().collect(dns::apply) }
+    }
 
     fun updateSettings(transform: (BrowserSettings) -> BrowserSettings) {
         scope.launch { settingsStore.update(transform) }

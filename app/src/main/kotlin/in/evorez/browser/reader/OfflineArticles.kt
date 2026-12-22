@@ -14,7 +14,11 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 /** Reader-mode articles kept for offline reading, images included. */
-class OfflineArticles(context: Context, private val repository: ArticleRepository) {
+class OfflineArticles(
+    context: Context,
+    private val repository: ArticleRepository,
+    private val open: (URL) -> HttpURLConnection,
+) {
     private val directory = File(context.filesDir, "articles")
 
     suspend fun save(article: Article, includeImages: Boolean): SavedArticle = withContext(Dispatchers.IO) {
@@ -75,7 +79,7 @@ class OfflineArticles(context: Context, private val repository: ArticleRepositor
         if (!source.startsWith("https://")) return null
         var connection: HttpURLConnection? = null
         return try {
-            connection = URL(source).openConnection() as HttpURLConnection
+            connection = open(URL(source))
             connection.connectTimeout = 10_000
             connection.readTimeout = 15_000
             val type = connection.contentType?.substringBefore(';')?.trim()?.lowercase()

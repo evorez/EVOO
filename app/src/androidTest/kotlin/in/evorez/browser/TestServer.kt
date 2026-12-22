@@ -24,6 +24,11 @@ class TestServer : Closeable {
     /** Paths requested so far, including queries. */
     val requests = CopyOnWriteArrayList<String>()
 
+    /** Names asked of the fake DNS-over-HTTPS resolver at `/dns-query`. */
+    val dnsQueries = CopyOnWriteArrayList<String>()
+
+    val port: Int get() = socket.localPort
+
     fun url(path: String) = "http://127.0.0.1:${socket.localPort}$path"
 
     init {
@@ -40,14 +45,23 @@ class TestServer : Closeable {
         val input = connection.getInputStream().bufferedReader(Charsets.ISO_8859_1)
         val requestLine = input.readLine() ?: return@use
         var cookie = ""
+        var length = 0
         while (true) {
             val header = input.readLine()
             if (header.isNullOrEmpty()) break
             if (header.startsWith("Cookie:", ignoreCase = true)) cookie = header.substringAfter(':').trim()
+            if (header.startsWith("Content-Length:", ignoreCase = true)) length = header.substringAfter(':').trim().toInt()
         }
         val target = requestLine.split(' ').getOrNull(1) ?: return@use
         requests += target
-        val reply = reply(target.substringBefore('?'), cookie)
+        val reply = if (target == "/dns-query") {
+            val query = CharArray(length)
+            var read = 0
+            while (read < length) read += input.read(query, read, length - read).takeIf { it >= 0 } ?: return@use
+            Reply(resolve(ByteArray(length) { query[it].code.toByte() }), type = "application/dns-message")
+        } else {
+            reply(target.substringBefore('?'), cookie)
+        }
         val body = reply?.body ?: "Not found".toByteArray()
         val head = buildString {
             append(if (reply == null) "HTTP/1.1 404 Not Found\r\n" else "HTTP/1.1 200 OK\r\n")
@@ -96,6 +110,29 @@ class TestServer : Closeable {
         "/tone.wav" -> Reply(TONE, type = "audio/wav")
         "/favicon.ico" -> null
         else -> null
+    }
+
+    /** Names under `.evo.test` live on this machine, except `missing.evo.test`; others don't exist. */
+    private fun resolve(query: ByteArray): ByteArray {
+        val labels = mutableListOf<String>()
+        var offset = 12
+        while (query[offset].toInt() != 0) {
+            val size = query[offset].toInt()
+            labels += String(query, offset + 1, size, Charsets.US_ASCII)
+            offset += size + 1
+        }
+        val name = labels.joinToString(".")
+        val type = query[offset + 2].toInt()
+        dnsQueries += name
+        val found = name.endsWith(".evo.test") && !name.startsWith("missing")
+        val response = query.copyOfRange(0, offset + 5)
+        response[2] = 0x81.toByte()
+        response[3] = (if (found) 0x80 else 0x83).toByte()
+        response[10] = 0
+        response[11] = 0
+        if (!found || type != 1) return response
+        response[7] = 1
+        return response + byteArrayOf(0xC0.toByte(), 12, 0, 1, 0, 1, 0, 0, 0, 60, 0, 4, 127, 0, 0, 1)
     }
 
     private fun page(title: String, body: String) = Reply(html(title, body))

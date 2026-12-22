@@ -45,7 +45,12 @@ data class ListStatus(
  * downloaded, custom and user rules off the main thread, and refreshes downloaded
  * lists from their publishers.
  */
-class BlockerManager(context: Context, private val settingsStore: SettingsStore, private val scope: CoroutineScope) {
+class BlockerManager(
+    context: Context,
+    private val settingsStore: SettingsStore,
+    private val scope: CoroutineScope,
+    private val open: (URL) -> HttpURLConnection,
+) {
     private val directory = File(context.filesDir, "filters")
     private val statusFile = File(directory, "status.json")
     private val json = Json { ignoreUnknownKeys = true }
@@ -174,7 +179,7 @@ class BlockerManager(context: Context, private val settingsStore: SettingsStore,
         val temporary = File(directory, target.name + ".tmp")
         return try {
             directory.mkdirs()
-            connection = URL(url).openConnection() as HttpURLConnection
+            connection = open(URL(url))
             connection.connectTimeout = 20_000
             connection.readTimeout = 60_000
             if (validator != null) {

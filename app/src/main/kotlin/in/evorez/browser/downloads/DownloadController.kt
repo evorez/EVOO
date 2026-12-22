@@ -242,7 +242,7 @@ class DownloadController(private val context: Context, private val container: Ap
         val meter = SpeedMeter()
         var lastShown = 0L
         var lastSaved = 0L
-        val result = HttpDownloader(cookies = cookies).download(
+        val result = HttpDownloader(cookies = cookies, opener = container.dns::open).download(
             TransferRequest(record.url, record.userAgent, record.referrer, record.validator),
             target,
             { stop.get() != null },

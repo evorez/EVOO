@@ -529,6 +529,10 @@ internal class WebViewSession(
         }
 
         override fun onReceivedHttpAuthRequest(view: WebView, handler: HttpAuthHandler, host: String, realm: String) {
+            engine.proxyCredentials?.invoke(host, realm)?.let { (user, password) ->
+                handler.proceed(user, password)
+                return
+            }
             val secure = view.url?.startsWith("https:") == true
             delegate.onHttpAuth(
                 this@WebViewSession,

@@ -36,6 +36,9 @@ import java.io.ByteArrayInputStream
 class WebViewEngine(context: Context) : BrowserEngine {
     private val app = context.applicationContext
 
+    /** Credentials for the app's own proxy, so WebView never asks the user for them. */
+    var proxyCredentials: ((host: String, realm: String) -> Pair<String, String>?)? = null
+
     /** Requests made by service workers have no owning tab. Called off the main thread. */
     @Volatile
     var serviceWorkerInterceptor: ((ResourceRequest) -> InterceptDecision)? = null
@@ -152,7 +155,7 @@ class WebViewEngine(context: Context) : BrowserEngine {
         require(profile == ProfileKind.NORMAL || capabilities.privateProfiles) { "Private profiles are not supported" }
         val webView = WebView(context)
         if (profile == ProfileKind.PRIVATE) bindPrivateProfile(webView)
-        return WebViewDocument(webView, intercept, onLink)
+        return WebViewDocument(webView, intercept, onLink) { host, realm -> proxyCredentials?.invoke(host, realm) }
     }
 
     override fun cookieSource(profile: ProfileKind): (String) -> String? {

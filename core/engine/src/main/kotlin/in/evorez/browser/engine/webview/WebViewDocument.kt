@@ -3,6 +3,7 @@ package `in`.evorez.browser.engine.webview
 import android.graphics.Color
 import android.view.View
 import android.view.ViewGroup
+import android.webkit.HttpAuthHandler
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -17,6 +18,7 @@ internal class WebViewDocument(
     private val webView: WebView,
     private val intercept: (ResourceRequest) -> InterceptDecision,
     private val onLink: (String) -> Unit,
+    private val proxyCredentials: (String, String) -> Pair<String, String>?,
 ) : DocumentView {
     override val view: View get() = webView
     override var onScroll: ((Float) -> Unit)? = null
@@ -53,6 +55,11 @@ internal class WebViewDocument(
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
                 val info = ResourceRequest(request.url.toString(), request.method ?: "GET", false, request.requestHeaders ?: emptyMap())
                 return if (intercept(info) == InterceptDecision.Block) WebViewEngine.blockedResponse() else null
+            }
+
+            override fun onReceivedHttpAuthRequest(view: WebView, handler: HttpAuthHandler, host: String, realm: String) {
+                val credentials = proxyCredentials(host, realm) ?: return handler.cancel()
+                handler.proceed(credentials.first, credentials.second)
             }
 
             override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {

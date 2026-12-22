@@ -36,6 +36,8 @@ import `in`.evorez.browser.ui.formatDate
 
 private data class Explanation(val glyph: Glyph, val title: String, val message: String, val dangerous: Boolean = false)
 
+private val NAME_FAILURES = setOf(PageErrorKind.DNS, PageErrorKind.CONNECTION, PageErrorKind.TIMEOUT, PageErrorKind.GENERIC)
+
 private fun explain(kind: PageErrorKind): Explanation = when (kind) {
     PageErrorKind.OFFLINE -> Explanation(Glyphs.Globe, "You're offline", "Check your connection, then try again.")
     PageErrorKind.DNS -> Explanation(
@@ -70,7 +72,12 @@ private fun explain(kind: PageErrorKind): Explanation = when (kind) {
 fun ErrorPage(error: PageError) {
     val scope = app
     val vm = scope.vm
-    val info = explain(error.kind)
+    val dnsFailure = hostOf(error.url)?.let(scope.container.dns::failureFor)
+    val info = if (dnsFailure != null && error.kind in NAME_FAILURES) {
+        Explanation(Glyphs.Server, "EVO's DNS couldn't find this site", "$dnsFailure. Check the address, or change the resolver under Settings, Secure DNS.")
+    } else {
+        explain(error.kind)
+    }
     Column(
         Modifier.fillMaxSize().background(Evo.colors.background).verticalScroll(rememberScrollState()).padding(32.dp),
         horizontalAlignment = Alignment.CenterHorizontally,

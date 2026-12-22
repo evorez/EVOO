@@ -8,7 +8,14 @@ object DnsMessage {
     const val TYPE_A = 1
     const val TYPE_AAAA = 28
 
-    data class Response(val id: Int, val rcode: Int, val addresses: List<String>, val answerCount: Int)
+    data class Response(
+        val id: Int,
+        val rcode: Int,
+        val addresses: List<String>,
+        val answerCount: Int,
+        /** Smallest time to live of the address records, in seconds; 0 when there are none. */
+        val ttlSeconds: Long,
+    )
 
     fun query(name: String, id: Int, type: Int = TYPE_A): ByteArray {
         val out = ByteArrayOutputStream()
@@ -60,6 +67,7 @@ object DnsMessage {
         var position = 12
         repeat(questions) { position = skipName(position) + 4 }
         val addresses = ArrayList<String>()
+        var ttl = Long.MAX_VALUE
         repeat(answers) {
             position = skipName(position)
             val type = u16(position)
@@ -68,9 +76,10 @@ object DnsMessage {
             require(position + length <= data.size) { "Truncated DNS record" }
             if ((type == TYPE_A && length == 4) || (type == TYPE_AAAA && length == 16)) {
                 addresses.add(InetAddress.getByAddress(data.copyOfRange(position, position + length)).hostAddress.orEmpty())
+                ttl = minOf(ttl, (u16(position - 6).toLong() shl 16) or u16(position - 4).toLong())
             }
             position += length
         }
-        return Response(id, flags and 0x000F, addresses, answers)
+        return Response(id, flags and 0x000F, addresses, answers, if (addresses.isEmpty()) 0 else ttl)
     }
 }

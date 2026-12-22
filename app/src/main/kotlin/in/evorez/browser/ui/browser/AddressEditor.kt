@@ -142,7 +142,7 @@ fun AddressEditor(initial: String, onClose: () -> Unit) {
         if (private || !settings.remoteSuggestions || query.length < 2 || query.startsWith("http")) return@produceState
         val url = SearchEngines.suggestionUrl(engine, query) ?: return@produceState
         delay(220)
-        value = withContext(Dispatchers.IO) { fetchSuggestions(url) }
+        value = withContext(Dispatchers.IO) { fetchSuggestions(url, scope.container.dns::open) }
     }
 
     val typed = remember(field.text, engine.id) {
@@ -280,10 +280,10 @@ private fun SuggestionRow(item: Suggestion, onFill: (String) -> Unit) {
     }
 }
 
-private fun fetchSuggestions(url: String): List<String> {
+private fun fetchSuggestions(url: String, open: (URL) -> HttpURLConnection): List<String> {
     var connection: HttpURLConnection? = null
     return try {
-        connection = URL(url).openConnection() as HttpURLConnection
+        connection = open(URL(url))
         connection.connectTimeout = 3_000
         connection.readTimeout = 3_000
         connection.instanceFollowRedirects = false
