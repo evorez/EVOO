@@ -7,7 +7,7 @@ in the app under **Settings › About EVO**.
 
 | Component | Version | Licence | Where |
 |---|---|---|---|
-| Mozilla Readability | 0.6.0 | Apache License 2.0, © 2010 Arc90 Inc | `core/reader/src/main/resources/evo/Readability*.js` (unmodified, headers kept) |
+| Mozilla Readability | 0.6.0 | Apache License 2.0, © 2010 Arc90 Inc | `core/reader/src/main/resources/evo/Readability*.js` (headers kept; `Readability.js` has three constructs rewritten for old WebViews, noted in the file) |
 | Public Suffix List | commit `d729554e` (2026-12-21) | Mozilla Public License 2.0 | `core/privacy/src/main/resources/evo_public_suffix_list.dat` (comments removed) |
 | AndroidX (core, activity, fragment, lifecycle, biometric, splash screen, DataStore, Room, WebKit) | see `gradle/libs.versions.toml` | Apache License 2.0 | Gradle dependencies |
 | Jetpack Compose (UI, foundation, animation, Material 3) | Compose BOM, see catalog | Apache License 2.0 | Gradle dependencies |

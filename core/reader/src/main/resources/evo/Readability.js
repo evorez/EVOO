@@ -19,6 +19,11 @@
  * available at: http://code.google.com/p/arc90labs-readability
  */
 
+/*
+ * Modified for EVO: the bare `catch`, `String.prototype.matchAll` and the `??`
+ * operator are rewritten so that old Android System WebViews can run it.
+ */
+
 /**
  * Public constructor.
  * @param {HTMLDocument} doc     The document to parse.
@@ -442,7 +447,7 @@ Readability.prototype = {
     try {
       new URL(str);
       return true;
-    } catch {
+    } catch (e) {
       return false;
     }
   },
@@ -595,8 +600,12 @@ Readability.prototype = {
     // If there's a separator in the title, first remove the final part
     if (/ [\|\-\\\/>»] /.test(curTitle)) {
       titleHadHierarchicalSeparators = / [\\\/>»] /.test(curTitle);
-      let allSeparators = Array.from(origTitle.matchAll(/ [\|\-\\\/>»] /gi));
-      curTitle = origTitle.substring(0, allSeparators.pop().index);
+      const separators = / [\|\-\\\/>»] /gi;
+      let lastSeparator;
+      for (let match; (match = separators.exec(origTitle)); ) {
+        lastSeparator = match.index;
+      }
+      curTitle = origTitle.substring(0, lastSeparator);
 
       // If the resulting title is too short, remove the first part instead:
       if (wordCount(curTitle) < 3) {
@@ -1097,7 +1106,7 @@ Readability.prototype = {
               next = this._getNextNode(next);
             }
           }
-          this._articleByline = (itemPropNameNode ?? node).textContent.trim();
+          this._articleByline = (itemPropNameNode || node).textContent.trim();
           node = this._removeAndGetNext(node);
           continue;
         }
