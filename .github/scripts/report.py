@@ -69,7 +69,7 @@ def device_log(path="testlog.txt"):
     survives a run that was killed before it could write its results."""
     if not os.path.exists(path):
         return [], [], []
-    crashes, running, failures, keep, trace = [], [], [], 0, 0
+    blocks, running, failures, keep, trace = [], [], [], 0, 0
     for line in open(path, errors="replace").read().splitlines():
         match = re.search(r"TestRunner.*?: (started|finished): (.+)", line)
         if match:
@@ -90,10 +90,13 @@ def device_log(path="testlog.txt"):
                 failures.append("  " + text[:300])
                 trace += 1
         if "FATAL EXCEPTION" in line or "ANR in" in line:
+            blocks.append([])
             keep = 30
         if keep:
-            crashes.append(line[:300])
+            blocks[-1].append(line[:300])
             keep -= 1
+    # Only EVO's own: emulators routinely report ANRs in Google services.
+    crashes = [line for block in blocks if any("in.evorez." in text for text in block[:3]) for line in block]
     return crashes, running, failures
 
 
