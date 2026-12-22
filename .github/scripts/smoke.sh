@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# Installs the preview build (R8 and resource shrinking, as released) on the booted
-# emulator and checks what shrinking can break: starting, opening a link and
+# Installs a build on the booted emulator (the preview one, shrunk by R8 like a
+# release, unless SMOKE_APK and SMOKE_PACKAGE say otherwise) and checks what shrinking can break: starting, opening a link and
 # restoring the tab after the process is gone. Reports start-up time and memory.
 set -uo pipefail
 
-package=in.evorez.browser.preview
+apk=${SMOKE_APK:-app/build/outputs/apk/preview/app-preview.apk}
+package=${SMOKE_PACKAGE:-in.evorez.browser.preview}
 activity=$package/in.evorez.browser.MainActivity
 api=$(adb shell getprop ro.build.version.sdk | tr -d '\r')
 # Next to the instrumentation screenshots, so they are published with them.
@@ -62,7 +63,7 @@ start() {
 }
 
 adb uninstall "$package" > /dev/null 2>&1
-adb install -r app/build/outputs/apk/preview/app-preview.apk || fail "The preview APK did not install"
+adb install -r "$apk" || fail "$apk did not install"
 adb logcat -c || true
 
 # A link from another app, into a fresh install.

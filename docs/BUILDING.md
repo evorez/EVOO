@@ -13,7 +13,7 @@
 | Type | Package | Signing | Use |
 |---|---|---|---|
 | `debug` | `in.evorez.browser.debug` | debug key | development; WebView inspection enabled |
-| `preview` | `in.evorez.browser.preview` | debug key | release code (R8) for testing size and speed. **Never distribute** |
+| `preview` | `in.evorez.browser.preview` | debug key | release code (R8) for testing; published only as a marked test pre-release |
 | `release` | `in.evorez.browser` | your key | distribution |
 
 ```sh
@@ -42,11 +42,42 @@ keytool -genkeypair -v -keystore evo-release.jks -alias evo \
   -keyalg RSA -keysize 4096 -validity 10000
 ```
 
-## Release checklist
+## Publishing a release
+
+Pushing a version tag runs [the release workflow](../.github/workflows/release.yml).
+It builds the APK, installs and tries that exact file on an emulator, and only
+then publishes it on the Releases page with its checksum and R8 mapping.
+
+| Tag | Signing secrets | Published |
+|---|---|---|
+| `v0.1.0` | set | the signed `release` APK, as a release |
+| `v0.1.0-beta.1` | set | the signed `release` APK, as a pre-release |
+| `v0.1.0-preview.1` | not set | the `preview` APK, as a marked test pre-release |
+
+Any other combination fails without publishing. The tag must match `versionName`.
+
+### One-time signing setup
+
+Create the key with the `keytool` command above (it asks for one password, used
+for both the keystore and the key). In the repository's **Settings › Secrets and
+variables › Actions**, add:
+
+| Secret | Value |
+|---|---|
+| `EVO_KEYSTORE_BASE64` | output of `base64 -w0 evo-release.jks` (macOS: `base64 -i evo-release.jks`) |
+| `EVO_KEYSTORE_PASSWORD` | the password |
+| `EVO_KEY_ALIAS` | `evo` |
+| `EVO_KEY_PASSWORD` | the password |
+
+Keep a copy of the keystore file and password somewhere safe and private. Without
+them, no update can be installed over the app, and GitHub cannot give a secret
+back. Google plans to require developer verification for apps installed from
+outside its stores during 2027; register `in.evorez.browser` and this key then.
+
+### Checklist
 
 1. Increase `versionCode` and `versionName` in `app/build.gradle.kts`.
-2. Make sure CI is green, including both emulator jobs.
-3. Run the manual checks in [TESTING.md](TESTING.md) with the `preview` APK.
-4. Build `release` with the signing variables set.
-5. Keep `app/build/outputs/mapping/release/mapping.txt` with the release to read
-   crash traces.
+2. Update [RELEASE_NOTES.md](RELEASE_NOTES.md).
+3. Make sure CI is green, including both emulator jobs.
+4. Run the manual checks in [TESTING.md](TESTING.md) with the `preview` APK.
+5. Push the tag.

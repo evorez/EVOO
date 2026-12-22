@@ -49,7 +49,8 @@ pull requests:
 * **instrumented**: the tests above on API 26 and API 36 emulators, with
   screenshots of the main screens, then a smoke test of the `preview` APK (the
   release code, shrunk by R8): it opens a link, restores the tab after the app is
-  killed, and reports cold start time and memory.
+  killed, and reports cold start time and memory. The release workflow runs the
+  same smoke test on the exact APK it is about to publish.
 
 Results appear as annotations on each job; reports and APKs are uploaded as
 artifacts.

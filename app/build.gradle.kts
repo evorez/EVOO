@@ -44,7 +44,8 @@ android {
             signingConfig = signingConfigs.findByName("release")
         }
         // Release code path (R8 + resource shrinking) signed with the debug key so it
-        // can be installed for size, startup and smoke testing. Never distribute it.
+        // can be installed for size, startup and smoke testing. It is only ever
+        // published as a marked test pre-release (.github/workflows/release.yml).
         create("preview") {
             initWith(getByName("release"))
             applicationIdSuffix = ".preview"

@@ -3,8 +3,10 @@
 A private Android web browser with a calm, glass-like interface, built on
 Android System WebView with Jetpack Compose.
 
-> **Status: early development (0.1.0).** It has not yet been released or tested
-> on physical devices. See [Platform limitations](docs/LIMITATIONS.md).
+> **Status: early development (0.1.0).** Test builds are on the
+> [Releases page](https://github.com/evorez/EVOO/releases). There is no signed
+> release yet, and it has not been tested on physical devices. See
+> [Platform limitations](docs/LIMITATIONS.md).
 
 ## Features
 
