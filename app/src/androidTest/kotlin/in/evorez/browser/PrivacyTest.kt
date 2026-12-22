@@ -3,10 +3,16 @@ package `in`.evorez.browser
 import android.view.WindowManager
 import android.webkit.WebView
 import androidx.compose.ui.test.ComposeTimeoutException
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.LargeTest
 import androidx.test.platform.app.InstrumentationRegistry
 import `in`.evorez.browser.blocking.BlockerManager
+import `in`.evorez.browser.browser.Prompt
+import `in`.evorez.browser.model.DownloadStatus
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -45,6 +51,36 @@ class PrivacyTest : BrowserTest() {
         var secure = false
         ui { secure = activity.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0 }
         return secure
+    }
+
+    @Test
+    fun privateDownloadsAreListedOnlyWhilePrivateTabsAreUnlocked() {
+        assumeTrue("This WebView has no separate profiles", container.engine.capabilities.privateProfiles)
+        ui { container.updateSettings { it.copy(privateTabLock = true) } }
+        waitFor("the private tab lock") { container.settings.privateTabLock }
+        try {
+            ui { activity.privateUnlocked = true }
+            openNewTab(private = true)
+            val url = server.url("/secret.txt")
+            ui { vm.load(url) }
+            waitFor("the download prompt") { vm.prompts.any { it is Prompt.Download } }
+            compose.onNode(hasText("Download") and hasClickAction()).performClick()
+            waitFor("the finished download") {
+                downloads().any { it.url == url && it.status == DownloadStatus.COMPLETED }
+            }
+
+            openNewTab(private = false)
+            openMenu()
+            tap("Downloads")
+            waitForText("evo-secret")
+            // As after leaving EVO and coming back.
+            ui { activity.privateUnlocked = false }
+            waitFor("the private download to be hidden") {
+                compose.onAllNodesWithText("evo-secret", substring = true).fetchSemanticsNodes().isEmpty()
+            }
+        } finally {
+            ui { container.updateSettings { it.copy(privateTabLock = false) } }
+        }
     }
 
     @Test

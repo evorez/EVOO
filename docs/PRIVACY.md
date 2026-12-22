@@ -60,7 +60,8 @@ are isolated from normal tabs. Their history, session, thumbnails and download
 records are never written to disk, permission answers are not remembered, and
 screenshots are blocked by default. When the last private tab closes, the
 profile's cookies and storage are deleted, and the profile itself is removed at
-the next start. You can require your screen lock to view private tabs.
+the next start. You can require your screen lock to view private tabs and the
+list of what they downloaded.
 
 This needs a WebView that supports multiple profiles. On older versions EVO says
 private tabs are unavailable rather than imitating them.

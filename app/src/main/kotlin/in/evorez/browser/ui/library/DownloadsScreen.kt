@@ -35,6 +35,7 @@ import `in`.evorez.browser.ui.app
 import `in`.evorez.browser.ui.copyText
 import `in`.evorez.browser.ui.formatBytes
 import `in`.evorez.browser.ui.formatRelative
+import `in`.evorez.browser.ui.settingsState
 
 @Composable
 fun DownloadsScreen() {
@@ -42,7 +43,10 @@ fun DownloadsScreen() {
     val vm = scope.vm
     val controller = scope.container.downloads
     val context = LocalContext.current
-    val records by controller.records.collectAsStateWithLifecycle(emptyList())
+    val allRecords by controller.records.collectAsStateWithLifecycle(emptyList())
+    // What private tabs downloaded stays behind their lock.
+    val privateLocked = settingsState().privateTabLock && !scope.activity.privateUnlocked
+    val records = if (privateLocked) allRecords.filterNot(controller::isPrivate) else allRecords
     val progress by controller.progress.collectAsStateWithLifecycle()
     var actionsFor by remember { mutableStateOf<DownloadRecord?>(null) }
     var confirmOpen by remember { mutableStateOf<DownloadRecord?>(null) }

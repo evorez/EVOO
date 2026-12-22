@@ -181,6 +181,11 @@ class DownloadController(private val context: Context, private val container: Ap
         privateRecords.update { list -> list.filter { stops.containsKey(it.id) } }
     }
 
+    fun isPrivate(record: DownloadRecord) = record.id in privateIds
+
+    /** A private tab's file name isn't announced: it may finish long after that tab was left. */
+    private fun announcedName(record: DownloadRecord) = if (isPrivate(record)) "a private file" else record.fileName
+
     fun openIntent(record: DownloadRecord): Intent? {
         val location = record.targetUri ?: return null
         return Intent(Intent.ACTION_VIEW)
@@ -282,7 +287,7 @@ class DownloadController(private val context: Context, private val container: Ap
 
     private fun fail(record: DownloadRecord, reason: String) {
         persist(record.copy(status = DownloadStatus.FAILED, error = reason))
-        mutableMessages.tryEmit("${record.fileName}: $reason")
+        mutableMessages.tryEmit("${announcedName(record)}: $reason")
     }
 
     private fun persist(record: DownloadRecord) {
@@ -294,13 +299,13 @@ class DownloadController(private val context: Context, private val container: Ap
     }
 
     private fun notifyDone(record: DownloadRecord) {
-        mutableMessages.tryEmit("Downloaded ${record.fileName}")
+        mutableMessages.tryEmit("Downloaded ${announcedName(record)}")
         val manager = context.getSystemService(NotificationManager::class.java)
         val open = Intent(context, MainActivity::class.java).setAction(MainActivity.ACTION_SHOW_DOWNLOADS)
         val pending = PendingIntent.getActivity(context, record.id.hashCode(), open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val notification = NotificationCompat.Builder(context, EvoApplication.CHANNEL_DOWNLOADS)
             .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle(if (record.id in privateIds) "Private download" else record.fileName)
+            .setContentTitle(if (isPrivate(record)) "Private download" else record.fileName)
             .setContentText("Download complete")
             .setContentIntent(pending)
             .setAutoCancel(true)

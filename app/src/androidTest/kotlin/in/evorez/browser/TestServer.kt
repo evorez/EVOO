@@ -127,6 +127,11 @@ class TestServer : Closeable {
             type = "text/plain",
             headers = listOf("Content-Disposition: attachment; filename=\"evo-report.txt\""),
         )
+        "/secret.txt" -> Reply(
+            "For private tabs only\n",
+            type = "text/plain",
+            headers = listOf("Content-Disposition: attachment; filename=\"evo-secret.txt\""),
+        )
         "/media" -> page(
             "Tone",
             "<audio id=\"tone\" src=\"/tone.wav\" loop></audio><p><button id=\"play\" style=\"font-size:32px;padding:16px\" " +
