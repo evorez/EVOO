@@ -27,7 +27,7 @@ small HTTP server on the device itself, so no network is needed.
 | `FeaturesTest` | Downloads (including links that open tabs), reader view, bookmarks, tab overview, carousel and undo, media controls after leaving the app (pausing when headphones are unplugged), picture-in-picture from full-screen video (locking EVO) and leaving full screen with the tab, tab preview timing |
 | `PrivacyTest` | Private history and cookie isolation, screenshot blocking, private downloads behind the private-tab lock, ad and tracker blocking; first-party, third-party and hidden-element fixtures, and turning blocking off for a site |
 | `ScreensTest` | Every settings page, the default-browser setting, library screens, privacy dashboard, all themes, glass over a wallpaper, and first-run welcome |
-| `ToolbarTest` | Blur of the page behind the pill (Android 12+), docking below pages with bottom bars, swiping between tabs and up to the overview, and toolbar/glass presets |
+| `ToolbarTest` | Blur of the page behind the pill (Android 12+), docking below pages with bottom bars, swiping between tabs and up to the overview, and toolbar/glass presets; `BrowserBackdropTest` covers when browser surfaces may be sampled |
 | `DnsRoutingTest` | Pages resolving through a fake encrypted resolver, and EVO's error for unknown names |
 
 ```sh

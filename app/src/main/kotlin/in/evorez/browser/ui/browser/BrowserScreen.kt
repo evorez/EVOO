@@ -207,8 +207,10 @@ fun BrowserScreen() {
     )
     val floating = floatingLayout && !(webPage && docked)
     val backdrop = rememberBackdrop()
-    // The page is only recorded when something will blur it.
-    val blurred = backdrop.takeIf { (floating || panel.visible) && glassSamples() }
+    // Keep the WebView's video surface out of the live glass capture while it is playing.
+    val blurred = backdrop.takeIf {
+        shouldCaptureBrowserBackdrop(floating, panel.visible, glassSamples(), page.media.isVideo && page.media.playing)
+    }
 
     // The pill follows the finger while the page scrolls, and springs to rest otherwise.
     val motion = Evo.motion

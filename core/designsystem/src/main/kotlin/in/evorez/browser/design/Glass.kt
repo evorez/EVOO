@@ -72,8 +72,10 @@ fun rememberBackdrop(): Backdrop {
 fun Modifier.backdropSource(backdrop: Backdrop): Modifier = this
     .onGloballyPositioned { backdrop.origin = it.positionInRoot() }
     .drawWithContent {
+        // Keep the normal display path for platform views such as WebView. Drawing the
+        // captured layer as the page itself can flicker on hardware-composited surfaces.
         backdrop.layer.record { this@drawWithContent.drawContent() }
-        drawLayer(backdrop.layer)
+        drawContent()
     }
 
 /** Whether this device and these settings let glass process what is behind it. */

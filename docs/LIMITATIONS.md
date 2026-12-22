@@ -70,7 +70,9 @@ app, which has limits:
 * Live blur applies behind menus and sheets (some devices turn window blur off),
   over the new tab wallpaper, under the reader's controls, and under the floating
   toolbar (compact pill or immersive) as pages pass behind it. The other toolbar
-  layouts are solid.
+  layouts are solid. The browser keeps WebView's normal display path and pauses
+  backdrop sampling while video is playing to avoid flicker on hardware-composited
+  surfaces.
 * The pill moves below the page instead when the page has a bar fixed to its
   bottom edge, can't scroll, or has JavaScript off.
 * Edge refraction shows under the pill and over the wallpaper, at High blur

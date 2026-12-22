@@ -13,6 +13,14 @@ import androidx.lifecycle.repeatOnLifecycle
 import `in`.evorez.browser.engine.EngineSession
 import kotlinx.coroutines.delay
 
+/** Avoid sampling video frames into the glass effect while the WebView is actively playing. */
+internal fun shouldCaptureBrowserBackdrop(
+    floating: Boolean,
+    panelVisible: Boolean,
+    glassCanSample: Boolean,
+    videoPlaying: Boolean,
+): Boolean = (floating || panelVisible) && glassCanSample && !videoPlaying
+
 /**
  * Whether the floating glass pill would hide something the page can't move out of its
  * way: a bar fixed to the pill's edge (cookie banners, site headers, app-like navigation)
