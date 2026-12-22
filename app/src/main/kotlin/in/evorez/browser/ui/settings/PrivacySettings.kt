@@ -20,6 +20,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import `in`.evorez.browser.blocker.FilterListCatalog
 import `in`.evorez.browser.blocker.FilterListInfo
+import `in`.evorez.browser.blocking.BlockerManager
 import `in`.evorez.browser.blocking.ListStatus
 import `in`.evorez.browser.browser.UiMessage
 import `in`.evorez.browser.design.ButtonEmphasis
@@ -276,12 +277,15 @@ private fun ClearDataSheet(onDismiss: () -> Unit) {
     }
 }
 
+private fun ruleCounts(status: ListStatus): String = "${"%,d".format(status.ruleCount)} rules" +
+    if (status.skippedCount > 0) " (${"%,d".format(status.skippedCount)} unsupported)" else ""
+
 private fun describe(info: FilterListInfo, status: ListStatus?): String = buildString {
     append(info.description)
     when {
         info.url == null -> append(" · built in")
         status?.error != null -> append(" · ${status.error}")
-        status != null && status.updatedAt > 0 -> append(" · ${"%,d".format(status.ruleCount)} rules · updated ${formatRelative(status.updatedAt)}")
+        status != null && status.updatedAt > 0 -> append(" · ${ruleCounts(status)} · updated ${formatRelative(status.updatedAt)}")
         else -> append(" · not downloaded yet")
     }
     if (info.url != null) append("\nLicence: ${info.license}")
@@ -327,7 +331,7 @@ internal fun ColumnScope.BlockingSettings(settings: BrowserSettings, update: Upd
         val state = status[list.id]
         ListRow(
             list.name,
-            subtitle = state?.error ?: state?.takeIf { it.updatedAt > 0 }?.let { "${"%,d".format(it.ruleCount)} rules" } ?: list.url,
+            subtitle = state?.error ?: state?.takeIf { it.updatedAt > 0 }?.let(::ruleCounts) ?: list.url,
             onClick = { setEnabled(list.id, !on) },
             trailing = {
                 EvoSwitch(on, null, label = list.name)
@@ -342,6 +346,14 @@ internal fun ColumnScope.BlockingSettings(settings: BrowserSettings, update: Upd
 
     SectionHeader("Your rules")
     Note("One rule per line, in Adblock Plus syntax: ||ads.example.com^ blocks a host, example.com##.banner hides an element.")
+    val engine by blocker.engine.collectAsStateWithLifecycle()
+    val skipped = engine.statsBySource[BlockerManager.USER_RULES]?.unsupported ?: 0
+    if (skipped > 0) {
+        Note(
+            if (skipped == 1) "One saved rule uses syntax EVO doesn't support, so it is ignored."
+            else "$skipped saved rules use syntax EVO doesn't support, so they are ignored.",
+        )
+    }
     EvoTextField(rules, { rules = it.take(20_000) }, "Your filter rules", Modifier.padding(horizontal = 20.dp), singleLine = false)
     Row(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
         EvoButton("Save rules", {

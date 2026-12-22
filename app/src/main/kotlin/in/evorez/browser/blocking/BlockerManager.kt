@@ -35,6 +35,8 @@ import kotlinx.serialization.json.Json
 data class ListStatus(
     val updatedAt: Long = 0,
     val ruleCount: Int = 0,
+    /** Rules in the list that EVO doesn't support and therefore ignores. */
+    val skippedCount: Int = 0,
     val error: String? = null,
     /** ETag or Last-Modified, so unchanged lists are not downloaded again. */
     val validator: String? = null,
@@ -125,10 +127,9 @@ class BlockerManager(
             }
             val built = FilterEngine.build(sources)
             mutableEngine.value = built
-            val counts = built.statsBySource.mapValues { it.value.network + it.value.cosmetic }
             mutableStatus.update { current ->
-                current + counts.filterKeys { fileFor(it).isFile }.mapValues { (id, count) ->
-                    (current[id] ?: ListStatus()).copy(ruleCount = count)
+                current + built.statsBySource.filterKeys { fileFor(it).isFile }.mapValues { (id, stats) ->
+                    (current[id] ?: ListStatus()).copy(ruleCount = stats.network + stats.cosmetic, skippedCount = stats.unsupported)
                 }
             }
             writeStatus()
