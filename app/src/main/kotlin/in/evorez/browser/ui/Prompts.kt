@@ -36,7 +36,9 @@ import `in`.evorez.browser.model.hostOf
 @Composable
 fun PromptHost() {
     val vm = app.vm
-    val prompt = vm.prompts.firstOrNull() ?: return
+    val tabs by vm.tabs.collectAsStateWithLifecycle()
+    // A private page's question waits for its tabs: they have their own lock.
+    val prompt = vm.prompts.firstOrNull { tabs.privateMode || !it.fromPrivateTab } ?: return
     when (prompt) {
         is Prompt.Js -> JsPrompt(prompt)
         is Prompt.Permission -> PermissionQuestion(prompt)

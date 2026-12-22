@@ -84,6 +84,24 @@ class PrivacyTest : BrowserTest() {
     }
 
     @Test
+    fun privatePagesQuestionsWaitForPrivateTabs() {
+        assumeTrue("This WebView has no separate profiles", container.engine.capabilities.privateProfiles)
+        openNewTab(private = true)
+        load("/second", "Second page")
+        evaluate("setTimeout(function(){ alert('private-only words') }, 0)")
+        waitForText("private-only words")
+
+        ui { vm.setPrivateMode(false) }
+        waitFor("the dialog to wait for private tabs") {
+            compose.onAllNodesWithText("private-only words", substring = true).fetchSemanticsNodes().isEmpty()
+        }
+        ui { vm.setPrivateMode(true) }
+        waitForText("private-only words")
+        tap("OK")
+        waitFor("the dialog to be answered") { vm.prompts.isEmpty() }
+    }
+
+    @Test
     fun privateTabsDoNotShareCookies() {
         writeDeviceInfo()
         assumeTrue("This WebView has no separate profiles", container.engine.capabilities.privateProfiles)

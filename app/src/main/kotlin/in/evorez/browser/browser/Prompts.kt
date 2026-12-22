@@ -6,12 +6,16 @@ import `in`.evorez.browser.engine.EngineSession
 import `in`.evorez.browser.engine.HttpAuthRequest
 import `in`.evorez.browser.engine.JsDialogRequest
 import `in`.evorez.browser.engine.PermissionPrompt
+import `in`.evorez.browser.engine.ProfileKind
 import `in`.evorez.browser.engine.WebPermission
 
 /** A question a page or the browser needs the user to answer, shown one at a time. */
 sealed interface Prompt {
     /** The tab that asked; its prompts are cancelled when it closes. */
     val session: EngineSession?
+
+    /** Asked by a private tab, so only shown while private tabs are on screen. */
+    val fromPrivateTab: Boolean get() = session?.profile == ProfileKind.PRIVATE
 
     /** Declines the request, releasing anything the page is waiting on. */
     fun dismiss()
@@ -51,6 +55,8 @@ sealed interface Prompt {
         val dangerous: Boolean,
         val private: Boolean,
     ) : Prompt {
+        override val fromPrivateTab get() = private
+
         override fun dismiss() = Unit
     }
 }
