@@ -58,6 +58,7 @@ import `in`.evorez.browser.engine.SecurityLevel
 import `in`.evorez.browser.engine.SessionConfig
 import `in`.evorez.browser.engine.SessionDelegate
 import `in`.evorez.browser.engine.WebPermission
+import `in`.evorez.browser.model.PROXY_UNREACHABLE_HEADER
 import `in`.evorez.browser.model.hostOf
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
@@ -98,6 +99,9 @@ internal class WebViewSession(
 
     @Volatile
     private var pendingMainFrameUrl: String? = null
+
+    /** EVO's DNS proxy couldn't reach this main-frame page; shown once it finishes loading. */
+    private var unreachable: PageError? = null
     private var destroyed = false
 
     init {
@@ -468,6 +472,7 @@ internal class WebViewSession(
 
         override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
             mediaReply = null
+            if (unreachable?.let { sameDocument(it.url, url) } == false) unreachable = null
             update {
                 copy(
                     url = url, loading = true, progress = 5, error = null, themeColor = null,
@@ -487,6 +492,10 @@ internal class WebViewSession(
 
         override fun onPageFinished(view: WebView, url: String) {
             refreshNavigation()
+            unreachable?.takeIf { sameDocument(it.url, url) }?.let {
+                unreachable = null
+                fail(it)
+            }
             if (mutableState.value.error == null) {
                 val current = view.url ?: url
                 update { copy(loading = false, progress = 100, url = current, certificate = view.certificate?.toInfo(), security = securityFor(current)) }
@@ -515,6 +524,14 @@ internal class WebViewSession(
             val existing = mutableState.value.error
             if (existing?.kind == PageErrorKind.SSL && existing.url == url) return
             fail(PageError(errorKind(error.errorCode, description), url, description))
+        }
+
+        override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, errorResponse: WebResourceResponse) {
+            // A plain HTTP page that EVO's DNS proxy couldn't reach: show EVO's error page,
+            // not the proxy's. (HTTPS failures arrive in onReceivedError.)
+            if (!request.isForMainFrame || errorResponse.statusCode != 502) return
+            val marked = errorResponse.responseHeaders.orEmpty().keys.any { it.equals(PROXY_UNREACHABLE_HEADER, ignoreCase = true) }
+            if (marked) unreachable = PageError(PageErrorKind.CONNECTION, request.url.toString(), "The site couldn't be reached")
         }
 
         override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
@@ -663,6 +680,9 @@ internal class WebViewSession(
         !engine.isOnline() || description.contains("ERR_INTERNET_DISCONNECTED") -> PageErrorKind.OFFLINE
         code == WebViewClient.ERROR_HOST_LOOKUP || description.contains("ERR_NAME_NOT_RESOLVED") -> PageErrorKind.DNS
         code == WebViewClient.ERROR_TIMEOUT -> PageErrorKind.TIMEOUT
+        // A proxy that couldn't connect; WebView files this under SSL, but no certificate is at fault.
+        description.contains("ERR_TUNNEL_CONNECTION_FAILED") || description.contains("ERR_PROXY_CONNECTION_FAILED") ->
+            PageErrorKind.CONNECTION
         code == WebViewClient.ERROR_FAILED_SSL_HANDSHAKE || description.contains("ERR_CERT_") || description.contains("ERR_SSL_") -> PageErrorKind.SSL
         code == WebViewClient.ERROR_UNSUPPORTED_SCHEME -> PageErrorKind.UNSUPPORTED
         code == WebViewClient.ERROR_UNSAFE_RESOURCE -> PageErrorKind.SAFE_BROWSING

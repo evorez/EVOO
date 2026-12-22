@@ -60,6 +60,11 @@ class DnsRoutingTest : BrowserTest() {
             }
             screenshot("20-evo-dns-error")
 
+            // Plain HTTP too, where the proxy itself answers.
+            openNewTab()
+            ui { vm.load("http://missing.evo.test:${server.port}/") }
+            waitForText("EVO's DNS couldn't find this site")
+
             openNewTab()
             openMenu()
             tap("Settings")

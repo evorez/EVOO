@@ -1,5 +1,6 @@
 package `in`.evorez.browser.dns
 
+import `in`.evorez.browser.model.PROXY_UNREACHABLE_HEADER
 import java.io.ByteArrayOutputStream
 import java.io.Closeable
 import java.io.IOException
@@ -175,7 +176,11 @@ class LocalProxy(
                 to.write("$head\r\n\r\n".toByteArray(Charsets.ISO_8859_1))
                 continue
             }
-            val kept = lines.drop(1).filter { it.isNotEmpty() && it.substringBefore(':').trim().lowercase() !in HOP_BY_HOP }
+            // Sites can't send the marker EVO's browser trusts.
+            val kept = lines.drop(1).filter {
+                val name = it.substringBefore(':').trim().lowercase()
+                it.isNotEmpty() && name !in HOP_BY_HOP && !name.equals(PROXY_UNREACHABLE_HEADER, ignoreCase = true)
+            }
             val rewritten = buildString {
                 append(lines.first()).append("\r\n")
                 kept.forEach { append(it).append("\r\n") }
@@ -224,7 +229,7 @@ class LocalProxy(
         val safe = "$host: $reason".replace("&", "&amp;").replace("<", "&lt;")
         val body = "<!doctype html><meta name=viewport content=\"width=device-width\"><title>Can't reach this site</title>" +
             "<body style=\"font:16px sans-serif;padding:2em\"><h2>Can't reach this site</h2><p>$safe</p>"
-        reply(client, 502, "Bad Gateway", "Content-Type: text/html; charset=utf-8\r\n", body)
+        reply(client, 502, "Bad Gateway", "Content-Type: text/html; charset=utf-8\r\n$PROXY_UNREACHABLE_HEADER: 1\r\n", body)
     }
 
     private fun reply(client: Socket, code: Int, reason: String, extra: String = "", body: String = "") {
@@ -297,6 +302,7 @@ class LocalProxy(
 
     companion object {
         const val REALM = "evo-dns"
+
         private const val HEADER_TIMEOUT = 30_000
         private const val MAX_HEAD = 64 * 1024
         private const val LINGER_MILLIS = 5_000L

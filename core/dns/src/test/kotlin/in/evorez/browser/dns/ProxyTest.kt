@@ -1,5 +1,6 @@
 package `in`.evorez.browser.dns
 
+import `in`.evorez.browser.model.PROXY_UNREACHABLE_HEADER
 import java.io.IOException
 import java.net.InetAddress
 import java.net.InetSocketAddress
@@ -102,7 +103,7 @@ class ProxyTest {
 
     @Test fun forwardsPlainHttpAndClosesAfterOneExchange() {
         val seen = StringBuilder()
-        val port = origin("HTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: keep-alive\r\n\r\nhello", seen)
+        val port = origin("HTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: keep-alive\r\n$PROXY_UNREACHABLE_HEADER: 1\r\n\r\nhello", seen)
         val proxy = proxy()
         val reply = send(proxy, "GET http://fake.test:$port/path?q=1 HTTP/1.1\r\nHost: fake.test:$port\r\n${auth(proxy)}\r\nProxy-Connection: keep-alive\r\n\r\n")
         assertTrue(reply, reply.startsWith("HTTP/1.1 200 OK"))
@@ -111,12 +112,14 @@ class ProxyTest {
         assertTrue(reply, reply.endsWith("hello"))
         assertTrue(seen.toString(), seen.startsWith("GET /path?q=1 HTTP/1.1"))
         assertTrue("The secret must not reach sites", !seen.contains("Proxy-Authorization"))
+        assertTrue("Sites can't pose as the proxy", !reply.contains(PROXY_UNREACHABLE_HEADER))
     }
 
     @Test fun namesThatDoNotResolveAreRecorded() {
         val proxy = proxy()
         val reply = send(proxy, "CONNECT nowhere.test:443 HTTP/1.1\r\n${auth(proxy)}\r\n\r\n")
         assertTrue(reply, reply.startsWith("HTTP/1.1 502"))
+        assertTrue(reply, reply.contains("$PROXY_UNREACHABLE_HEADER: 1"))
         assertNotNull(proxy.failureFor("NoWhere.test"))
     }
 

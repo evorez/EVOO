@@ -1125,6 +1125,8 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         val tab = tabFor(session) ?: return false
         val original = httpsFallbacks.remove(error.url) ?: return false
         if (error.kind == PageErrorKind.OFFLINE || error.kind == PageErrorKind.DNS || error.kind == PageErrorKind.SAFE_BROWSING) return false
+        // Through EVO's DNS an unknown name looks like a failed connection; HTTP won't help either.
+        if (hostOf(error.url)?.let(container.dns::failureFor) != null) return false
         if (policyFor(original).toggles.httpsMode == HttpsMode.HTTPS_ONLY) {
             ownErrors[tab.id] = PageError(PageErrorKind.HTTPS_ONLY, original, error.description)
             handler.post { session.stop() }
