@@ -65,10 +65,11 @@ def lint_issues():
 
 
 def device_log(path="testlog.txt"):
-    """Crash traces, and the tests that started but never finished."""
+    """Crash traces, failed tests and unfinished tests from the device log, which
+    survives a run that was killed before it could write its results."""
     if not os.path.exists(path):
-        return [], []
-    crashes, running, keep = [], [], 0
+        return [], [], []
+    crashes, running, failures, keep, trace = [], [], [], 0, 0
     for line in open(path, errors="replace").read().splitlines():
         match = re.search(r"TestRunner.*?: (started|finished): (.+)", line)
         if match:
@@ -77,12 +78,23 @@ def device_log(path="testlog.txt"):
                 running.append(test)
             elif test in running:
                 running.remove(test)
+        failed = re.search(r"TestRunner.*?: failed: (.+)", line)
+        if failed:
+            failures.append(failed.group(1))
+            trace = 1
+        elif trace and "TestRunner" in line:
+            text = line.split("): ", 1)[-1].strip()
+            if "end exception" in text or trace > 8:
+                trace = 0
+            elif "begin exception" not in text and (trace == 1 or "in.evorez." in text):
+                failures.append("  " + text[:300])
+                trace += 1
         if "FATAL EXCEPTION" in line or "ANR in" in line:
             keep = 30
         if keep:
             crashes.append(line[:300])
             keep -= 1
-    return crashes, running
+    return crashes, running, failures
 
 
 def main():
@@ -100,7 +112,9 @@ def main():
     if failures:
         annotate("error", f"{kind} test failures", failures[:30])
     if kind == "instrumentation":
-        crashed, unfinished = device_log()
+        crashed, unfinished, logged = device_log()
+        if logged and not total:
+            annotate("error", "test failures from the device log", logged[:80])
         if unfinished:
             annotate("error", "tests that never finished", unfinished)
         if crashed:

@@ -12,9 +12,9 @@ SOURCE = "app/build/outputs/connected_android_test_additional_output"
 
 
 def main(label):
-    for info in glob.glob(f"{SOURCE}/**/device-info*.txt", recursive=True):
-        for line in open(info).read().splitlines():
-            print(f"::notice title=device::{line}")
+    device = [line for info in glob.glob(f"{SOURCE}/**/device-info*.txt", recursive=True) for line in open(info).read().splitlines()]
+    if device:
+        print("::notice title=device::" + "%0A".join(device))
     shots = sorted(glob.glob(f"{SOURCE}/**/*.png", recursive=True), key=os.path.basename)
     if not shots:
         print("::warning title=screenshots::No screenshots were produced")
@@ -39,7 +39,8 @@ def main(label):
         draw.text((x, y), name, fill=(255, 255, 255))
         sheet.paste(image.resize((width, int(image.height * width / image.width)), Image.LANCZOS), (x, y + 16))
     sheet.save(f"screenshots/sheet-{label}.jpg", quality=80)
-    subprocess.run([".github/scripts/publish-blob.sh", *sorted(glob.glob("screenshots/*.jpg"))], check=True)
+    sheet_first = sorted(glob.glob("screenshots/*.jpg"), key=lambda p: (not os.path.basename(p).startswith("sheet-"), p))
+    subprocess.run([".github/scripts/publish-blob.sh", *sheet_first], check=True)
 
 
 if __name__ == "__main__":
