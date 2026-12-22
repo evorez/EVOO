@@ -38,6 +38,8 @@ app, which has limits:
   targets and WebSocket connections are not filtered.
 * WebView doesn't say what kind of resource is requested; EVO infers it from the
   `Accept` header and file extension, so rules limited to one type can miss.
+  Pings are only recognised from `<a ping>`: a rule aimed at pings alone doesn't
+  stop `navigator.sendBeacon`.
 * Rules that need response rewriting or page scripting (scriptlets, procedural
   cosmetic filters, `$csp`, `$redirect`, `$removeparam` and similar) are skipped
   rather than approximated.
@@ -66,8 +68,9 @@ app, which has limits:
 ## Appearance
 
 * Live blur applies behind menus and sheets (some devices turn window blur off),
-  over the new tab wallpaper, and under the floating toolbar (compact pill or
-  immersive) as pages pass behind it. The other toolbar layouts are solid.
+  over the new tab wallpaper, under the reader's controls, and under the floating
+  toolbar (compact pill or immersive) as pages pass behind it. The other toolbar
+  layouts are solid.
 * The pill moves below the page instead when the page has a bar fixed to its
   bottom edge, can't scroll, or has JavaScript off.
 * Edge refraction shows under the pill and over the wallpaper, at High blur
