@@ -1077,6 +1077,8 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         }
         page.committed = url
         page.pending = null
+        page.loaded = false
+        page.failed = false
         page.resetCounts()
         page.policy = policyFor(url)
         session.configure(configFor(tab, page.policy))
@@ -1097,7 +1099,9 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         val tab = tabFor(session) ?: return
         applyCosmetics(session, url)
         val state = session.state.value
-        if (!url.startsWith("http") || state.error != null || ownErrors.containsKey(tab.id)) return
+        val page = pages[session]
+        if (!url.startsWith("http") || state.error != null || page?.failed == true || ownErrors.containsKey(tab.id)) return
+        page?.loaded = true
         if (!tab.isPrivate) viewModelScope.launch { container.history.record(url, state.title) }
         if (pages[session]?.policy?.javaScript == true) {
             session.evaluate(ArticleExtractor.probeScript) { result -> readerAvailable[tab.id] = result == "true" }
@@ -1112,7 +1116,8 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         if (!(url == "about:blank" && tab.url.isEmpty())) mutableTabs.update { TabReducer.update(it, tab.id, url = url) }
         val state = session.state.value
         // Single-page apps change the URL without loading a new document.
-        if (!state.loading && !isReload && !tab.isPrivate && url.startsWith("http") && state.error == null) {
+        val failed = state.error != null || pages[session]?.failed == true
+        if (!state.loading && !isReload && !tab.isPrivate && url.startsWith("http") && !failed) {
             viewModelScope.launch { container.history.record(url, state.title) }
         }
     }
@@ -1120,11 +1125,19 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     override fun onTitle(session: EngineSession, url: String, title: String) {
         val tab = tabFor(session) ?: return
         mutableTabs.update { TabReducer.update(it, tab.id, title = title) }
-        if (!tab.isPrivate && title.isNotEmpty()) viewModelScope.launch { container.history.updateTitle(url, title) }
+        // Only a page that loaded may rename its visit: an error page, or a restored tab
+        // showing the title it had when it failed, reports titles too.
+        if (!tab.isPrivate && title.isNotEmpty() && pages[session]?.loaded == true) {
+            viewModelScope.launch { container.history.updateTitle(url, title) }
+        }
     }
 
     override fun onLoadFailed(session: EngineSession, error: PageError): Boolean {
         val tab = tabFor(session) ?: return false
+        pages[session]?.apply {
+            loaded = false
+            failed = true
+        }
         val original = httpsFallbacks.remove(error.url) ?: return false
         if (error.kind == PageErrorKind.OFFLINE || error.kind == PageErrorKind.DNS || error.kind == PageErrorKind.SAFE_BROWSING) return false
         // Through EVO's DNS an unknown name looks like a failed connection; HTTP won't help either.

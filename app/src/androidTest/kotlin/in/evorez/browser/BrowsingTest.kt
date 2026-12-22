@@ -9,6 +9,9 @@ import androidx.test.filters.LargeTest
 import `in`.evorez.browser.browser.SessionFiles
 import `in`.evorez.browser.navigation.UrlDisplay
 import java.net.ServerSocket
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -109,6 +112,42 @@ class BrowsingTest : BrowserTest() {
     private fun layoutWidth(): Int {
         waitFor("the page to load") { vm.session.value?.state?.value?.loading == false }
         return evaluate("document.documentElement.clientWidth").toIntOrNull() ?: 0
+    }
+
+    @Test
+    fun errorPagesDoNotRenameHistory() {
+        load("/home", "EVO test home")
+        val url = server.url("/home")
+        waitFor("the visit to be recorded") { history().any { it.url == url } }
+
+        // The server goes away, so reloading fails.
+        server.close()
+        ui { vm.reload() }
+        waitForText("Can't connect")
+
+        // The tab is unloaded, as when memory runs short, and restored on return.
+        val tab = checkNotNull(vm.tabs.value.selectedId)
+        openNewTab()
+        ui { vm.onTrimMemory() }
+        ui { vm.select(tab) }
+        waitForText("Can't connect")
+        // The error page reports its title a little after the failure.
+        Thread.sleep(2_000)
+
+        val titles = history().filter { it.url == url }.map { it.title }
+        assertTrue(titles.toString(), titles.isNotEmpty() && titles.all { it == "EVO test home" })
+    }
+
+    @Test
+    fun frequentSitesShowTheLatestTitle() {
+        val url = server.url("/renamed")
+        val now = System.currentTimeMillis()
+        val site = runBlocking {
+            container.history.record(url, "Zebra", now - 86_400_000)
+            container.history.record(url, "Apple", now)
+            container.history.frequent(500).first().first { it.url == url }
+        }
+        assertEquals("Apple", site.title)
     }
 
     @Test

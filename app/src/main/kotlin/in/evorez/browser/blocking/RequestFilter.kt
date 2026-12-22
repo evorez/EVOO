@@ -20,6 +20,12 @@ class PageContext(@Volatile var policy: EffectivePolicy) {
     /** The main-frame URL currently being fetched; it may still turn out to be a download. */
     @Volatile var pending: String? = null
 
+    /** The document loaded, so titles it sets from now on belong in history. */
+    var loaded = false
+
+    /** The load failed; what follows is the engine's error page, not a visit. */
+    var failed = false
+
     val ads = AtomicInteger()
     val trackers = AtomicInteger()
 
