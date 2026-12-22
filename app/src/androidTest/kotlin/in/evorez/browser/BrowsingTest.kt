@@ -7,6 +7,7 @@ import androidx.test.filters.LargeTest
 import `in`.evorez.browser.browser.SessionFiles
 import `in`.evorez.browser.navigation.UrlDisplay
 import java.net.ServerSocket
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -28,7 +29,8 @@ class BrowsingTest : BrowserTest() {
     @Test
     fun linksNavigateAndAreRecordedInHistory() {
         load("/home", "EVO test home")
-        ui { vm.session.value!!.evaluate("document.getElementById('next').click()") {} }
+        // A real tap: pages left by script without one are skipped by Back, as in Chrome.
+        tapElement("next")
         waitForTitle("Second page")
 
         back()
@@ -76,5 +78,8 @@ class BrowsingTest : BrowserTest() {
         waitForText("Can't connect")
         screenshot("04-error-page")
         assertTrue(vm.tabs.value.selected?.url.orEmpty().startsWith(url))
+        // A page that never loaded isn't a visit.
+        Thread.sleep(1_000)
+        assertFalse(history().any { it.url.startsWith(url) })
     }
 }

@@ -61,6 +61,11 @@ class TestServer : Closeable {
         "/home" -> page("EVO test home", "<h1>Home</h1><p><a id=\"next\" href=\"/second\">Next page</a></p>")
         "/second" -> page("Second page", "<h1>Second page</h1><p>You followed a link.</p>")
         "/article" -> page("The quiet science of tides", ARTICLE)
+        "/files" -> page(
+            "Files",
+            "<p><a id=\"popup\" target=\"_blank\" href=\"/report.txt\">Report in a new tab</a></p>" +
+                "<p style=\"margin-top:48px\"><a id=\"direct\" href=\"/report.txt\">Report here</a></p>",
+        )
         "/ads" -> page(
             "Ads page",
             "<h1>Ads</h1><img src=\"https://doubleclick.net/pixel.gif\">" +

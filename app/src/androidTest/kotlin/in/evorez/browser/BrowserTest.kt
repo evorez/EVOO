@@ -3,6 +3,10 @@ package `in`.evorez.browser
 import android.Manifest
 import android.graphics.Bitmap
 import android.os.Build
+import android.view.View
+import android.view.ViewGroup
+import android.webkit.WebView
+import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -16,24 +20,33 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.rule.GrantPermissionRule
+import androidx.test.uiautomator.UiDevice
 import `in`.evorez.browser.browser.BrowserViewModel
 import `in`.evorez.browser.model.DownloadRecord
 import `in`.evorez.browser.model.HistoryEntry
 import java.io.File
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import org.json.JSONArray
 import org.junit.After
 import org.junit.Before
 import org.junit.Rule
 import org.junit.rules.TestRule
+import org.junit.rules.Timeout
 
 /** Drives the real app on a device against [TestServer]. */
 abstract class BrowserTest {
+    /** A hung test fails with its stack trace instead of stalling the whole run. */
+    @get:Rule(order = -1)
+    val timeout: TestRule = Timeout(4, TimeUnit.MINUTES)
+
     @get:Rule(order = 0)
-    val permissions: TestRule = if (Build.VERSION.SDK_INT >= 33) {
-        GrantPermissionRule.grant(Manifest.permission.POST_NOTIFICATIONS)
-    } else {
-        TestRule { base, _ -> base }
+    val permissions: TestRule = when {
+        Build.VERSION.SDK_INT >= 33 -> GrantPermissionRule.grant(Manifest.permission.POST_NOTIFICATIONS)
+        // Before Android 10, saving a download needs storage access.
+        Build.VERSION.SDK_INT <= 28 -> GrantPermissionRule.grant(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+        else -> TestRule { base, _ -> base }
     }
 
     @get:Rule(order = 1)
@@ -74,7 +87,59 @@ abstract class BrowserTest {
 
     protected fun pageTitle(): String = vm.session.value?.state?.value?.title.orEmpty()
 
-    protected fun waitForTitle(title: String) = waitFor("a page titled \"$title\" (now \"${pageTitle()}\")") { pageTitle() == title }
+    protected fun waitForTitle(title: String) {
+        try {
+            waitFor("a page titled \"$title\"") { pageTitle() == title }
+        } catch (e: ComposeTimeoutException) {
+            val tab = vm.tabs.value.selected
+            val page = vm.session.value?.state?.value
+            throw AssertionError("No page titled \"$title\". Tab: ${tab?.title} ${tab?.url}; page: ${page?.title} ${page?.url}", e)
+        }
+    }
+
+    /** Runs [script] in the current page and returns its result as JSON. */
+    protected fun evaluate(script: String): String {
+        var result: String? = null
+        var done = false
+        ui {
+            vm.session.value!!.evaluate(script) {
+                result = it
+                done = true
+            }
+        }
+        waitFor("a script result") { done }
+        return result.orEmpty()
+    }
+
+    /** A real touch on an element of the page, so that the page sees a user gesture. */
+    protected fun tapElement(id: String) {
+        waitFor("the page to load") { vm.session.value?.state?.value?.loading == false }
+        // A software renderer can be slow to draw the first frame, and touches before it are dropped.
+        Thread.sleep(1_000)
+        val box = JSONArray(
+            evaluate(
+                "(function(){var r=document.getElementById('$id').getBoundingClientRect();" +
+                    "return [r.left+r.width/2,r.top+r.height/2,window.innerWidth]})()",
+            ),
+        )
+        var x = 0
+        var y = 0
+        ui {
+            val page = checkNotNull(findWebView(activity.window.decorView)) { "No page is on screen" }
+            val origin = IntArray(2).also(page::getLocationOnScreen)
+            val scale = page.width / box.getDouble(2)
+            x = origin[0] + (box.getDouble(0) * scale).toInt()
+            y = origin[1] + (box.getDouble(1) * scale).toInt()
+        }
+        UiDevice.getInstance(InstrumentationRegistry.getInstrumentation()).click(x, y)
+        compose.waitForIdle()
+    }
+
+    private fun findWebView(view: View): WebView? = when {
+        view is WebView && view.isShown && view.width > 0 -> view
+        view is ViewGroup -> (0 until view.childCount).firstNotNullOfOrNull { findWebView(view.getChildAt(it)) }
+        else -> null
+    }
 
     /** Loads [path] from the test server in the current tab. */
     protected fun load(path: String, title: String) {
@@ -126,8 +191,10 @@ abstract class BrowserTest {
     /** Saved as additional test output, which the build pulls off the device. */
     protected fun screenshot(name: String) {
         compose.waitForIdle()
-        // Give the WebView a moment to paint what it has loaded.
-        Thread.sleep(700)
+        // Let the page finish loading, then give the WebView a moment to paint it.
+        val deadline = System.currentTimeMillis() + 10_000
+        while (vm.session.value?.state?.value?.loading == true && System.currentTimeMillis() < deadline) Thread.sleep(100)
+        Thread.sleep(1_000)
         val directory = InstrumentationRegistry.getArguments().getString("additionalTestOutputDir") ?: return
         val bitmap = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot() ?: return
         File(directory, "$name-api${Build.VERSION.SDK_INT}.png").outputStream().use {

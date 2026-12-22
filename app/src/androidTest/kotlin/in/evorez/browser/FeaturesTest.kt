@@ -24,6 +24,8 @@ class FeaturesTest : BrowserTest() {
         val url = server.url("/report.txt")
         ui { vm.load(url) }
         waitFor("the download prompt") { vm.prompts.any { it is Prompt.Download } }
+        // The file didn't become a page: the new tab still shows the new tab page.
+        waitFor("the new tab page") { UrlDisplay.isNewTab(vm.tabs.value.selected?.url.orEmpty()) }
         screenshot("07-download-prompt")
         compose.onNode(hasText("Download") and hasClickAction()).performClick()
         waitFor("the finished download") {
@@ -33,6 +35,31 @@ class FeaturesTest : BrowserTest() {
         tap("Downloads")
         waitForText("evo-report")
         screenshot("08-downloads")
+    }
+
+    @Test
+    fun downloadLinksKeepThePageAndTheirPrompt() {
+        load("/files", "Files")
+        val page = server.url("/files")
+        val tab = vm.tabs.value.selectedId
+        val count = vm.tabs.value.tabs.size
+
+        // A link that opens a new tab: the tab closes again, and the question stays.
+        tapElement("popup")
+        waitFor("the download prompt") { vm.prompts.any { it is Prompt.Download } }
+        waitFor("the extra tab to close") { vm.tabs.value.tabs.size == count && vm.tabs.value.selectedId == tab }
+        cancelDownload()
+
+        tapElement("direct")
+        waitFor("the download prompt") { vm.prompts.any { it is Prompt.Download } }
+        waitFor("the page to stay") { vm.tabs.value.selected?.url == page && pageTitle() == "Files" }
+        cancelDownload()
+    }
+
+    private fun cancelDownload() {
+        compose.onNode(hasText("Cancel") and hasClickAction()).performClick()
+        compose.waitForIdle()
+        waitFor("the prompt to close") { vm.prompts.none { it is Prompt.Download } }
     }
 
     @Test

@@ -1,5 +1,6 @@
 package `in`.evorez.browser
 
+import android.view.WindowManager
 import android.webkit.WebView
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.LargeTest
@@ -15,12 +16,15 @@ import org.junit.runner.RunWith
 class PrivacyTest : BrowserTest() {
     @Test
     fun privateTabsLeaveNoHistory() {
+        assumeTrue("This WebView has no separate profiles", container.engine.capabilities.privateProfiles)
         val normal = server.url("/second?normal=${System.nanoTime()}")
         ui { vm.load(normal) }
         waitForTitle("Second page")
         waitFor("the normal visit to be recorded") { history().any { it.url == normal } }
 
         openNewTab(private = true)
+        // Private tabs block screenshots by default, so this one comes out black.
+        waitFor("screenshot blocking") { screenIsSecure() }
         screenshot("05-private-tab")
         val secret = server.url("/second?private=${System.nanoTime()}")
         ui { vm.load(secret) }
@@ -28,6 +32,15 @@ class PrivacyTest : BrowserTest() {
         // History is written asynchronously; allow the same time the normal visit needed, and more.
         Thread.sleep(2_000)
         assertFalse(history().any { it.url == secret })
+
+        openNewTab(private = false)
+        waitFor("screenshots to be allowed again") { !screenIsSecure() }
+    }
+
+    private fun screenIsSecure(): Boolean {
+        var secure = false
+        ui { secure = activity.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0 }
+        return secure
     }
 
     @Test
