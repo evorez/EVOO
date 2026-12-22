@@ -14,6 +14,7 @@
 * EVO stops WebView from sending its package name to websites
   (`X-Requested-With`) where the installed WebView allows it.
 * Pop-ups need a user gesture. A page that keeps opening dialogs can be muted.
+* A file picker can't hand a page EVO's own private files, whatever it returns.
 * Cleartext HTTP is permitted, as a browser must, but addresses are upgraded to
   HTTPS first (see Protection levels in [PRIVACY.md](PRIVACY.md)).
 
@@ -42,8 +43,9 @@ name a specific component, and cannot carry `file:` or `content:` data.
 ## On the device
 
 * The optional app lock and private-tab lock use the system biometric or screen
-  lock prompt. They guard the interface; data at rest is protected by Android's
-  own storage encryption.
+  lock prompt. EVO locks again when you leave it, or two minutes after you leave
+  it from its own file picker or camera. The locks guard the interface; data at
+  rest is protected by Android's own storage encryption.
 * Private tabs block screenshots and recent-apps previews by default.
 * Android auto-backup is disabled.
 * The only exported component is the main activity, which accepts `http(s)` links,
@@ -56,7 +58,8 @@ Backups contain settings, bookmarks, site settings and, if you choose, history
 and open normal tabs. They **never** include cookies, site storage, passwords or
 private tabs. With a password they are encrypted with AES-256-GCM, using a key
 derived by PBKDF2-HMAC-SHA256 with 600,000 iterations. A SHA-256 checksum
-detects damaged files.
+detects damaged files. Restoring keeps only `http(s)` bookmarks, history,
+shortcuts, search engines and tabs.
 
 ## Passwords
 
