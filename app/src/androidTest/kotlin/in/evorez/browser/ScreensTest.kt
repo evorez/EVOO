@@ -40,6 +40,18 @@ class ScreensTest : BrowserTest() {
         }
     }
 
+    /** The licence text and notices travel inside the app. */
+    @Test
+    fun aboutShowsTheLicence() {
+        openMenu()
+        tap("Settings")
+        tap("About EVO")
+        tap("Apache License 2.0")
+        waitForText("TERMS AND CONDITIONS")
+        waitForText("Barcode4J")
+        screenshot("17-licence")
+    }
+
     @Test
     fun settingsShowWhetherEvoIsTheDefaultBrowser() {
         assumeTrue("Browser roles need Android 10", Build.VERSION.SDK_INT >= 29)
