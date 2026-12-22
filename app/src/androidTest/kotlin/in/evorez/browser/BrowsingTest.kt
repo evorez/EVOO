@@ -2,6 +2,7 @@ package `in`.evorez.browser
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.LargeTest
 import `in`.evorez.browser.browser.SessionFiles
@@ -20,6 +21,10 @@ class BrowsingTest : BrowserTest() {
         screenshot("01-new-tab")
         typeAddress(server.url("/home"))
         waitForTitle("EVO test home")
+        // The toolbar is out of the way while the keyboard is up, and comes back with the page.
+        waitFor("the toolbar") {
+            compose.onAllNodesWithContentDescription("Address:", substring = true).fetchSemanticsNodes().isNotEmpty()
+        }
         screenshot("02-page")
 
         back()

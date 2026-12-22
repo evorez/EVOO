@@ -20,6 +20,7 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.rule.GrantPermissionRule
+import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
 import `in`.evorez.browser.browser.BrowserViewModel
 import `in`.evorez.browser.model.DownloadRecord
@@ -62,6 +63,8 @@ abstract class BrowserTest {
 
     @Before
     fun prepare() {
+        // A "System UI isn't responding" dialog from before the run would swallow every touch.
+        UiDevice.getInstance(InstrumentationRegistry.getInstrumentation()).findObject(By.res("android", "aerr_wait"))?.click()
         server = TestServer()
         waitFor("the session to be restored") { vm.restored }
         openNewTab()

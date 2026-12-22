@@ -3,6 +3,9 @@
 # are streamed to a file, so a hung run still shows where it stopped.
 set -uo pipefail
 
+# A slow emulator's System UI often "isn't responding" just after boot, and that dialog
+# would cover the app for the whole run. With dialogs hidden, the culprit is restarted.
+adb shell settings put global hide_error_dialogs 1 || true
 adb logcat -c || true
 adb logcat -v time 'TestRunner:I' 'AndroidRuntime:E' 'ActivityManager:E' 'chromium:E' '*:S' > testlog.txt 2>/dev/null &
 follower=$!
