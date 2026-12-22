@@ -1,6 +1,7 @@
 package `in`.evorez.browser.browser
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.app.Application
 import android.content.Context
 import android.content.Intent
@@ -18,10 +19,10 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import `in`.evorez.browser.EvoApplication
+import `in`.evorez.browser.blocker.BlockCategory
 import `in`.evorez.browser.blocking.Cosmetics
 import `in`.evorez.browser.blocking.PageContext
 import `in`.evorez.browser.blocking.RequestFilter
-import `in`.evorez.browser.blocker.BlockCategory
 import `in`.evorez.browser.downloads.DangerousFiles
 import `in`.evorez.browser.downloads.FileNames
 import `in`.evorez.browser.engine.ContextTarget
@@ -168,6 +169,8 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     private val pendingTrackers = AtomicLong()
     private val pendingUpgrades = AtomicLong()
 
+    // The activity while one is attached; detach() puts the application back.
+    @SuppressLint("StaticFieldLeak")
     private var hostContext: Context = application
     private var bridge: ActivityBridge? = null
     private var started = false

@@ -5,7 +5,6 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
-import android.net.Uri
 import android.print.PrintManager
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -26,7 +25,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.pm.ShortcutInfoCompat
 import androidx.core.content.pm.ShortcutManagerCompat
+import androidx.core.graphics.createBitmap
 import androidx.core.graphics.drawable.IconCompat
+import androidx.core.net.toUri
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.WriterException
@@ -73,7 +74,7 @@ fun savePageArchive(context: Context, container: AppContainer, session: EngineSe
 fun pinShortcut(context: Context, url: String, title: String): Boolean {
     if (!ShortcutManagerCompat.isRequestPinShortcutSupported(context)) return false
     val label = title.ifBlank { hostOf(url) ?: url }
-    val intent = Intent(context, MainActivity::class.java).setAction(Intent.ACTION_VIEW).setData(Uri.parse(url))
+    val intent = Intent(context, MainActivity::class.java).setAction(Intent.ACTION_VIEW).setData(url.toUri())
     val shortcut = ShortcutInfoCompat.Builder(context, "site-" + url.hashCode())
         .setShortLabel(label.take(24))
         .setLongLabel(label.take(80))
@@ -88,7 +89,7 @@ private fun monogram(url: String, label: String): Bitmap {
     val letter = host.firstOrNull { it.isLetterOrDigit() }?.uppercaseChar()?.toString() ?: "E"
     val hue = ((host.hashCode() and 0x7fffffff) % 360).toFloat()
     val size = 432
-    val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+    val bitmap = createBitmap(size, size)
     val canvas = Canvas(bitmap)
     canvas.drawColor(android.graphics.Color.HSVToColor(floatArrayOf(hue, 0.35f, 0.35f)))
     val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {

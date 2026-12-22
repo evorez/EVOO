@@ -8,6 +8,7 @@ import android.content.ClipData
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
+import android.graphics.Rect
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -18,19 +19,31 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.annotation.RequiresApi
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.lifecycleScope
 import `in`.evorez.browser.browser.ActivityBridge
 import `in`.evorez.browser.browser.BrowserViewModel
 import `in`.evorez.browser.engine.FileChooserRequest
 import `in`.evorez.browser.media.MediaPlaybackService
 import `in`.evorez.browser.ui.EvoRoot
 import java.io.File
+import kotlin.math.min
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 
 class MainActivity : FragmentActivity(), ActivityBridge {
     private val viewModel: BrowserViewModel by viewModels()
@@ -76,6 +89,7 @@ class MainActivity : FragmentActivity(), ActivityBridge {
         viewModel.start(freshTask = savedInstanceState == null, intent = intent.takeIf { savedInstanceState == null })
         handleShortcutActions(intent)
         setContent { EvoRoot(viewModel, this) }
+        if (Build.VERSION.SDK_INT >= 31) keepPictureInPictureParamsCurrent()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -127,6 +141,8 @@ class MainActivity : FragmentActivity(), ActivityBridge {
 
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
+        // Android 12+ enters on its own; see keepPictureInPictureParamsCurrent().
+        if (Build.VERSION.SDK_INT >= 31) return
         val fullscreen = viewModel.fullscreen ?: return
         if (!container.settings.autoPictureInPicture || !packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) return
         val media = fullscreen.session.state.value.media
@@ -134,13 +150,49 @@ class MainActivity : FragmentActivity(), ActivityBridge {
     }
 
     fun enterPip(width: Int, height: Int) {
+        runCatching { enterPictureInPictureMode(pipParams(width, height).build()) }
+    }
+
+    private fun pipParams(width: Int, height: Int): PictureInPictureParams.Builder {
         val ratio = if (width > 0 && height > 0) Rational(width, height) else Rational(16, 9)
         val clamped = when {
             ratio.toFloat() > 2.39f -> Rational(239, 100)
             ratio.toFloat() < 1 / 2.39f -> Rational(100, 239)
             else -> ratio
         }
-        runCatching { enterPictureInPictureMode(PictureInPictureParams.Builder().setAspectRatio(clamped).build()) }
+        return PictureInPictureParams.Builder().setAspectRatio(clamped)
+    }
+
+    /** Lets Android 12+ slide a playing fullscreen video into picture-in-picture as the user goes home. */
+    @RequiresApi(31)
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private fun keepPictureInPictureParamsCurrent() {
+        if (!packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) return
+        val enabled = container.settingsOrNull.filterNotNull().map { it.autoPictureInPicture }
+        lifecycleScope.launch {
+            snapshotFlow { viewModel.fullscreen }
+                .flatMapLatest { fullscreen -> fullscreen?.session?.state?.map { it.media } ?: flowOf(null) }
+                .combine(enabled) { media, on -> media?.takeIf { on && it.playing && it.isVideo }?.let { it.width to it.height } }
+                .distinctUntilChanged()
+                .collect { video ->
+                    val (width, height) = video ?: (0 to 0)
+                    val params = pipParams(width, height).setAutoEnterEnabled(video != null)
+                    if (video != null) videoBounds(width, height)?.let(params::setSourceRectHint)
+                    runCatching { setPictureInPictureParams(params.build()) }
+                }
+        }
+    }
+
+    /** Where a fullscreen video sits once it is letterboxed into the window. */
+    private fun videoBounds(width: Int, height: Int): Rect? {
+        val view = window.decorView
+        if (width <= 0 || height <= 0 || view.width == 0 || view.height == 0) return null
+        val scale = min(view.width.toFloat() / width, view.height.toFloat() / height)
+        val w = (width * scale).toInt()
+        val h = (height * scale).toInt()
+        val left = (view.width - w) / 2
+        val top = (view.height - h) / 2
+        return Rect(left, top, left + w, top + h)
     }
 
     override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {

@@ -30,6 +30,7 @@ import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.core.net.toUri
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import `in`.evorez.browser.BuildConfig
 import `in`.evorez.browser.backup.BackupCodec
@@ -193,7 +194,7 @@ private fun AddResolver(onDismiss: () -> Unit, onAdd: (DnsProfile) -> Unit) {
 }
 
 private fun folderName(tree: String): String = runCatching {
-    DocumentsContract.getTreeDocumentId(Uri.parse(tree)).substringAfter(':').ifEmpty { "Storage root" }
+    DocumentsContract.getTreeDocumentId(tree.toUri()).substringAfter(':').ifEmpty { "Storage root" }
 }.getOrDefault("Chosen folder")
 
 @Suppress("UnusedReceiverParameter")
@@ -203,7 +204,7 @@ internal fun ColumnScope.DownloadSettings(settings: BrowserSettings, update: Upd
     val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
 
     fun release(tree: String?) {
-        if (tree != null) runCatching { context.contentResolver.releasePersistableUriPermission(Uri.parse(tree), flags) }
+        if (tree != null) runCatching { context.contentResolver.releasePersistableUriPermission(tree.toUri(), flags) }
     }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult

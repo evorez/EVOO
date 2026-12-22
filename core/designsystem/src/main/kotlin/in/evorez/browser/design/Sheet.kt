@@ -36,9 +36,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -69,6 +69,8 @@ fun EvoSheet(
         }
     }
     LaunchedEffect(Unit) { offset.animateTo(0f, motion.spatial(0.001f)) }
+    // Read outside the dialog: inside it, the window is only as tall as the sheet.
+    val windowHeight = LocalWindowInfo.current.containerSize.height
 
     Dialog(
         onDismissRequest = dismiss,
@@ -86,7 +88,7 @@ fun EvoSheet(
                 window.attributes = window.attributes.apply { blurBehindRadius = with(density) { glass.blur.roundToPx() } }
             }
         }
-        val maxHeight = (LocalConfiguration.current.screenHeightDp * 0.86f).dp
+        val maxHeight = with(density) { (windowHeight * 0.86f).toDp() }
         val draggable = rememberDraggableState { delta ->
             scope.launch { offset.snapTo((offset.value + delta / height).coerceIn(0f, 1f)) }
         }

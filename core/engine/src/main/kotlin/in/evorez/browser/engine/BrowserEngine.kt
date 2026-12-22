@@ -228,6 +228,9 @@ interface DocumentView {
     /** Scroll progress from 0 to 1. */
     var onScroll: ((Float) -> Unit)?
 
+    /** Called when the renderer process died. The view is already destroyed and unusable. */
+    var onGone: (() -> Unit)?
+
     /** [baseUrl] resolves fragment links; the document itself is never fetched from it. */
     fun load(html: String, baseUrl: String)
     fun destroy()

@@ -1,5 +1,6 @@
 package `in`.evorez.browser.engine.webview
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
@@ -69,6 +70,9 @@ class WebViewEngine(context: Context) : BrowserEngine {
         return WebViewSession(this, context, profile, config, delegate)
     }
 
+    // Every profile call below is reached only when MULTI_PROFILE is supported
+    // (see `capabilities.privateProfiles`), which lint can't follow.
+    @SuppressLint("RequiresFeature")
     internal fun bindPrivateProfile(webView: WebView) {
         WebViewCompat.setProfile(webView, privateProfileName)
         if (!privateProfileUsed) {
@@ -78,11 +82,13 @@ class WebViewEngine(context: Context) : BrowserEngine {
         }
     }
 
+    @SuppressLint("RequiresFeature")
     internal fun cookieManager(profile: ProfileKind): CookieManager = when (profile) {
         ProfileKind.NORMAL -> CookieManager.getInstance()
         ProfileKind.PRIVATE -> ProfileStore.getInstance().getOrCreateProfile(privateProfileName).cookieManager
     }
 
+    @SuppressLint("RequiresFeature")
     override fun endPrivateSession() {
         if (!privateProfileUsed || !capabilities.privateProfiles) return
         val profile = ProfileStore.getInstance().getOrCreateProfile(privateProfileName)
@@ -95,6 +101,7 @@ class WebViewEngine(context: Context) : BrowserEngine {
         privateProfileUsed = false
     }
 
+    @SuppressLint("RequiresFeature")
     private fun deleteStalePrivateProfiles() {
         if (!capabilities.privateProfiles) return
         val store = ProfileStore.getInstance()

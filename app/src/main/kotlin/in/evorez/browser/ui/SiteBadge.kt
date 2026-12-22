@@ -18,7 +18,7 @@ import `in`.evorez.browser.model.hostOf
 
 /** A lettered tile standing in for a site icon; EVO doesn't fetch favicons from third parties. */
 @Composable
-fun SiteBadge(url: String, title: String, size: Dp = 40.dp, modifier: Modifier = Modifier) {
+fun SiteBadge(url: String, title: String, modifier: Modifier = Modifier, size: Dp = 40.dp) {
     val host = hostOf(url)?.removePrefix("www.") ?: title
     val letter = host.firstOrNull { it.isLetterOrDigit() }?.uppercaseChar()?.toString() ?: "•"
     val hue = ((host.hashCode() and 0x7fffffff) % 360).toFloat()

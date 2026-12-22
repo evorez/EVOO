@@ -3,7 +3,7 @@ package `in`.evorez.browser.browser
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.net.Uri
+import androidx.core.net.toUri
 
 /** Turns non-web links (tel:, mailto:, intent:, app schemes) into safe intents. */
 object ExternalLinks {
@@ -19,7 +19,7 @@ object ExternalLinks {
                     parsed.removeExtra("browser_fallback_url")
                 }
             } else {
-                Intent(Intent.ACTION_VIEW, Uri.parse(url))
+                Intent(Intent.ACTION_VIEW, url.toUri())
             }
         }.getOrNull() ?: return Target(null, null, null)
 

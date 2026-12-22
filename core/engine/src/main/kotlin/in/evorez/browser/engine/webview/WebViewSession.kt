@@ -235,6 +235,8 @@ internal class WebViewSession(
         mutableFind.value = FindResult()
     }
 
+    // mediaReply only exists when WEB_MESSAGE_LISTENER is supported.
+    @SuppressLint("RequiresFeature")
     override fun sendMediaCommand(command: String) {
         mediaReply?.postMessage(command)
     }
@@ -316,7 +318,7 @@ internal class WebViewSession(
         webView.pullListener = null
         webView.stopLoading()
         webView.webChromeClient = null
-        webView.webViewClient = WebViewClient()
+        webView.webViewClient = DetachedClient()
         webView.setDownloadListener(null)
         if (profile == ProfileKind.PRIVATE) {
             webView.clearCache(true)
@@ -419,6 +421,11 @@ internal class WebViewSession(
             }
             else -> false
         }
+    }
+
+    /** Stands in while a session is torn down, so a dying renderer can't take the app with it. */
+    private class DetachedClient : WebViewClient() {
+        override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail) = true
     }
 
     private inner class Client : WebViewClient() {

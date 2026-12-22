@@ -2,6 +2,8 @@ package `in`.evorez.browser.engine.webview
 
 import android.graphics.Color
 import android.view.View
+import android.view.ViewGroup
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
@@ -18,7 +20,9 @@ internal class WebViewDocument(
 ) : DocumentView {
     override val view: View get() = webView
     override var onScroll: ((Float) -> Unit)? = null
+    override var onGone: (() -> Unit)? = null
 
+    private var destroyed = false
     private var baseUrl = ""
     private var progress = 0f
 
@@ -50,6 +54,13 @@ internal class WebViewDocument(
                 val info = ResourceRequest(request.url.toString(), request.method ?: "GET", false, request.requestHeaders ?: emptyMap())
                 return if (intercept(info) == InterceptDecision.Block) WebViewEngine.blockedResponse() else null
             }
+
+            override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+                val gone = onGone
+                destroy()
+                gone?.invoke()
+                return true
+            }
         }
         webView.setOnScrollChangeListener { _, _, scrollY, _, _ ->
             val range = scrollRange()
@@ -64,12 +75,17 @@ internal class WebViewDocument(
     private fun scrollRange(): Float = webView.contentHeight * webView.scale - webView.height
 
     override fun load(html: String, baseUrl: String) {
+        if (destroyed) return
         this.baseUrl = baseUrl
         webView.loadDataWithBaseURL(baseUrl, html, "text/html", "utf-8", null)
     }
 
     override fun destroy() {
+        if (destroyed) return
+        destroyed = true
         onScroll = null
+        onGone = null
+        (webView.parent as? ViewGroup)?.removeView(webView)
         webView.stopLoading()
         webView.destroy()
     }

@@ -10,6 +10,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -243,7 +244,7 @@ internal fun ClearableData.describe() = when (this) {
 private fun ClearDataSheet(onDismiss: () -> Unit) {
     val scope = app
     var selected by remember { mutableStateOf(setOf(ClearableData.HISTORY, ClearableData.COOKIES, ClearableData.CACHE)) }
-    var hours by remember { mutableStateOf(0) }
+    var hours by remember { mutableIntStateOf(0) }
     EvoSheet("Clear browsing data", onDismiss) { dismiss ->
         SectionHeader("Clear browsing data")
         ChoiceRow("History from", listOf(1, 24, 24 * 7, 0), hours, { if (it == 0) "All time" else if (it == 1) "Last hour" else if (it == 24) "Last day" else "Last week" }) {

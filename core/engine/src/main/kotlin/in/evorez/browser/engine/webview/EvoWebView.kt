@@ -14,6 +14,7 @@ import kotlin.math.abs
  * root scroller itself is at the top, so inner scrollers are not hijacked) and the
  * no-personalised-learning keyboard flag for private tabs.
  */
+@SuppressLint("ViewConstructor") // Only ever created in code.
 internal class EvoWebView(context: Context, private val incognito: Boolean) : WebView(context) {
     var scrollListener: ((scrollY: Int, delta: Int) -> Unit)? = null
     var pullListener: ((distance: Float, released: Boolean) -> Unit)? = null

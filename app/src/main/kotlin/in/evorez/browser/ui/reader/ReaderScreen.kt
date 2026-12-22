@@ -156,6 +156,10 @@ fun ReaderScreen(savedId: String?) {
     val readAloud = remember { ReadAloud(context) }
     DisposableEffect(Unit) {
         document.onScroll = { progress = it }
+        document.onGone = {
+            vm.message = UiMessage("The reader stopped working. Open it again.")
+            scope.nav.back()
+        }
         onDispose {
             document.destroy()
             readAloud.shutdown()

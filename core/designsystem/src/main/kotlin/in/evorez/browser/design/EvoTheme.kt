@@ -119,7 +119,7 @@ fun EvoTheme(settings: BrowserSettings, content: @Composable () -> Unit) {
     }
     var colors = EvoPalette.colors(settings.theme, settings.accent, systemDark, settings.highContrast)
     val dynamic = settings.theme == ThemeId.SYSTEM && Build.VERSION.SDK_INT >= 31
-    val scheme = if (dynamic && Build.VERSION.SDK_INT >= 31) {
+    val scheme = if (dynamic) {
         val s = if (colors.isDark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
         colors = colors.copy(
             background = s.surface, surface = s.surfaceContainer, surfaceRaised = s.surfaceContainerHigh,

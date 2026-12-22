@@ -1,6 +1,7 @@
 package `in`.evorez.browser.design
 
 import android.os.Build
+import androidx.annotation.ChecksSdkIntAtLeast
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
@@ -86,5 +87,6 @@ object EvoPalette {
     }
 
     /** Android 12+ wallpaper colours for the System Adaptive theme. */
+    @ChecksSdkIntAtLeast(api = Build.VERSION_CODES.S)
     fun dynamicAvailable() = Build.VERSION.SDK_INT >= 31
 }

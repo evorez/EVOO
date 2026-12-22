@@ -9,6 +9,7 @@ import android.provider.DocumentsContract
 import android.provider.MediaStore
 import android.provider.OpenableColumns
 import androidx.core.content.FileProvider
+import androidx.core.net.toUri
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
@@ -72,7 +73,7 @@ object DownloadTargets {
     fun create(context: Context, treeUri: String?, fileName: String, mimeType: String): DownloadTarget {
         val resolver = context.contentResolver
         if (treeUri != null) {
-            val tree = Uri.parse(treeUri)
+            val tree = treeUri.toUri()
             val parent = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
             val created = runCatching { DocumentsContract.createDocument(resolver, parent, mimeType, fileName) }.getOrNull()
                 ?: throw IOException("Cannot write to the chosen folder. Pick it again in Settings.")
@@ -98,7 +99,7 @@ object DownloadTargets {
 
     /** Reopens a partially written destination, or null when it no longer exists. */
     fun existing(context: Context, location: String, fileName: String): DownloadTarget? {
-        val uri = Uri.parse(location)
+        val uri = location.toUri()
         if (uri.scheme == "file") {
             val file = File(uri.path ?: return null)
             return if (file.isFile) FileTarget(context, file) else null
@@ -111,7 +112,7 @@ object DownloadTargets {
 
     /** A URI other apps can be granted access to. */
     fun shareableUri(context: Context, location: String): Uri {
-        val uri = Uri.parse(location)
+        val uri = location.toUri()
         return if (uri.scheme == "file") {
             FileProvider.getUriForFile(context, "${context.packageName}.files", File(requireNotNull(uri.path)))
         } else {
