@@ -59,6 +59,10 @@ class MainActivity : FragmentActivity(), ActivityBridge {
     var inPictureInPicture by mutableStateOf(false)
         private set
 
+    /** A link or search from another app brought the user here. */
+    var openedFromOutside by mutableStateOf(false)
+        private set
+
     // Both locks engage again after the app leaves the screen.
     var appUnlocked by mutableStateOf(false)
     var privateUnlocked by mutableStateOf(false)
@@ -96,6 +100,7 @@ class MainActivity : FragmentActivity(), ActivityBridge {
         // savedInstanceState is null for a new task, which is when "clear on exit" applies.
         viewModel.start(freshTask = savedInstanceState == null, intent = intent.takeIf { savedInstanceState == null })
         handleShortcutActions(intent)
+        openedFromOutside = savedInstanceState == null && arrivesFromOutside(intent)
         setContent { EvoRoot(viewModel, this) }
         keepPictureInPictureParamsCurrent()
         ContextCompat.registerReceiver(this, pipToggle, IntentFilter(ACTION_PIP_TOGGLE), ContextCompat.RECEIVER_NOT_EXPORTED)
@@ -104,8 +109,12 @@ class MainActivity : FragmentActivity(), ActivityBridge {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        if (arrivesFromOutside(intent)) openedFromOutside = true
         if (!handleShortcutActions(intent)) viewModel.handleIntent(intent)
     }
+
+    private fun arrivesFromOutside(intent: Intent?) = intent != null && intent.action in OUTSIDE_ACTIONS &&
+        intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0
 
     var requestedScreen by mutableStateOf<String?>(null)
 
@@ -331,5 +340,6 @@ class MainActivity : FragmentActivity(), ActivityBridge {
         const val ACTION_SHOW_DOWNLOADS = "in.evorez.browser.SHOW_DOWNLOADS"
         private const val ACTION_PIP_TOGGLE = "in.evorez.browser.PIP_TOGGLE"
         private const val PICKER_GRACE_MILLIS = 2 * 60_000L
+        private val OUTSIDE_ACTIONS = setOf(Intent.ACTION_VIEW, Intent.ACTION_SEND, Intent.ACTION_WEB_SEARCH)
     }
 }

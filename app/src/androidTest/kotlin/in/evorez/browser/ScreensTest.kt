@@ -6,6 +6,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.os.Build
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.LargeTest
 import androidx.test.platform.app.InstrumentationRegistry
@@ -106,6 +107,29 @@ class ScreensTest : BrowserTest() {
             ui { container.updateSettings { it.copy(wallpaperFile = null) } }
             waitFor("no wallpaper") { container.settings.wallpaperFile == null }
             wallpaper.delete()
+        }
+    }
+
+    @Test
+    fun theWelcomeSetsUpTheBrowserOnce() {
+        // As on a fresh install: nothing open but a new tab.
+        ui {
+            vm.closeAll(private = false)
+            vm.message = null
+            container.updateSettings { it.copy(onboardingDone = false) }
+        }
+        waitForText("Get started")
+        screenshot("30-welcome")
+        tap("Get started")
+        waitForText("Choose your look")
+        screenshot("31-welcome-look")
+        tap("Next")
+        waitForText("Start browsing")
+        screenshot("32-welcome-setup")
+        tap("Start browsing")
+        waitFor("the welcome to be done") { container.settings.onboardingDone }
+        waitFor("the browser") {
+            compose.onAllNodesWithContentDescription("Address:", substring = true).fetchSemanticsNodes().isNotEmpty()
         }
     }
 

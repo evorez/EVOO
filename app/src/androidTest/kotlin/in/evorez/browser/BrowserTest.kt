@@ -66,6 +66,9 @@ abstract class BrowserTest {
         // A "System UI isn't responding" dialog from before the run would swallow every touch.
         UiDevice.getInstance(InstrumentationRegistry.getInstrumentation()).findObject(By.res("android", "aerr_wait"))?.click()
         server = TestServer()
+        // The welcome has a test of its own; everywhere else it has been seen.
+        ui { container.updateSettings { it.copy(onboardingDone = true) } }
+        waitFor("the welcome to be done") { container.settingsOrNull.value?.onboardingDone == true }
         waitFor("the session to be restored") { vm.restored }
         openNewTab()
     }
@@ -225,6 +228,9 @@ abstract class BrowserTest {
         val deadline = System.currentTimeMillis() + 10_000
         while (vm.session.value?.state?.value?.loading == true && System.currentTimeMillis() < deadline) Thread.sleep(100)
         Thread.sleep(1_000)
+        // The test clock only draws what has changed meanwhile when asked to sync again.
+        compose.waitForIdle()
+        Thread.sleep(250)
         val directory = InstrumentationRegistry.getArguments().getString("additionalTestOutputDir") ?: return
         val bitmap = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot() ?: return
         File(directory, "$name-api${Build.VERSION.SDK_INT}.png").outputStream().use {

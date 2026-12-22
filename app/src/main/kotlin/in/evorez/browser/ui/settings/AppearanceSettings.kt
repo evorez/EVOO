@@ -371,7 +371,7 @@ private fun OtherSections(settings: BrowserSettings, update: Update) {
 
 /** The toolbar over a busy page, drawn with the settings being edited. */
 @Composable
-private fun ToolbarPreview(settings: BrowserSettings) {
+internal fun ToolbarPreview(settings: BrowserSettings) {
     val colors = Evo.colors
     val glass = glassStyle(
         settings.glass,

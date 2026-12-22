@@ -129,6 +129,7 @@ class ToolbarTest : BrowserTest() {
                 screenshot("28-style-${style.name.lowercase()}")
             }
             ui { container.updateSettings { it.copy(savedToolbar = null) } }
+            waitFor("the default toolbar") { container.settings.toolbar.style == ToolbarStyle.FLOATING }
             for (preset in GlassPreset.entries) {
                 ui { container.updateSettings { it.withGlass { preset.glass } } }
                 waitFor("the $preset glass") { container.settings.glass == preset.glass }

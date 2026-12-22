@@ -68,6 +68,9 @@ import `in`.evorez.browser.design.EvoTheme
 import `in`.evorez.browser.design.GlassSurface
 import `in`.evorez.browser.design.Glyphs
 import `in`.evorez.browser.model.BrowserSettings
+import `in`.evorez.browser.model.PillPosition
+import `in`.evorez.browser.model.ToolbarStyle
+import `in`.evorez.browser.navigation.UrlDisplay
 import `in`.evorez.browser.ui.browser.BrowserScreen
 import `in`.evorez.browser.ui.library.BookmarksScreen
 import `in`.evorez.browser.ui.library.DownloadsScreen
@@ -77,6 +80,7 @@ import `in`.evorez.browser.ui.privacy.PrivacyScreen
 import `in`.evorez.browser.ui.reader.ReaderScreen
 import `in`.evorez.browser.ui.settings.SettingsScreen
 import `in`.evorez.browser.ui.tabs.TabOverview
+import `in`.evorez.browser.ui.welcome.Welcome
 import kotlinx.coroutines.delay
 
 sealed interface Screen {
@@ -137,6 +141,12 @@ fun EvoRoot(vm: BrowserViewModel, activity: MainActivity) {
             val secure = settings.appLock || (tabs.privateMode && settings.privateScreenshotProtection)
             WindowPolicy(secure)
 
+            // Arriving through a link, or with pages already open, skips the welcome for good.
+            val skipWelcome = activity.openedFromOutside || tabs.tabs.any { !UrlDisplay.isNewTab(it.url) }
+            LaunchedEffect(settings.onboardingDone, skipWelcome) {
+                if (!settings.onboardingDone && skipWelcome) container.updateSettings { it.copy(onboardingDone = true) }
+            }
+
             LaunchedEffect(activity.requestedScreen) {
                 if (activity.requestedScreen == MainActivity.ACTION_SHOW_DOWNLOADS) {
                     nav.open(Screen.Downloads)
@@ -152,6 +162,12 @@ fun EvoRoot(vm: BrowserViewModel, activity: MainActivity) {
                     // The small window shows the video and nothing else: no pages, lists or unlock prompts.
                     activity.inPictureInPicture -> { if (fullscreen != null) FullscreenView() }
                     settings.appLock && !activity.appUnlocked -> LockScreen("EVO is locked", "Unlock EVO") { activity.appUnlocked = true }
+                    // Until the session is back, pages that would skip the welcome aren't known.
+                    !settings.onboardingDone && !skipWelcome && !vm.restored && tabs.tabs.isEmpty() -> {}
+                    !settings.onboardingDone && !skipWelcome -> {
+                        Welcome()
+                        MessageHost(Modifier.align(Alignment.BottomCenter))
+                    }
                     else -> {
                         BackHandler(enabled = nav.stack.size > 1) { nav.back() }
                         val motion = Evo.motion
@@ -324,9 +340,13 @@ private fun MessageHost(modifier: Modifier = Modifier) {
         }
     }
     val motion = Evo.motion
+    // Clear of a toolbar along the bottom, whatever its size.
+    val toolbar = settingsState().toolbar
+    val rows = if (toolbar.style == ToolbarStyle.EXPANDED && toolbar.position == PillPosition.BOTTOM) 2 else 1
     AnimatedVisibility(
         message != null,
-        modifier = modifier.navigationBarsPadding().padding(start = 16.dp, end = 16.dp, bottom = 84.dp),
+        modifier = modifier.navigationBarsPadding()
+            .padding(start = 16.dp, end = 16.dp, bottom = (toolbar.height * rows + toolbar.edgeGap + 18).dp),
         enter = fadeIn(motion.effects()) + slideInVertically(motion.offset()) { it / 2 },
         exit = fadeOut(motion.effects()) + slideOutVertically(motion.offset()) { it / 2 },
     ) {
@@ -336,7 +356,7 @@ private fun MessageHost(modifier: Modifier = Modifier) {
             shown.add(message)
         }
         val value = shown.firstOrNull() as? `in`.evorez.browser.browser.UiMessage ?: return@AnimatedVisibility
-        GlassSurface(Modifier.widthIn(max = 520.dp).semantics { liveRegion = LiveRegionMode.Polite }, cornerRadius = 22.dp) {
+        GlassSurface(Modifier.widthIn(max = 520.dp).semantics { liveRegion = LiveRegionMode.Polite }, cornerRadius = Evo.glass.corner(22.dp)) {
             Row(Modifier.padding(start = 18.dp, end = 8.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(value.text, style = Evo.type.label, color = Evo.colors.text, modifier = Modifier.weight(1f, fill = false).padding(vertical = 10.dp))
                 val label = value.actionLabel

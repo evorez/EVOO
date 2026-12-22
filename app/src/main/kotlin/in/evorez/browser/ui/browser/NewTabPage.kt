@@ -229,7 +229,7 @@ private fun SearchPill(onSearch: () -> Unit, backdrop: Backdrop?) {
             EvoIcon(Glyphs.Search, null, tint = Evo.colors.textMuted, size = 20.dp)
             Spacer(Modifier.width(12.dp))
             Text(
-                "Search with ${SearchEngines.selected(settings).name} or enter address",
+                "Search with ${SearchEngines.selected(settings).name}",
                 style = Evo.type.body, color = Evo.colors.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
         }

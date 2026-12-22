@@ -444,7 +444,7 @@ private fun PullIndicator(vm: BrowserViewModel, topInset: Dp) {
         GlassSurface(
             Modifier.offset { IntOffset(0, (fraction * with(density) { 56.dp.toPx() }).roundToInt()) - with(density) { IntOffset(0, 24.dp.roundToPx()) } }
                 .size(40.dp),
-            cornerRadius = 20.dp,
+            cornerRadius = Evo.glass.corner(20.dp),
         ) {
             CircularProgressIndicator(
                 progress = { fraction },

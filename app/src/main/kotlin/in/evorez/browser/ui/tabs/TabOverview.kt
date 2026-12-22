@@ -299,7 +299,9 @@ private fun Swipeable(vertical: Boolean, onClose: () -> Unit, modifier: Modifier
                 if (vertical) Orientation.Vertical else Orientation.Horizontal,
                 onDragStopped = { velocity ->
                     // Far enough, or flung the same way (not back towards the start).
-                    val (far, fling) = with(density) { min(size * 0.45f, 140.dp.toPx()) to 800.dp.toPx() }
+                    val (far, fling) = with(density) {
+                        min(size * 0.45f, 140.dp.toPx()) / motion.sensitivity to 800.dp.toPx() / motion.sensitivity
+                    }
                     if (abs(offset) > far || abs(velocity) > fling && velocity * offset > 0) {
                         if (enabled) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                         animate(offset, sign(offset) * size * 1.5f, velocity, motion.effects()) { value, _ -> offset = value }
@@ -332,7 +334,7 @@ private fun TabCard(
     swipeVertically: Boolean = false,
 ) {
     val title = UrlDisplay.titleOr(tab.title, tab.url)
-    val shape = RoundedCornerShape(22.dp)
+    val shape = RoundedCornerShape(Evo.glass.corner(22.dp))
     Swipeable(swipeVertically, onClose, modifier) {
         Column(
             Modifier
@@ -388,7 +390,7 @@ private fun TabRow(
             Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 10.dp, vertical = 3.dp)
-                .clip(RoundedCornerShape(18.dp))
+                .clip(RoundedCornerShape(Evo.glass.corner(18.dp)))
                 .background(if (selected) Evo.colors.accent.copy(alpha = 0.12f) else Color.Transparent)
                 .combinedClickable(role = Role.Button, onClick = onOpen, onLongClick = onActions, onLongClickLabel = "Tab actions")
                 .semantics { this.selected = selected }

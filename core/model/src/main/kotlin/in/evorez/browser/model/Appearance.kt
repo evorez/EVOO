@@ -162,7 +162,8 @@ enum class GlassPreset(val title: String, val glass: GlassSettings) {
     CLEAR(
         "Clear",
         GlassSettings(
-            transparency = 84, blurRadius = 4, tintStrength = 0, saturation = 125, refraction = 80,
+            // Enough blur and body that text behind never competes with the controls.
+            transparency = 72, blurRadius = 8, tintStrength = 0, saturation = 125, refraction = 80,
             edgeHighlight = 80, borderOpacity = 20, specular = 65,
         ),
     ),

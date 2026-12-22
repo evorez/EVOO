@@ -207,7 +207,8 @@ fun AddressField(
             )
         }
         when {
-            state.onNewTabPage -> Spacer(Modifier.width(button))
+            // Nothing to balance the search button with: the placeholder needs the room.
+            state.onNewTabPage -> Spacer(Modifier.width(8.dp))
             state.loading -> EvoIconButton(Glyphs.Close, "Stop loading", actions.stop, size = button, iconSize = 17.dp)
             else -> EvoIconButton(Glyphs.Reload, "Reload", actions.reload, size = button, iconSize = 17.dp)
         }
