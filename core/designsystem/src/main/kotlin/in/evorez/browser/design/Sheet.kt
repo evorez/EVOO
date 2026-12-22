@@ -1,0 +1,127 @@
+package `in`.evorez.browser.design
+
+import android.os.Build
+import android.view.Gravity
+import android.view.ViewGroup
+import android.view.WindowManager
+import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.paneTitle
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
+import kotlinx.coroutines.launch
+
+/**
+ * Bottom sheet in its own window. On Android 12+ the window blurs everything behind it,
+ * including web pages, using the system compositor (real blur; off in battery saver).
+ */
+@Composable
+fun EvoSheet(
+    title: String,
+    onDismiss: () -> Unit,
+    content: @Composable ColumnScope.(dismiss: () -> Unit) -> Unit,
+) {
+    val motion = Evo.motion
+    val glass = Evo.glass
+    val scope = rememberCoroutineScope()
+    val offset = remember { Animatable(1f) }
+    var height by remember { mutableFloatStateOf(1f) }
+    val dismiss: () -> Unit = {
+        scope.launch {
+            offset.animateTo(1f, motion.effects())
+            onDismiss()
+        }
+    }
+    LaunchedEffect(Unit) { offset.animateTo(0f, motion.spatial(0.001f)) }
+
+    Dialog(
+        onDismissRequest = dismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+    ) {
+        val view = LocalView.current
+        val density = LocalDensity.current
+        SideEffect {
+            val window = (view.parent as? DialogWindowProvider)?.window ?: return@SideEffect
+            window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            window.setGravity(Gravity.BOTTOM)
+            window.setDimAmount(0.32f)
+            if (Build.VERSION.SDK_INT >= 31 && glass.blurQuality != `in`.evorez.browser.model.BlurQuality.OFF) {
+                window.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+                window.attributes = window.attributes.apply { blurBehindRadius = with(density) { glass.blur.roundToPx() } }
+            }
+        }
+        val maxHeight = (LocalConfiguration.current.screenHeightDp * 0.86f).dp
+        val draggable = rememberDraggableState { delta ->
+            scope.launch { offset.snapTo((offset.value + delta / height).coerceIn(0f, 1f)) }
+        }
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.BottomCenter) {
+            Column(
+                Modifier
+                    .widthIn(max = 640.dp)
+                    .fillMaxWidth()
+                    .onSizeChanged { height = it.height.toFloat().coerceAtLeast(1f) }
+                    .graphicsLayer { translationY = offset.value * size.height }
+                    .clip(RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp))
+                    .background(Evo.colors.surface.copy(alpha = if (Build.VERSION.SDK_INT >= 31) 0.92f else 0.98f))
+                    .semantics { paneTitle = title }
+                    .navigationBarsPadding()
+                    .heightIn(max = maxHeight),
+            ) {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .draggable(
+                            draggable,
+                            Orientation.Vertical,
+                            onDragStopped = { velocity ->
+                                if (offset.value > 0.3f || velocity > 1400f) dismiss() else offset.animateTo(0f, motion.spatial(0.001f))
+                            },
+                        )
+                        .padding(vertical = 10.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(Modifier.width(38.dp).height(5.dp).clip(CircleShape).background(Evo.colors.text.copy(alpha = 0.18f)))
+                }
+                Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 12.dp)) {
+                    content(dismiss)
+                }
+            }
+        }
+    }
+}
