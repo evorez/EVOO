@@ -49,6 +49,7 @@ import `in`.evorez.browser.design.Evo
 import `in`.evorez.browser.design.EvoButton
 import `in`.evorez.browser.design.EvoDialog
 import `in`.evorez.browser.design.EvoIconButton
+import `in`.evorez.browser.design.EvoSheet
 import `in`.evorez.browser.design.EvoTextField
 import `in`.evorez.browser.design.Glyphs
 import `in`.evorez.browser.design.ListRow
@@ -541,4 +542,18 @@ internal fun ColumnScope.AboutSettings(settings: BrowserSettings, update: Update
     ListRow("ZXing core", subtitle = "Apache License 2.0")
     ListRow("Public Suffix List", subtitle = "Mozilla Public License 2.0 · publicsuffix.org")
     Note("Third-party filter lists are downloaded from their publishers under their own licences.")
+
+    // The licence asks for a copy of itself and of any notices to travel with the app.
+    val context = LocalContext.current
+    var licence by remember { mutableStateOf<String?>(null) }
+    ListRow("Apache License 2.0", subtitle = "Full text and notices", onClick = {
+        licence = listOf("NOTICE.txt", "Apache-2.0.txt").joinToString("\n") { name ->
+            context.assets.open("licenses/$name").bufferedReader().use { it.readText() }
+        }
+    })
+    licence?.let { text ->
+        EvoSheet("Apache License 2.0", onDismiss = { licence = null }) {
+            Text(text, Modifier.padding(horizontal = 20.dp), style = Evo.type.caption, color = Evo.colors.text)
+        }
+    }
 }

@@ -14,8 +14,10 @@ in the app under **Settings › About EVO**.
 | Kotlin standard library, kotlinx.coroutines, kotlinx.serialization | see catalog | Apache License 2.0 | Gradle dependencies |
 | ZXing core (QR codes) | see catalog | Apache License 2.0 | Gradle dependency |
 
-The full Apache License 2.0 text is at <https://www.apache.org/licenses/LICENSE-2.0>
-and the Mozilla Public License 2.0 at <https://mozilla.org/MPL/2.0/>.
+The full Apache License 2.0 text, and ZXing's notice for the Barcode4J code it
+contains, ship with the app (Settings › About EVO, and
+`app/src/main/assets/licenses/`). The Mozilla Public License 2.0 is
+at <https://mozilla.org/MPL/2.0/>.
 
 ## Downloaded at runtime (not redistributed)
 
