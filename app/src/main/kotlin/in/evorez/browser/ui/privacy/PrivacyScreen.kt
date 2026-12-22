@@ -21,6 +21,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.unit.dp
@@ -40,7 +41,6 @@ import `in`.evorez.browser.ui.app
 import `in`.evorez.browser.ui.settingsState
 import java.time.LocalDate
 import java.time.format.TextStyle
-import java.util.Locale
 import kotlinx.coroutines.launch
 
 @Composable
@@ -133,9 +133,10 @@ private fun compact(value: Long): String = when {
 
 @Composable
 private fun WeekChart(week: List<DailyStats>) {
+    val locale = LocalLocale.current.platformLocale
     val peak = week.maxOf { it.adsBlocked + it.trackersBlocked }.coerceAtLeast(1)
     val summary = week.joinToString {
-        "${LocalDate.ofEpochDay(it.day).dayOfWeek.getDisplayName(TextStyle.FULL, Locale.getDefault())} ${it.adsBlocked + it.trackersBlocked}"
+        "${LocalDate.ofEpochDay(it.day).dayOfWeek.getDisplayName(TextStyle.FULL, locale)} ${it.adsBlocked + it.trackersBlocked}"
     }
     Row(
         Modifier.fillMaxWidth().height(120.dp).padding(horizontal = 20.dp)
@@ -154,7 +155,7 @@ private fun WeekChart(week: List<DailyStats>) {
                     )
                 }
                 Text(
-                    LocalDate.ofEpochDay(day.day).dayOfWeek.getDisplayName(TextStyle.NARROW, Locale.getDefault()),
+                    LocalDate.ofEpochDay(day.day).dayOfWeek.getDisplayName(TextStyle.NARROW, locale),
                     style = Evo.type.caption, color = Evo.colors.textMuted,
                 )
             }

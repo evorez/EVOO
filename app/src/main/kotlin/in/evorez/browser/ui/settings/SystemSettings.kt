@@ -26,6 +26,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -415,7 +416,7 @@ internal fun ColumnScope.BackupSettings(settings: BrowserSettings, update: Updat
                 message("Backup restored")
             }
         }) {
-            val date = SimpleDateFormat("d MMM yyyy, HH:mm", Locale.getDefault()).format(Date(content.createdAt))
+            val date = SimpleDateFormat("d MMM yyyy, HH:mm", LocalLocale.current.platformLocale).format(Date(content.createdAt))
             Text(
                 "Made on $date with EVO ${content.appVersion}.\n" +
                     "${content.bookmarks.count { !it.isFolder }} bookmarks, ${content.siteSettings.size} site settings" +

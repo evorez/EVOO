@@ -52,14 +52,14 @@ def junit_results(pattern):
 
 
 def lint_issues():
-    issues = []
+    errors, warnings = [], []
     for xml in glob.glob("**/build/reports/lint-results-*.xml", recursive=True):
         for issue in ET.parse(xml).getroot().findall("issue"):
-            if issue.get("severity") in ("Error", "Fatal"):
-                location = issue.find("location")
-                where = f"{location.get('file')}:{location.get('line')}" if location is not None else "?"
-                issues.append(f"{issue.get('id')} {where.replace(os.getcwd() + '/', '')}: {issue.get('message')}"[:400])
-    return issues
+            location = issue.find("location")
+            where = f"{location.get('file')}:{location.get('line')}" if location is not None else "?"
+            line = f"{issue.get('id')} {where.replace(os.getcwd() + '/', '')}: {issue.get('message')}"[:400]
+            (errors if issue.get("severity") in ("Error", "Fatal") else warnings).append(line)
+    return errors, sorted(set(warnings))
 
 
 def main():
@@ -77,9 +77,11 @@ def main():
     if failures:
         annotate("error", f"{kind} test failures", failures[:30])
     if kind == "unit":
-        lint = lint_issues()
+        lint, lint_warnings = lint_issues()
         if lint:
             annotate("error", "lint errors", lint[:40])
+        if lint_warnings:
+            annotate("notice", f"lint warnings ({len(lint_warnings)})", lint_warnings[:60])
         apks = [f"{p.split('outputs/apk/')[1]}: {os.path.getsize(p)} bytes" for p in glob.glob("app/build/outputs/apk/**/*.apk", recursive=True)]
         if apks:
             annotate("notice", "apk sizes", sorted(apks))
