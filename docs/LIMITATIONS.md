@@ -66,5 +66,5 @@ What EVO can't do, or does only partially, and why.
 
 Automated tests run on Android emulators (API 26 and 36), not on physical
 devices. Camera, microphone and location prompts, biometric locks,
-picture-in-picture, media notifications and read-aloud are not covered by
-automated tests (see [TESTING.md](TESTING.md)).
+picture-in-picture and read aloud are not covered by automated tests (see
+[TESTING.md](TESTING.md)).

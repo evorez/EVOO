@@ -19,7 +19,7 @@ small HTTP server on the device itself, so no network is needed.
 | Class | Covers |
 |---|---|
 | `BrowsingTest` | Address bar, links, Back, history, links from other apps, session saving, error page |
-| `FeaturesTest` | Downloads (including links that open tabs), reader view, bookmarks, tab overview |
+| `FeaturesTest` | Downloads (including links that open tabs), reader view, bookmarks, tab overview, media controls after leaving the app |
 | `PrivacyTest` | Private history and cookie isolation, screenshot blocking, ad and tracker blocking |
 | `ScreensTest` | Every settings page, library screens, privacy dashboard, all themes |
 
@@ -28,7 +28,7 @@ small HTTP server on the device itself, so no network is needed.
 ```
 
 Each test is limited to four minutes. Tests that need multiple WebView profiles
-are skipped where the installed WebView lacks them.
+or playback reporting are skipped where the installed WebView lacks them.
 
 ## Continuous integration
 

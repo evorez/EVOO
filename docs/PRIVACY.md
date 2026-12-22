@@ -31,7 +31,8 @@ reliable signal that they are being closed for good.
   Sites see your IP address as with any browser.
 * **Searches** go to the search engine you select. The default is DuckDuckGo.
 * **Search suggestions** are off by default. When you turn them on, the text you
-  type in the address bar is sent to your search engine as you type.
+  type in the address bar is sent to your search engine as you type, except in
+  private tabs.
 * **Filter lists** are downloaded over HTTPS from their publishers: by default
   EasyList and EasyPrivacy. EVO re-checks a list at startup when its copy is
   more than four days old (you can turn this off) and whenever you tap update.
