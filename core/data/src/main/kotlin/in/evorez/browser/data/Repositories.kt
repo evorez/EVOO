@@ -34,6 +34,9 @@ class BookmarkRepository(private val db: EvoDatabase) {
 
     suspend fun find(url: String): Bookmark? = dao.byUrl(url)?.toModel()
 
+    /** Follows whether [url] is bookmarked. */
+    fun isBookmarked(url: String): Flow<Boolean> = dao.observeUrl(url)
+
     suspend fun add(title: String, url: String, parentId: String = BOOKMARK_ROOT, favorite: Boolean = false): Bookmark {
         val bookmark = Bookmark(UUID.randomUUID().toString(), parentId, title, url, false, dao.nextPosition(parentId), favorite, System.currentTimeMillis())
         dao.upsert(bookmark.toEntity())

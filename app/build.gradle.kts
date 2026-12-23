@@ -83,6 +83,13 @@ kotlin {
     }
 }
 
+// Hilt's processor reads Kotlin metadata, and the reader it ships with is older than this compiler.
+configurations.configureEach {
+    if (name.startsWith("hiltAnnotationProcessor") || name.startsWith("ksp")) {
+        resolutionStrategy.force(libs.kotlin.metadata)
+    }
+}
+
 dependencies {
     implementation(project(":core:model"))
     implementation(project(":core:navigation"))

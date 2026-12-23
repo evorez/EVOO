@@ -3,10 +3,15 @@ package `in`.evorez.browser
 import android.graphics.Color
 import android.os.Build
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.doubleClick
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.LargeTest
@@ -15,6 +20,7 @@ import androidx.test.uiautomator.UiDevice
 import `in`.evorez.browser.model.GlassPreset
 import `in`.evorez.browser.model.PillPosition
 import `in`.evorez.browser.model.ToolbarStyle
+import `in`.evorez.browser.ui.browser.TOOLBAR_DOT_TAG
 import kotlin.math.roundToInt
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
@@ -138,6 +144,69 @@ class ToolbarTest : BrowserTest() {
         } finally {
             ui { container.updateSettings { it.copy(savedToolbar = null, savedGlass = null) } }
         }
+    }
+
+    @Test
+    fun doubleTappingShrinksTheToolbarToADotUntilItIsTapped() {
+        load("/home", "EVO test home")
+        address().performTouchInput { doubleClick() }
+        waitFor("the dot") { compose.onAllNodesWithTag(TOOLBAR_DOT_TAG).fetchSemanticsNodes().isNotEmpty() }
+        assertTrue("The toolbar should be gone", compose.onAllNodesWithTag("toolbar").fetchSemanticsNodes().isEmpty())
+        screenshot("30-dot")
+        compose.onNodeWithTag(TOOLBAR_DOT_TAG).performTouchInput { click() }
+        waitFor("the toolbar to come back") { compose.onAllNodesWithTag("toolbar").fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    @Test
+    fun holdingTheAddressOffersToCopyAndShareIt() {
+        load("/home", "EVO test home")
+        address().performTouchInput { longClick() }
+        waitForText("Copy link")
+        waitForText("QR code")
+        screenshot("31-page-actions")
+        back()
+        waitFor("the sheet to close") { compose.onAllNodesWithText("Copy link").fetchSemanticsNodes().isEmpty() }
+    }
+
+    @Test
+    fun theToolbarStaysWhereItIsDraggedAndDocksAtTheEdges() {
+        try {
+            load("/stripes", "Stripes")
+            val start = pillBounds().first
+            carryAddress(-activity.window.decorView.height / 3f)
+            waitFor("the toolbar to float free") { container.settings.toolbar.position == PillPosition.FREE }
+            waitFor("the toolbar to stay there") { pillBounds().first < start - 200 }
+            screenshot("32-free-toolbar")
+
+            // Once free, a plain drag moves it; at the top it docks again.
+            swipeAddress(x = 0f, y = -40f)
+            waitFor("the toolbar to dock at the top") { container.settings.toolbar.position == PillPosition.TOP }
+        } finally {
+            ui { container.updateSettings { it.copy(savedToolbar = null) } }
+        }
+    }
+
+    @Test
+    fun theStarBookmarksThePageAndTheLoadTimeShows() {
+        load("/second", "Second page")
+        waitFor("the page to finish") { vm.session.value?.state?.value?.loadMillis != null }
+        compose.onNodeWithContentDescription("Add bookmark").performClick()
+        waitFor("the filled star") { compose.onAllNodesWithContentDescription("Delete bookmark").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithContentDescription("Delete bookmark").performClick()
+        waitFor("the empty star") { compose.onAllNodesWithContentDescription("Add bookmark").fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    private fun address() = compose.onNodeWithContentDescription("Address:", substring = true)
+
+    /** Holds the address, then drags it [distance] pixels down the screen. */
+    private fun carryAddress(distance: Float) {
+        address().performTouchInput {
+            down(center)
+            advanceEventTime(viewConfiguration.longPressTimeoutMillis + 100)
+            repeat(12) { moveBy(Offset(0f, distance / 12), delayMillis = 16) }
+            up()
+        }
+        compose.waitForIdle()
     }
 
     /** Swipes from the address by multiples of its size. */

@@ -172,6 +172,12 @@ internal fun ColumnScope.PrivacySettings(settings: BrowserSettings, update: Upda
         scope.nav.open(Screen.Privacy)
     })
 
+    SectionHeader("Signals")
+    SwitchRow(
+        "Ask sites not to track", settings.doNotTrack, { on -> update { it.copy(doNotTrack = on) } },
+        subtitle = "Sends Do Not Track and Global Privacy Control with pages you open. Sites decide whether to honour them",
+    )
+
     SectionHeader("Locks")
     val lockAvailable = remember { canAuthenticate(scope.activity) }
     fun toggleLock(on: Boolean, title: String, apply: BrowserSettings.(Boolean) -> BrowserSettings) {

@@ -28,12 +28,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.em
@@ -131,6 +133,18 @@ val LocalEvoMotion = staticCompositionLocalOf { EvoMotion(AnimationIntensity.FUL
 val LocalGlass = staticCompositionLocalOf { glassStyle(GlassSettings(), Color.Blue, dark = false, canBlur = true) }
 val LocalIconStroke = staticCompositionLocalOf { 1.75f }
 
+/** How much larger or smaller than usual the interface is drawn. */
+val LocalUiScale = staticCompositionLocalOf { 1f }
+
+/** Applies the interface density setting; each dialog window needs it again. */
+@Composable
+internal fun ScaledDensity(content: @Composable () -> Unit) {
+    val scale = LocalUiScale.current
+    val device = LocalContext.current.resources.displayMetrics.density
+    val current = LocalDensity.current
+    CompositionLocalProvider(LocalDensity provides Density(device * scale, current.fontScale), content = content)
+}
+
 object Evo {
     val colors: EvoColors @Composable @ReadOnlyComposable get() = LocalEvoColors.current
     val type: EvoType @Composable @ReadOnlyComposable get() = LocalEvoType.current
@@ -163,6 +177,8 @@ fun EvoTheme(settings: BrowserSettings, content: @Composable () -> Unit) {
     val systemDark = isSystemInDarkTheme()
     val reducedMotion = rememberReducedMotion()
     var colors = EvoPalette.colors(settings.theme, settings.accent, systemDark, settings.highContrast)
+    val custom = settings.customAccent?.let { Color(it) }
+    if (custom != null) colors = with(EvoPalette) { colors.withAccent(custom) }
     val dynamic = settings.theme == ThemeId.SYSTEM && Build.VERSION.SDK_INT >= 31
     val scheme = if (dynamic) {
         val s = if (colors.isDark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
@@ -171,7 +187,8 @@ fun EvoTheme(settings: BrowserSettings, content: @Composable () -> Unit) {
             text = s.onSurface, textMuted = s.onSurfaceVariant, accent = s.primary, onAccent = s.onPrimary,
             glassTint = s.surfaceContainer,
         )
-        s
+        if (custom != null) colors = with(EvoPalette) { colors.withAccent(custom) }
+        s.copy(primary = colors.accent, onPrimary = colors.onAccent)
     } else {
         val base = if (colors.isDark) darkColorScheme() else lightColorScheme()
         base.copy(
@@ -216,14 +233,17 @@ fun EvoTheme(settings: BrowserSettings, content: @Composable () -> Unit) {
         LocalEvoMotion provides motion,
         LocalGlass provides glass,
         LocalIconStroke provides stroke,
+        LocalUiScale provides settings.density.scale,
     ) {
-        MaterialTheme(
-            colorScheme = scheme,
-            typography = Typography(
-                bodyLarge = type.body, bodyMedium = type.body.copy(fontSize = 14.sp), labelLarge = type.label,
-                titleLarge = type.title, headlineSmall = type.title,
-            ),
-            content = content,
-        )
+        ScaledDensity {
+            MaterialTheme(
+                colorScheme = scheme,
+                typography = Typography(
+                    bodyLarge = type.body, bodyMedium = type.body.copy(fontSize = 14.sp), labelLarge = type.label,
+                    titleLarge = type.title, headlineSmall = type.title,
+                ),
+                content = content,
+            )
+        }
     }
 }

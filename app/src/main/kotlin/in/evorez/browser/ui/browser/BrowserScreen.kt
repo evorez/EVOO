@@ -34,6 +34,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -48,10 +49,12 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import `in`.evorez.browser.browser.BrowserViewModel
 import `in`.evorez.browser.design.Backdrop
@@ -63,6 +66,7 @@ import `in`.evorez.browser.design.rememberBackdrop
 import `in`.evorez.browser.engine.EngineSession
 import `in`.evorez.browser.model.DoubleTapAction
 import `in`.evorez.browser.model.PillPosition
+import `in`.evorez.browser.model.ToolbarPlacement
 import `in`.evorez.browser.model.ToolbarSettings
 import `in`.evorez.browser.model.ToolbarStyle
 import `in`.evorez.browser.navigation.UrlDisplay
@@ -96,6 +100,7 @@ fun BrowserScreen() {
     var menuOpen by remember { mutableStateOf(false) }
     var siteOpen by remember { mutableStateOf(false) }
     var findOpen by remember(tab?.id) { mutableStateOf(false) }
+    var addressMenu by remember { mutableStateOf(false) }
 
     val newTabPage = tab == null || UrlDisplay.isNewTab(tab.url)
     val error = tab?.let { vm.ownErrors[it.id] } ?: page.error
@@ -104,11 +109,18 @@ fun BrowserScreen() {
     val look = settings.toolbar
     // A split toolbar keeps its address at the top and its buttons at the bottom.
     val top = look.position == PillPosition.TOP && look.style != ToolbarStyle.SPLIT
+    val free = look.isFree
+    // The new tab page has nothing to uncover, so the toolbar is always whole there.
+    val minimized = vm.toolbarMinimized && collapsible
 
     val url = if (newTabPage) "" else error?.url ?: tab?.url.orEmpty()
     val policy = remember(url, settings, siteMap) { vm.policyFor(url) }
     // Counted per page, and only a changed count recomposes.
     val blocked by remember(tab?.id) { derivedStateOf { blockedTick.value; vm.blockedOnPage() } }
+    val bookmarked by produceState<Boolean?>(null, url, look.showBookmarkStar) {
+        value = null
+        if (look.showBookmarkStar && url.startsWith("http")) scope.container.bookmarks.isBookmarked(url).collect { value = it }
+    }
     val state = ToolbarState(
         label = UrlDisplay.hostLabel(url),
         security = page.security,
@@ -121,6 +133,8 @@ fun BrowserScreen() {
         canGoForward = !newTabPage && page.canGoForward,
         onNewTabPage = newTabPage,
         handMode = settings.handMode,
+        loadMillis = page.loadMillis.takeIf { look.showLoadTime && !newTabPage && error == null && !page.loading },
+        bookmarked = bookmarked,
     )
 
     fun openTabs() {
@@ -136,12 +150,24 @@ fun BrowserScreen() {
     val context = scope.activity
     val doubleTap: (() -> Unit)? = when (settings.doubleTapAction) {
         DoubleTapAction.NONE -> null
+        DoubleTapAction.MINIMIZE -> ({ vm.toolbarMinimized = true }).takeIf { collapsible }
         DoubleTapAction.SCROLL_TOP -> ({ session?.evaluate("window.scrollTo({top:0,behavior:'smooth'})") })
         DoubleTapAction.RELOAD -> vm::reload
         DoubleTapAction.NEW_TAB -> ({ vm.newTab() })
         DoubleTapAction.TAB_OVERVIEW -> ::openTabs
         DoubleTapAction.READER -> ({ if (tab != null && vm.readerAvailable[tab.id] == true) nav.open(Screen.Reader()) })
         DoubleTapAction.SHARE -> ({ if (url.isNotEmpty()) context.shareText(url) })
+    }
+    val mover = rememberToolbarMover(listOf(look.position, look.freeX, look.freeY, look.style, look.edgeGap))
+    val snap = with(LocalDensity.current) { TOOLBAR_SNAP.toPx() }
+    mover.enabled = look.isMovable
+    mover.free = free
+    mover.onDrop = { center, area ->
+        val moved = ToolbarPlacement.drop(look, center.x, center.y, area.width, area.height, snap)
+        if (moved != look) {
+            scope.container.updateSettings { it.withToolbar { bar -> bar.copy(position = moved.position, freeX = moved.freeX, freeY = moved.freeY) } }
+        }
+        moved != look
     }
     val panel = rememberPanelState()
     val swipe = rememberTabSwipe(
@@ -151,7 +177,7 @@ fun BrowserScreen() {
             swipeUp = settings.swipeUpOverview,
             swipeDown = settings.swipeDownCollapse && !newTabPage,
             haptics = settings.haptics,
-            awayFromEdge = if (top) 1 else -1,
+            awayFromEdge = if (look.nearTop()) 1 else -1,
             sensitivity = settings.motion.gestureSensitivity / 100f,
             panel = panel.takeIf { look.dragToExpand },
             selectNeighbour = { vm.selectNeighbour(it) },
@@ -173,6 +199,9 @@ fun BrowserScreen() {
         menu = { menuOpen = true },
         doubleTap = doubleTap,
         swipe = swipe,
+        hold = { addressMenu = true },
+        bookmark = vm::toggleBookmark,
+        mover = mover,
     )
 
     // Back walks the tab's history, then returns to the opener; at the root it leaves the app.
@@ -189,27 +218,29 @@ fun BrowserScreen() {
 
     // The glass pill floats over the page, unless the page needs that edge.
     val density = LocalDensity.current
+    // The page doesn't follow the interface's density setting.
+    val pixelsPerCssPixel = LocalResources.current.displayMetrics.density
     var pillExtent by remember { mutableIntStateOf(0) }
     var chromeHeight by remember { mutableIntStateOf(0) }
     var pageWidth by remember { mutableIntStateOf(0) }
-    val floatingLayout = look.style != ToolbarStyle.BAR && !findOpen && (top || !keyboard)
+    val floatingLayout = look.style != ToolbarStyle.BAR && !findOpen && !minimized && (top || !keyboard)
     val webPage = !newTabPage && error == null
     val docked = rememberDocked(
         session,
         url,
-        active = floatingLayout && webPage,
+        active = floatingLayout && webPage && !free,
         javaScript = policy.javaScript,
-        toolbarDp = with(density) { pillExtent.toDp().value },
-        widthDp = with(density) { pageWidth.toDp().value },
+        toolbarDp = pillExtent / pixelsPerCssPixel,
+        widthDp = pageWidth / pixelsPerCssPixel,
         top = top,
         floatOver = look.floatOverPageBars,
         loading = { pageState.value.loading },
     )
-    val floating = floatingLayout && !(webPage && docked)
+    val floating = floatingLayout && (free || !(webPage && docked))
     val backdrop = rememberBackdrop()
     // Keep the WebView's video surface out of the live glass capture while it is playing.
     val blurred = backdrop.takeIf {
-        shouldCaptureBrowserBackdrop(floating, panel.visible, glassSamples(), page.media.isVideo && page.media.playing)
+        shouldCaptureBrowserBackdrop(floating || minimized, panel.visible, glassSamples(), page.media.isVideo && page.media.playing)
     }
 
     // The pill follows the finger while the page scrolls, and springs to rest otherwise.
@@ -231,13 +262,15 @@ fun BrowserScreen() {
         Column(Modifier.fillMaxSize().background(colors.background).imePadding()) {
             val band = if (newTabPage) colors.background else chrome
             when {
+                minimized -> Spacer(Modifier.fillMaxWidth().background(band).windowInsetsTopHeight(WindowInsets.statusBars))
                 look.style == ToolbarStyle.SPLIT -> Box(Modifier.fillMaxWidth().background(band).statusBarsPadding()) {
                     AddressBand(state, actions, band)
                 }
                 top && look.style == ToolbarStyle.BAR -> Box(Modifier.fillMaxWidth().background(band).statusBarsPadding()) {
                     BarChrome(look, state, actions, band, collapsed, ::expand, top = true)
                 }
-                top && !floating -> Box(Modifier.fillMaxWidth().background(band).statusBarsPadding()) {
+                // Above the page, so a pill being dragged off its edge stays in sight.
+                top && !floating -> Box(Modifier.zIndex(1f).fillMaxWidth().background(band).statusBarsPadding()) {
                     GlassChrome(
                         look, state, actions, top = true, collapse = { collapse.value }, onExpand = ::expand,
                         floating = false, backdrop = null, tint = null, modifier = measure,
@@ -249,7 +282,8 @@ fun BrowserScreen() {
             Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
                 val extent = with(density) { pillExtent.toDp() }
                 val topInset = if (floating && top) extent else 0.dp
-                val bottomInset = if (floating && !top) extent else 0.dp
+                // A free pill can cover the end of a list, which still has to scroll clear of it.
+                val bottomInset = if (free) (look.height + 24).dp else if (floating && !top) extent else 0.dp
                 val below = if (floating) 0.dp else with(density) { chromeHeight.toDp() }
                 Box(
                     Modifier.fillMaxSize()
@@ -285,7 +319,7 @@ fun BrowserScreen() {
                 Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().onSizeChanged { chromeHeight = it.height }) {
                     when {
                         findOpen -> FindBar(session, onClose = { findOpen = false })
-                        keyboard || top -> {}
+                        keyboard || top || minimized || free -> {}
                         look.style == ToolbarStyle.BAR -> BarChrome(look, state, actions, band, collapsed, ::expand, top = false)
                         else -> GlassChrome(
                             look, state, actions, top = false, collapse = { collapse.value }, onExpand = ::expand,
@@ -303,9 +337,23 @@ fun BrowserScreen() {
                 }
             }
         }
+        if (look.isMovable && !free) MovableArea(mover)
+        if (minimized && !keyboard) {
+            ToolbarDot(
+                state, look, progress = { pageState.value.progress / 100f }, backdrop = blurred,
+                onOpen = {
+                    vm.toolbarMinimized = false
+                    vm.toolbarCollapsed = false
+                },
+                onHold = { addressMenu = true },
+                onMoved = { moved -> scope.container.updateSettings { it.withToolbar { bar -> bar.copy(dotX = moved.dotX, dotY = moved.dotY) } } },
+            )
+        } else if (free && floating && !keyboard) {
+            FreeChrome(look, state, actions, mover, { collapse.value }, ::expand, blurred, matchingTheme)
+        }
         PagePanel(
             panel,
-            fromTop = top,
+            fromTop = look.nearTop(),
             backdrop = blurred,
             onFind = { findOpen = true },
             onSite = { siteOpen = true },
@@ -318,8 +366,40 @@ fun BrowserScreen() {
     if (menuOpen) {
         MenuSheet(onDismiss = { menuOpen = false }, onFind = { findOpen = true }, onSite = { siteOpen = true })
     }
+    if (addressMenu) AddressMenu(url, onDismiss = { addressMenu = false })
     if (siteOpen) SiteSheet(url, onDismiss = { siteOpen = false })
     vm.contextTarget?.let { (source, target) -> ContextMenuSheet(source, target) }
+}
+
+/** The free pill; while reading it shrinks, or fades away leaving a handle at the bottom. */
+@Composable
+private fun FreeChrome(
+    look: ToolbarSettings,
+    state: ToolbarState,
+    actions: ToolbarActions,
+    mover: ToolbarMover,
+    collapse: () -> Float,
+    onExpand: () -> Unit,
+    backdrop: Backdrop?,
+    tint: Color?,
+) {
+    if (!look.hideWhenScrolling) {
+        FreeToolbar(state, actions, look, mover, collapse, onExpand, backdrop, tint)
+        return
+    }
+    val current by rememberUpdatedState(collapse)
+    val shown by remember { derivedStateOf { current() < 0.99f } }
+    val hidden by remember { derivedStateOf { current() > 0.5f } }
+    if (shown) {
+        Box(Modifier.graphicsLayer { alpha = 1f - current().coerceIn(0f, 1f) }) {
+            FreeToolbar(state, actions, look, mover, { 0f }, onExpand, backdrop, tint)
+        }
+    }
+    if (hidden) {
+        Box(Modifier.fillMaxSize().navigationBarsPadding(), contentAlignment = Alignment.BottomCenter) {
+            ToolbarHandle(actions, onExpand, backdrop)
+        }
+    }
 }
 
 /** The glass pill at one edge; while reading it shrinks, or slides away leaving a handle. */

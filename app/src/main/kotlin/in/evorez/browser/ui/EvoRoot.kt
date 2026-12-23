@@ -67,10 +67,10 @@ import `in`.evorez.browser.design.EvoTheme
 import `in`.evorez.browser.design.GlassSurface
 import `in`.evorez.browser.design.Glyphs
 import `in`.evorez.browser.model.BrowserSettings
-import `in`.evorez.browser.model.PillPosition
 import `in`.evorez.browser.model.ToolbarStyle
 import `in`.evorez.browser.navigation.UrlDisplay
 import `in`.evorez.browser.ui.browser.BrowserScreen
+import `in`.evorez.browser.ui.browser.nearTop
 import `in`.evorez.browser.ui.library.BookmarksScreen
 import `in`.evorez.browser.ui.library.DownloadsScreen
 import `in`.evorez.browser.ui.library.HistoryScreen
@@ -139,6 +139,7 @@ fun EvoRoot(vm: BrowserViewModel, activity: MainActivity) {
         CompositionLocalProvider(LocalApp provides scope) {
             val secure = settings.appLock || (tabs.privateMode && settings.privateScreenshotProtection)
             WindowPolicy(secure)
+            RefreshRatePolicy(settings)
 
             // Arriving through a link, or with pages already open, skips the welcome for good.
             val skipWelcome = activity.openedFromOutside || tabs.tabs.any { !UrlDisplay.isNewTab(it.url) }
@@ -341,7 +342,7 @@ private fun MessageHost(modifier: Modifier = Modifier) {
     val motion = Evo.motion
     // Clear of a toolbar along the bottom, whatever its size.
     val toolbar = settingsState().toolbar
-    val rows = if (toolbar.style == ToolbarStyle.EXPANDED && toolbar.position == PillPosition.BOTTOM) 2 else 1
+    val rows = if (toolbar.style == ToolbarStyle.EXPANDED && !toolbar.nearTop()) 2 else 1
     AnimatedVisibility(
         message != null,
         modifier = modifier.navigationBarsPadding()

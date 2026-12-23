@@ -50,6 +50,7 @@ import `in`.evorez.browser.engine.webview.UserAgents
 import `in`.evorez.browser.model.Bookmark
 import `in`.evorez.browser.model.ClearableData
 import `in`.evorez.browser.model.HttpsMode
+import `in`.evorez.browser.model.MAX_TABS
 import `in`.evorez.browser.model.PermissionDecision
 import `in`.evorez.browser.model.SiteSettings
 import `in`.evorez.browser.model.UserAgentProfile
@@ -138,6 +139,9 @@ class BrowserViewModel @Inject constructor(
     private val pages = ConcurrentHashMap<EngineSession, PageContext>()
     private val savedStates = HashMap<String, Pair<String, ByteArray>>()
 
+    /** When each tab was last on screen, for giving up the memory of forgotten ones. */
+    private val leftAt = HashMap<String, Long>()
+
     private val mutableSession = MutableStateFlow<EngineSession?>(null)
     val session: StateFlow<EngineSession?> = mutableSession.asStateFlow()
     val page: StateFlow<PageState> = mutableSession.flatMapLatest { it?.state ?: flowOf(PageState()) }
@@ -164,6 +168,20 @@ class BrowserViewModel @Inject constructor(
         get() = collapsedState.value
         set(value) = settleToolbar(value)
     private var settleJob: Job? = null
+
+    /** The toolbar has shrunk to a dot, and stays one until it is opened again. */
+    var toolbarMinimized by mutableStateOf(false)
+
+    /** What pages are asked to draw at, set by the activity from the display it is on. */
+    var frameRate: Float? = null
+        set(value) {
+            if (field == value) return
+            field = value
+            sessions.forEach { (id, session) ->
+                val tab = mutableTabs.value.tab(id) ?: return@forEach
+                pages[session]?.let { session.configure(configFor(tab, it.policy)) }
+            }
+        }
 
     var pullDistance by mutableFloatStateOf(0f)
         private set
@@ -219,6 +237,12 @@ class BrowserViewModel @Inject constructor(
             while (true) {
                 delay(3_000)
                 flushStats()
+            }
+        }
+        viewModelScope.launch {
+            while (true) {
+                delay(IDLE_CHECK_MILLIS)
+                suspendIdle()
             }
         }
         viewModelScope.launch { container.downloads.messages.collect { message = UiMessage(it) } }
@@ -360,7 +384,7 @@ class BrowserViewModel @Inject constructor(
         val target = if (UrlDisplay.isNewTab(url)) NEW_TAB_URL else prepare(url)
         val tab = newTabModel(target, private, openerId)
         mutableTabs.update {
-            TabReducer.enforceLimit(TabReducer.open(it, tab, select), private, settings.maxTabs, tab.createdAt)
+            TabReducer.enforceLimit(TabReducer.open(it, tab, select), private, settings.maxTabs.coerceAtMost(MAX_TABS), tab.createdAt)
         }
         releaseOrphans()
         if (select) {
@@ -489,7 +513,10 @@ class BrowserViewModel @Inject constructor(
         // over normal tabs.
         if (fullscreen != null && fullscreen?.session !== next) dismissFullscreen()
         if (contextTarget != null && contextTarget?.first !== next) contextTarget = null
-        if (previous != null && previous !== next && previous in tabIds) previous.setActive(previous.state.value.media.playing)
+        if (previous != null && previous !== next && previous in tabIds) {
+            previous.setActive(previous.state.value.media.playing)
+            tabIds[previous]?.let { leftAt[it] = System.currentTimeMillis() }
+        }
         next?.setActive(true)
         mutableSession.value = next
         if (previous !== next) {
@@ -551,15 +578,29 @@ class BrowserViewModel @Inject constructor(
         sessions.keys.filter { it !in live }.forEach { release(it, keepState = false) }
     }
 
-    private fun suspendExcess() {
+    private fun liveSessions(): List<LiveSession> {
         val state = mutableTabs.value
-        val live = sessions.mapNotNull { (id, session) ->
+        return sessions.mapNotNull { (id, session) ->
             val tab = state.tab(id) ?: return@mapNotNull null
-            LiveSession(id, tab.lastActiveAt, id == state.selectedId, session.state.value.media.playing, tab.pinned)
+            val seen = maxOf(tab.lastActiveAt, leftAt[id] ?: 0)
+            LiveSession(id, seen, id == state.selectedId, session.state.value.media.playing, tab.pinned)
         }
-        SuspensionPolicy.toSuspend(live, SuspensionPolicy.maxLiveSessions(settings.performance))
+    }
+
+    private fun suspendExcess() {
+        SuspensionPolicy.toSuspend(liveSessions(), SuspensionPolicy.maxLiveSessions(settings.performance))
             .forEach { release(it, keepState = true) }
     }
+
+    /** Background tabs nobody has looked at for a while free their memory; they reload when opened. */
+    private fun suspendIdle() {
+        SuspensionPolicy.idle(liveSessions(), System.currentTimeMillis(), settings.suspendAfterMinutes)
+            .filter { sessions[it]?.state?.value?.loading == false }
+            .forEach { release(it, keepState = true) }
+    }
+
+    /** Whether [tab] has given up its page until it is opened again. */
+    fun isSuspended(tab: Tab): Boolean = tab.id !in sessions && !UrlDisplay.isNewTab(tab.url)
 
     // ---- Policy and configuration ----
 
@@ -591,6 +632,8 @@ class BrowserViewModel @Inject constructor(
             forceZoom = settings.forceEnableZoom,
             darken = settings.websiteDarkMode,
             safeBrowsing = policy.toggles.safeBrowsing,
+            doNotTrack = settings.doNotTrack,
+            frameRate = frameRate,
         )
     }
 
@@ -613,7 +656,7 @@ class BrowserViewModel @Inject constructor(
         disabled += settings.allowlist
         val enabled = ProtectionPolicy.toggles(settings.protection, settings.customProtection).cosmeticFiltering
         val script = if (enabled) cosmetics.documentStartScript(container.blocker.engine.value, disabled) else null
-        session.setDocumentStartScript(script)
+        session.setDocumentStartScript("cosmetics", script)
     }
 
     private fun applyCosmetics(session: EngineSession, url: String) {
@@ -1358,6 +1401,7 @@ class BrowserViewModel @Inject constructor(
 
     companion object {
         private const val PULL_THRESHOLD_DP = 110
+        private const val IDLE_CHECK_MILLIS = 30_000L
         private const val COLLAPSE_DISTANCE_DP = 96
         private const val SETTLE_DELAY_MILLIS = 180L
         private const val MAX_BLOB = 25 * 1024 * 1024

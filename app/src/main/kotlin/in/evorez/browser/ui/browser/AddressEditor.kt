@@ -1,12 +1,16 @@
 package `in`.evorez.browser.ui.browser
 
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.speech.RecognizerIntent
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
@@ -50,13 +54,13 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import `in`.evorez.browser.browser.UiMessage
 import `in`.evorez.browser.design.Chip
 import `in`.evorez.browser.design.Evo
 import `in`.evorez.browser.design.EvoIcon
 import `in`.evorez.browser.design.EvoIconButton
 import `in`.evorez.browser.design.Glyph
 import `in`.evorez.browser.design.Glyphs
-import `in`.evorez.browser.model.PillPosition
 import `in`.evorez.browser.model.ToolbarStyle
 import `in`.evorez.browser.navigation.Omnibox
 import `in`.evorez.browser.navigation.OmniboxResult
@@ -166,8 +170,22 @@ fun AddressEditor(initial: String, onClose: () -> Unit) {
         addAll(local)
     }
 
+    // Speech is turned into text by the phone's own recogniser, in its own window.
+    val listen = remember { Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_WEB_SEARCH) }
+    val canListen = remember { listen.resolveActivity(context.packageManager) != null }
+    val voice = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.let(::submit)
+    }
+    val onVoice: (() -> Unit)? = if (!canListen) null else ({
+        try {
+            voice.launch(listen)
+        } catch (_: ActivityNotFoundException) {
+            vm.message = UiMessage("Voice search isn't available")
+        }
+    })
+
     val toolbar = settings.toolbar
-    val atBottom = toolbar.style != ToolbarStyle.SPLIT && toolbar.position == PillPosition.BOTTOM
+    val atBottom = toolbar.style != ToolbarStyle.SPLIT && !toolbar.nearTop()
     BackHandler { onClose() }
     LaunchedEffect(Unit) { focus.requestFocus() }
 
@@ -175,7 +193,7 @@ fun AddressEditor(initial: String, onClose: () -> Unit) {
         Modifier.fillMaxSize().background(Evo.colors.background)
             .statusBarsPadding().navigationBarsPadding().imePadding(),
     ) {
-        if (!atBottom) InputBar(field, { field = it }, focus, private, ::submit, onClose)
+        if (!atBottom) InputBar(field, { field = it }, focus, private, ::submit, onClose, onVoice)
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), reverseLayout = atBottom) {
             items(suggestions, key = { it.key }) { item ->
                 SuggestionRow(item) { fill -> field = TextFieldValue("$fill ", TextRange(fill.length + 1)) }
@@ -194,13 +212,11 @@ fun AddressEditor(initial: String, onClose: () -> Unit) {
                     }, glyph = Glyphs.Share)
                 }
                 Chip("Paste and go", false, {
-                    val clipboard = context.getSystemService(android.content.ClipboardManager::class.java)
-                    val text = clipboard.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()
-                    if (!text.isNullOrBlank()) submit(text.trim().take(4_000))
+                    context.clipboardText()?.let(::submit)
                 })
             }
         }
-        if (atBottom) InputBar(field, { field = it }, focus, private, ::submit, onClose)
+        if (atBottom) InputBar(field, { field = it }, focus, private, ::submit, onClose, onVoice)
     }
 }
 
@@ -219,6 +235,7 @@ private fun InputBar(
     private: Boolean,
     onSubmit: (String) -> Unit,
     onClose: () -> Unit,
+    onVoice: (() -> Unit)?,
 ) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         EvoIconButton(Glyphs.Back, "Close search", onClose)
@@ -253,6 +270,10 @@ private fun InputBar(
                     }
                     if (value.text.isNotEmpty()) {
                         EvoIconButton(Glyphs.Close, "Clear", { onChange(TextFieldValue("")) }, size = 40.dp, iconSize = 16.dp)
+                    }
+                    // Beside a page's address, which is there to be replaced, as well as when empty.
+                    if (onVoice != null && (value.text.isEmpty() || value.selection.length == value.text.length)) {
+                        EvoIconButton(Glyphs.Mic, "Voice search", onVoice, size = 40.dp, iconSize = 18.dp)
                     }
                 }
             },

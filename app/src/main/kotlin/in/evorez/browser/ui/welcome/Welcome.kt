@@ -49,7 +49,6 @@ import `in`.evorez.browser.design.Glyphs
 import `in`.evorez.browser.design.ListRow
 import `in`.evorez.browser.model.BrowserSettings
 import `in`.evorez.browser.model.GlassPreset
-import `in`.evorez.browser.model.PillPosition
 import `in`.evorez.browser.model.ThemeId
 import `in`.evorez.browser.model.ToolbarStyle
 import `in`.evorez.browser.navigation.SearchEngines
@@ -57,6 +56,7 @@ import `in`.evorez.browser.ui.app
 import `in`.evorez.browser.ui.settings.ChoiceRow
 import `in`.evorez.browser.ui.settings.DefaultBrowserRow
 import `in`.evorez.browser.ui.settings.Note
+import `in`.evorez.browser.ui.settings.PositionRow
 import `in`.evorez.browser.ui.settings.ToolbarPreview
 import `in`.evorez.browser.ui.settings.Update
 import `in`.evorez.browser.ui.settings.label
@@ -184,7 +184,7 @@ private fun LookStep(settings: BrowserSettings, update: Update) {
         update { it.withToolbar { bar -> bar.copy(style = chosen) } }
     }
     if (look.style != ToolbarStyle.SPLIT) {
-        ChoiceRow("Position", PillPosition.entries, look.position, { it.label() }) { chosen ->
+        PositionRow(look) { chosen ->
             update { it.withToolbar { bar -> bar.copy(position = chosen) } }
         }
     }

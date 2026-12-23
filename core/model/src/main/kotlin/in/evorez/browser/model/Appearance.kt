@@ -1,5 +1,6 @@
 package `in`.evorez.browser.model
 
+import kotlin.math.roundToInt
 import kotlinx.serialization.Serializable
 
 @Serializable enum class GlassTint { ACCENT, SKY, VIOLET, ROSE, MINT, AMBER, GRAPHITE, WHITE }
@@ -7,8 +8,11 @@ import kotlinx.serialization.Serializable
 /** The shape of the toolbar: a floating pill, a pill with two rows, a bar on the screen edge, or split. */
 @Serializable enum class ToolbarStyle { FLOATING, EXPANDED, BAR, SPLIT }
 
-/** Which edge the toolbar sits on; a split toolbar uses both. */
-@Serializable enum class PillPosition { BOTTOM, TOP }
+/**
+ * Which edge the toolbar sits on; a split toolbar uses both. [FREE] rests wherever it was
+ * dropped, which only the pill styles can.
+ */
+@Serializable enum class PillPosition { BOTTOM, TOP, FREE }
 
 @Serializable enum class PillAlignment { LEFT, CENTER, RIGHT }
 
@@ -104,8 +108,26 @@ data class ToolbarSettings(
     val floatOverPageBars: Boolean = false,
     /** Dragging the pill up opens its panel. */
     val dragToExpand: Boolean = true,
+    /** How long the page took to load, under its address. */
+    val showLoadTime: Boolean = true,
+    /** The bookmark star beside the address; Reload then stays in the menu when space is short. */
+    val showBookmarkStar: Boolean = true,
+    /** Centre of a [PillPosition.FREE] pill, in thousandths of the screen it can move over. */
+    val freeX: Int = 500,
+    val freeY: Int = 820,
+    /** Centre of the dot the toolbar shrinks to; X is null until it is first moved. */
+    val dotX: Int? = null,
+    val dotY: Int = 900,
 ) {
+    /** Whether the pill rests away from the edges. The bar and split styles always dock. */
+    val isFree: Boolean get() = position == PillPosition.FREE && isMovable
+    val isMovable: Boolean get() = style == ToolbarStyle.FLOATING || style == ToolbarStyle.EXPANDED
+
     fun sanitized() = copy(
+        freeX = freeX.coerceIn(ToolbarRanges.place),
+        freeY = freeY.coerceIn(ToolbarRanges.place),
+        dotX = dotX?.coerceIn(ToolbarRanges.place),
+        dotY = dotY.coerceIn(ToolbarRanges.place),
         height = height.coerceIn(ToolbarRanges.height),
         widthPercent = widthPercent.coerceIn(ToolbarRanges.widthPercent),
         sideMargin = sideMargin.coerceIn(ToolbarRanges.sideMargin),
@@ -122,6 +144,33 @@ object ToolbarRanges {
     val edgeGap = 0..40
     val iconSize = 18..28
     val spacing = 0..12
+    val place = 0..1000
+}
+
+/** Where a toolbar that is dragged across the screen comes to rest. */
+object ToolbarPlacement {
+    /**
+     * [toolbar] after its pill was dropped with its centre at ([x], [y]) in an area of [width]
+     * by [height]. Within [snap] of the top or bottom it docks there, as if it had never left.
+     */
+    fun drop(toolbar: ToolbarSettings, x: Float, y: Float, width: Float, height: Float, snap: Float): ToolbarSettings {
+        if (width <= 0f || height <= 0f) return toolbar
+        return when {
+            y <= snap -> toolbar.copy(position = PillPosition.TOP)
+            y >= height - snap -> toolbar.copy(position = PillPosition.BOTTOM)
+            else -> toolbar.copy(position = PillPosition.FREE, freeX = permille(x, width), freeY = permille(y, height))
+        }
+    }
+
+    /** [toolbar] after its dot was dropped with its centre at ([x], [y]). */
+    fun dropDot(toolbar: ToolbarSettings, x: Float, y: Float, width: Float, height: Float): ToolbarSettings =
+        if (width <= 0f || height <= 0f) toolbar else toolbar.copy(dotX = permille(x, width), dotY = permille(y, height))
+
+    /** The left or top edge of something [size] long centred at [place], kept inside [available]. */
+    fun edge(place: Int, size: Int, available: Int): Int =
+        (place * available / 1000 - size / 2).coerceIn(0, (available - size).coerceAtLeast(0))
+
+    private fun permille(value: Float, total: Float) = (value / total * 1000).roundToInt().coerceIn(ToolbarRanges.place)
 }
 
 /** Springs and gestures. Reduced-motion settings still take priority. */

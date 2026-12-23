@@ -15,6 +15,11 @@ What EVO can't do, or does only partially, and why.
   return to them. Unsubmitted form input is lost.
 * Only a few tabs stay live (depending on the performance setting). Older ones
   are suspended and restored from saved state, which may lose unsubmitted input.
+* **Refresh rate is a request.** EVO asks for the display mode chosen in Settings,
+  and on Android 15 and later for a matching rate in pages. Android decides, and
+  battery saver or a hot phone can lower it.
+* The load time runs from asking for a page to WebView reporting it finished, so
+  pages that keep loading parts of themselves later look faster than they are.
 * WebView can't display PDF files; they download and open in another app.
 
 ## DNS
@@ -50,6 +55,9 @@ app, which has limits:
 
 * No Tor or VPN, and no remote proxy. `.onion` addresses don't resolve.
 * No anti-fingerprinting beyond presenting a standard mobile browser user agent.
+* Do Not Track and Global Privacy Control go out with pages opened from EVO's own
+  address bar, bookmarks and tabs. WebView offers no way to add them to links
+  followed inside a page or to its images and scripts.
 * HTTPS upgrading skips local network addresses, non-default ports and `.onion`.
 * Safe Browsing relies on Google's service through WebView.
 
@@ -67,6 +75,9 @@ app, which has limits:
 
 ## Appearance
 
+* The floating and expanded toolbars can rest anywhere; the bar and split styles
+  always sit at the edges. A free toolbar covers whatever is under it, because
+  the page can only make room at its top or bottom.
 * Live blur applies behind menus and sheets (some devices turn window blur off),
   over the new tab wallpaper, under the reader's controls, and under the floating
   toolbar (compact pill or immersive) as pages pass behind it. The other toolbar

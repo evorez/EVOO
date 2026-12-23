@@ -331,7 +331,7 @@ fun EvoDialog(
         textContentColor = Evo.colors.text,
         shape = RoundedCornerShape(Evo.glass.corner(28.dp)),
         title = { Text(title, style = Evo.type.title) },
-        text = { Column(content = content) },
+        text = { ScaledDensity { Column(content = content) } },
         confirmButton = {
             if (confirmText != null) {
                 EvoButton(confirmText, onConfirm, emphasis = if (danger) ButtonEmphasis.DANGER else ButtonEmphasis.PRIMARY)

@@ -31,4 +31,11 @@ object SuspensionPolicy {
             .take(excess)
             .map { it.id }
     }
+
+    /** Sessions left alone for [minutes] or longer. 0 turns this off. */
+    fun idle(live: List<LiveSession>, now: Long, minutes: Int): List<String> {
+        if (minutes <= 0) return emptyList()
+        return live.filter { !it.selected && !it.playingMedia && !it.pinned && now - it.lastActiveAt >= minutes * 60_000L }
+            .map { it.id }
+    }
 }

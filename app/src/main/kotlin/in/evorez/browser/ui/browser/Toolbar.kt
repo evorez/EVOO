@@ -1,5 +1,6 @@
 package `in`.evorez.browser.ui.browser
 
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -26,6 +27,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -36,18 +38,24 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.platform.ViewConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
+import androidx.compose.ui.unit.sp
 import `in`.evorez.browser.design.Backdrop
 import `in`.evorez.browser.design.Evo
 import `in`.evorez.browser.design.EvoIcon
@@ -60,6 +68,7 @@ import `in`.evorez.browser.model.PillAlignment
 import `in`.evorez.browser.model.PillContent
 import `in`.evorez.browser.model.ToolbarSettings
 import `in`.evorez.browser.model.ToolbarStyle
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -80,6 +89,10 @@ data class ToolbarState(
     val canGoForward: Boolean,
     val onNewTabPage: Boolean,
     val handMode: HandMode,
+    /** How long the page took to load, or null while it is loading or when it isn't to be shown. */
+    val loadMillis: Long? = null,
+    /** Null when the page can't be bookmarked or the star isn't to be shown. */
+    val bookmarked: Boolean? = null,
 )
 
 class ToolbarActions(
@@ -95,29 +108,55 @@ class ToolbarActions(
     val menu: () -> Unit,
     val doubleTap: (() -> Unit)?,
     val swipe: ToolbarSwipe,
+    /** Holding the address without moving it. */
+    val hold: () -> Unit = {},
+    val bookmark: () -> Unit = {},
+    /** Moves the pill about; null where it can't go anywhere. */
+    val mover: ToolbarMover? = null,
 )
 
-/** Swipes follow the finger (tabs sideways, panel or overview away from the edge, collapse towards it). */
-fun Modifier.toolbarGestures(actions: ToolbarActions): Modifier = this
-    .pointerInput(actions.swipe) {
+/** "840 ms", or "2.4 s" once a second has passed. */
+fun formatLoadTime(millis: Long): String = if (millis < 1_000) "$millis ms" else "%.1f s".format(millis / 1000f)
+
+/**
+ * Swipes follow the finger (tabs sideways, panel or overview away from the edge, collapse
+ * towards it). A pill floating free of the edges moves with up and down drags instead.
+ */
+fun Modifier.toolbarGestures(actions: ToolbarActions, movable: Boolean = true): Modifier = this
+    .pointerInput(actions.swipe, actions.mover, movable) {
         val velocity = VelocityTracker()
+        val mover = actions.mover.takeIf { movable }
         var total = Offset.Zero
+        var moving: Boolean? = null
         detectDragGestures(
             onDragStart = {
                 total = Offset.Zero
+                moving = null
                 velocity.resetTracking()
             },
             onDrag = { change, amount ->
                 change.consume()
                 total += amount
-                velocity.addPosition(change.uptimeMillis, total)
-                actions.swipe.onDrag(total.x, total.y)
+                if (moving == null) {
+                    moving = mover != null && mover.free && abs(total.y) > abs(total.x)
+                    if (moving == true) mover?.lift()
+                }
+                if (moving == true) {
+                    mover?.dragBy(amount)
+                } else {
+                    velocity.addPosition(change.uptimeMillis, total)
+                    actions.swipe.onDrag(total.x, total.y)
+                }
             },
             onDragEnd = {
-                val speed = velocity.calculateVelocity()
-                actions.swipe.onRelease(total.x, total.y, speed.x, speed.y)
+                if (moving == true) {
+                    mover?.drop()
+                } else {
+                    val speed = velocity.calculateVelocity()
+                    actions.swipe.onRelease(total.x, total.y, speed.x, speed.y)
+                }
             },
-            onDragCancel = actions.swipe::onCancel,
+            onDragCancel = { if (moving == true) mover?.cancel() else actions.swipe.onCancel() },
         )
     }
     .pointerInput(actions.doubleTap) {
@@ -152,7 +191,7 @@ internal fun ToolbarSettings.metrics() = ToolbarMetrics(
 )
 
 @Composable
-private fun securityIcon(state: ToolbarState) = when {
+internal fun securityIcon(state: ToolbarState) = when {
     state.onNewTabPage -> Glyphs.Search to Evo.colors.textMuted
     state.security == SecurityLevel.SECURE -> Glyphs.Lock to Evo.colors.textMuted
     state.security == SecurityLevel.INSECURE -> Glyphs.Warning to Evo.colors.warning
@@ -169,11 +208,19 @@ fun AddressField(
     filled: Boolean = true,
     minHeight: Dp = 44.dp,
 ) {
+    // The star and Reload both fit beside the address only when there is room to spare.
+    BoxWithConstraints(modifier) { AddressRow(state, actions, filled, minHeight, roomy = maxWidth >= 230.dp) }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun AddressRow(state: ToolbarState, actions: ToolbarActions, filled: Boolean, minHeight: Dp, roomy: Boolean) {
     val colors = Evo.colors
     val (icon, tint) = securityIcon(state)
     val button = min(40.dp, minHeight)
     Row(
-        modifier
+        Modifier
+            .fillMaxWidth()
             .clip(CircleShape)
             .then(if (filled) Modifier.background(colors.text.copy(alpha = 0.06f)) else Modifier)
             .then(if (state.private) Modifier.border(1.dp, colors.privateAccent.copy(alpha = 0.55f), CircleShape) else Modifier)
@@ -188,31 +235,70 @@ fun AddressField(
             size = button,
             iconSize = 17.dp,
         )
-        Box(
-            Modifier
-                .weight(1f)
-                .combinedClickable(role = Role.Button, onClick = actions.edit, onLongClick = actions.history)
-                .semantics { contentDescription = "Address: " + state.label.ifEmpty { "empty" } }
-                .defaultMinSize(minHeight = minHeight),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                state.label.ifEmpty { if (state.private) "Search privately" else "Search or type URL" },
-                style = Evo.type.label,
-                color = if (state.label.isEmpty()) colors.textMuted else colors.text,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth(),
+        QuickDoubleTap {
+            Column(
+                Modifier
+                    .weight(1f)
+                    .holdGesture(actions.mover, actions.hold)
+                    .combinedClickable(role = Role.Button, onClick = actions.edit, onDoubleClick = actions.doubleTap)
+                    .semantics {
+                        contentDescription = "Address: " + state.label.ifEmpty { "empty" }
+                        state.loadMillis?.let { stateDescription = "Loaded in " + formatLoadTime(it) }
+                        onLongClick("Page actions") { actions.hold(); true }
+                    }
+                    .defaultMinSize(minHeight = minHeight),
+                verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(
+                    state.label.ifEmpty { if (state.private) "Search privately" else "Search or type URL" },
+                    style = Evo.type.label,
+                    color = if (state.label.isEmpty()) colors.textMuted else colors.text,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                state.loadMillis?.let {
+                    Text(
+                        formatLoadTime(it),
+                        style = Evo.type.caption.copy(fontSize = 10.sp, lineHeight = 12.sp),
+                        color = colors.textMuted,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+        val star = state.bookmarked
+        if (star != null && !state.loading) {
+            EvoIconButton(
+                if (star) Glyphs.StarFilled else Glyphs.Star,
+                if (star) "Delete bookmark" else "Add bookmark",
+                actions.bookmark,
+                tint = if (star) colors.accent else colors.textMuted,
+                size = button,
+                iconSize = 17.dp,
             )
         }
         when {
             // Nothing to balance the search button with: the placeholder needs the room.
             state.onNewTabPage -> Spacer(Modifier.width(8.dp))
             state.loading -> EvoIconButton(Glyphs.Close, "Stop loading", actions.stop, size = button, iconSize = 17.dp)
-            else -> EvoIconButton(Glyphs.Reload, "Reload", actions.reload, size = button, iconSize = 17.dp)
+            star == null || roomy -> EvoIconButton(Glyphs.Reload, "Reload", actions.reload, size = button, iconSize = 17.dp)
         }
     }
+}
+
+/** A single tap waits to see whether another follows; this keeps the wait too short to notice. */
+@Composable
+private fun QuickDoubleTap(content: @Composable () -> Unit) {
+    val current = LocalViewConfiguration.current
+    val quick = remember(current) {
+        object : ViewConfiguration by current {
+            override val doubleTapTimeoutMillis: Long get() = 200
+        }
+    }
+    CompositionLocalProvider(LocalViewConfiguration provides quick, content = content)
 }
 
 @Composable
@@ -351,7 +437,7 @@ private fun NavigationRow(
 
 /** Over arbitrary page content the body keeps a floor, higher when nothing blurs it. */
 @Composable
-private fun floatingFill(floating: Boolean, backdrop: Backdrop?): Float = when {
+internal fun floatingFill(floating: Boolean, backdrop: Backdrop?): Float = when {
     !floating -> 0f
     backdrop != null && Evo.glass.blur > 0.dp -> 0.15f
     // Without blur, keep sharp page text from competing with the toolbar's labels.
@@ -375,8 +461,6 @@ fun GlassToolbar(
     floating: Boolean = false,
     tint: Color? = null,
 ) {
-    val metrics = look.metrics()
-    val corner = Evo.glass.corner(28.dp)
     val alignment = when (look.alignment) {
         PillAlignment.LEFT -> Alignment.CenterStart
         PillAlignment.CENTER -> Alignment.Center
@@ -384,20 +468,52 @@ fun GlassToolbar(
     }
     BoxWithConstraints(modifier.fillMaxWidth().padding(horizontal = look.sideMargin.dp), contentAlignment = alignment) {
         val width = min(maxWidth * (look.widthPercent / 100f), 640.dp)
-        val content = metrics.fitting(look.content, width)
-        GlassSurface(
-            Modifier.toolbarGestures(actions).testTag(TOOLBAR_TAG),
-            cornerRadius = corner,
-            backdrop = backdrop,
-            base = tint ?: Evo.colors.glassTint,
-            minFill = floatingFill(floating, backdrop),
-        ) {
-            Morph(
-                collapse,
-                full = { FullPill(state, actions, look.style, content, metrics, Modifier.width(width)) },
-                compact = { CompactLabel(state, onExpand) },
-            )
-        }
+        val mover = actions.mover?.takeIf { it.enabled }
+        GlassPill(
+            state, actions, look, width, collapse, onExpand,
+            modifier = if (mover != null) Modifier.carriedBy(mover) else Modifier,
+            backdrop = backdrop, floating = floating, tint = tint,
+        )
+    }
+}
+
+/** The pill itself, [width] wide until it collapses. */
+@Composable
+internal fun GlassPill(
+    state: ToolbarState,
+    actions: ToolbarActions,
+    look: ToolbarSettings,
+    width: Dp,
+    collapse: () -> Float,
+    onExpand: () -> Unit,
+    modifier: Modifier = Modifier,
+    backdrop: Backdrop? = null,
+    floating: Boolean = false,
+    tint: Color? = null,
+) {
+    val metrics = look.metrics()
+    val content = metrics.fitting(look.content, width)
+    val mover = actions.mover
+    // Raised a little while it is carried.
+    val lift by animateFloatAsState(if (mover?.lifted == true) 1.04f else 1f, Evo.motion.spatial(0.001f), label = "lift")
+    GlassSurface(
+        modifier
+            .graphicsLayer {
+                scaleX = lift
+                scaleY = lift
+            }
+            .toolbarGestures(actions)
+            .testTag(TOOLBAR_TAG),
+        cornerRadius = Evo.glass.corner(28.dp),
+        backdrop = backdrop,
+        base = tint ?: Evo.colors.glassTint,
+        minFill = floatingFill(floating, backdrop),
+    ) {
+        Morph(
+            collapse,
+            full = { FullPill(state, actions, look.style, content, metrics, Modifier.width(width)) },
+            compact = { CompactLabel(state, onExpand) },
+        )
     }
 }
 
@@ -517,7 +633,7 @@ fun ToolbarHandle(actions: ToolbarActions, onExpand: () -> Unit, backdrop: Backd
     Box(
         modifier
             .size(width = 120.dp, height = 28.dp)
-            .toolbarGestures(actions)
+            .toolbarGestures(actions, movable = false)
             .clickable(interactionSource = null, indication = null, role = Role.Button, onClickLabel = "Show toolbar", onClick = onExpand)
             .semantics { contentDescription = "Show toolbar" },
         contentAlignment = Alignment.Center,

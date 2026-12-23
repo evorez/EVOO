@@ -128,8 +128,10 @@ fun EvoSheet(
                 ) {
                     Box(Modifier.width(38.dp).height(5.dp).clip(CircleShape).background(Evo.colors.text.copy(alpha = 0.18f)))
                 }
-                Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 12.dp)) {
-                    content(dismiss)
+                ScaledDensity {
+                    Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 12.dp)) {
+                        content(dismiss)
+                    }
                 }
             }
         }

@@ -41,12 +41,19 @@ different engine would implement the same interface.
 
 ## App layer
 
-* `AppContainer` builds the process-wide objects by hand (no DI framework) and
-  creates heavy ones lazily.
+* Hilt assembles the process-wide objects: `di/Modules.kt` provides what needs
+  building, everything else has an injected constructor, and heavy objects are
+  created on first use. `AppContainer` gathers them for Compose code, which has
+  no constructor to inject into.
 * `BrowserViewModel` owns the tabs and the live sessions. Tab state is an
   immutable `TabsState` changed only through `TabReducer`. Only a few sessions
-  stay live (2, 4 or 7 depending on the performance preset); others are saved
-  and recreated when selected.
+  stay live (2, 4 or 7 depending on the performance preset), and background tabs
+  untouched for a while (5 minutes unless changed) are given up earlier; both are
+  saved and recreated when selected.
+* `ui/browser/MovableToolbar.kt` lets the glass pill be carried around.
+  `ToolbarPlacement` in `core/model` decides where it comes to rest: docked near
+  the top or bottom, free anywhere else. Places are stored as thousandths of the
+  usable screen, so they survive rotation. The dot reuses the same mover.
 * `SessionFiles` persists normal tabs, their WebView state and thumbnails.
   Private tabs are never written to disk.
 * The UI is Compose. `ui/EvoRoot.kt` hosts a small back stack of screens over the

@@ -5,6 +5,7 @@ import androidx.annotation.ChecksSdkIntAtLeast
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import `in`.evorez.browser.model.AccentColor
 import `in`.evorez.browser.model.ThemeId
 
@@ -34,6 +35,37 @@ object EvoPalette {
         AccentColor.CRIMSON -> if (dark) Color(0xFFFF8A96) else Color(0xFFC02C42)
         AccentColor.EMERALD -> if (dark) Color(0xFF5CD6A9) else Color(0xFF0D7A52)
         AccentColor.GOLDEN -> if (dark) Color(0xFFE8C36B) else Color(0xFF8E6508)
+    }
+
+    /** [color], moved towards the text's side until it stands out from [background]. */
+    internal fun readable(color: Color, background: Color): Color {
+        val towards = if (background.luminance() < 0.5f) Color.White else Color.Black
+        var result = color
+        var step = 0f
+        while (contrast(result, background) < MIN_CONTRAST && step < 1f) {
+            step += 0.05f
+            result = lerp(color, towards, step)
+        }
+        return result
+    }
+
+    internal fun contrast(a: Color, b: Color): Float {
+        val (dark, light) = listOf(a.luminance(), b.luminance()).sorted()
+        return (light + 0.05f) / (dark + 0.05f)
+    }
+
+    /** Large text and controls need three to one. */
+    private const val MIN_CONTRAST = 3f
+    private val INK = Color(0xFF0B0C0F)
+
+    /** These colours with an accent of the user's own, kept legible on them. */
+    fun EvoColors.withAccent(chosen: Color): EvoColors {
+        val accent = readable(chosen, background)
+        return copy(
+            accent = accent,
+            onAccent = if (contrast(accent, INK) > contrast(accent, Color.White)) INK else Color.White,
+            glassTint = lerp(surface, accent, if (isDark) 0.04f else 0.02f),
+        )
     }
 
     private fun base(

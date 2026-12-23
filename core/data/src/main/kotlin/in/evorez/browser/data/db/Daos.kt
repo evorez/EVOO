@@ -24,6 +24,9 @@ interface BookmarkDao {
     @Query("SELECT * FROM bookmarks WHERE url = :url LIMIT 1")
     suspend fun byUrl(url: String): BookmarkEntity?
 
+    @Query("SELECT EXISTS(SELECT 1 FROM bookmarks WHERE url = :url)")
+    fun observeUrl(url: String): Flow<Boolean>
+
     @Query("SELECT COALESCE(MAX(position), -1) + 1 FROM bookmarks WHERE parentId = :parentId")
     suspend fun nextPosition(parentId: String): Int
 

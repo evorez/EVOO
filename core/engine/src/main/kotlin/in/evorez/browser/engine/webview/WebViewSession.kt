@@ -7,9 +7,11 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.net.http.SslCertificate
 import android.net.http.SslError
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.print.PrintDocumentAdapter
 import android.view.ContextThemeWrapper
 import android.view.View
@@ -93,13 +95,19 @@ internal class WebViewSession(
     override val view: View get() = webView
 
     private val handler = Handler(Looper.getMainLooper())
-    private var userScript: ScriptHandler? = null
+    private val startScripts = HashMap<String, Pair<String, ScriptHandler>>()
     private var mediaReply: JavaScriptReplyProxy? = null
     private var desktopSite = false
     private var forceZoom = false
 
+    private var doNotTrack = false
+
     @Volatile
     private var pendingMainFrameUrl: String? = null
+
+    /** When the page being loaded was asked for, on the elapsed-time clock; 0 when none is. */
+    @Volatile
+    private var requestedAt = 0L
 
     /** EVO's DNS proxy couldn't reach this main-frame page; shown once it finishes loading. */
     private var unreachable: PageError? = null
@@ -168,28 +176,36 @@ internal class WebViewSession(
         }
         forceZoom = config.forceZoom
         desktopSite = config.desktopMode
+        doNotTrack = config.doNotTrack
+        if (Build.VERSION.SDK_INT >= 35) {
+            webView.requestedFrameRate = config.frameRate ?: View.REQUESTED_FRAME_RATE_CATEGORY_DEFAULT
+        }
     }
 
     override fun load(url: String) {
         pendingMainFrameUrl = url
-        update { copy(url = url, error = null, loading = true, progress = 5, security = securityFor(url)) }
-        webView.loadUrl(url)
+        requestedAt = SystemClock.elapsedRealtime()
+        update { copy(url = url, error = null, loading = true, progress = 5, security = securityFor(url), loadMillis = null) }
+        if (doNotTrack) webView.loadUrl(url, PRIVACY_HEADERS) else webView.loadUrl(url)
     }
 
     override fun reload() {
         val error = mutableState.value.error
         update { copy(error = null) }
+        requestedAt = SystemClock.elapsedRealtime()
         if (error != null && error.url.isNotEmpty() && error.url != webView.url) load(error.url) else webView.reload()
     }
 
     override fun stop() {
         webView.stopLoading()
+        requestedAt = 0
         update { copy(loading = false, progress = 100) }
     }
 
     override fun goBack() {
         if (webView.canGoBack()) {
             update { copy(error = null) }
+            requestedAt = SystemClock.elapsedRealtime()
             webView.goBack()
         }
     }
@@ -197,6 +213,7 @@ internal class WebViewSession(
     override fun goForward() {
         if (webView.canGoForward()) {
             update { copy(error = null) }
+            requestedAt = SystemClock.elapsedRealtime()
             webView.goForward()
         }
     }
@@ -220,14 +237,19 @@ internal class WebViewSession(
     override fun goToHistory(offset: Int) {
         if (webView.canGoBackOrForward(offset)) {
             update { copy(error = null) }
+            requestedAt = SystemClock.elapsedRealtime()
             webView.goBackOrForward(offset)
         }
     }
 
-    override fun setDocumentStartScript(script: String?): Boolean {
+    override fun setDocumentStartScript(slot: String, script: String?): Boolean {
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) return false
-        userScript?.remove()
-        userScript = script?.takeIf { it.isNotEmpty() }?.let { WebViewCompat.addDocumentStartJavaScript(webView, it, setOf("*")) }
+        val wanted = script?.takeIf { it.isNotEmpty() }
+        val current = startScripts[slot]
+        if (current?.first == wanted) return true
+        current?.second?.remove()
+        if (wanted == null) startScripts.remove(slot)
+        else startScripts[slot] = wanted to WebViewCompat.addDocumentStartJavaScript(webView, wanted, setOf("*"))
         return true
     }
 
@@ -464,7 +486,10 @@ internal class WebViewSession(
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
             val url = request.url.toString()
             val handled = delegate.onNavigationRequest(this@WebViewSession, url, request.isForMainFrame, request.isRedirect, request.hasGesture())
-            if (!handled && request.isForMainFrame) pendingMainFrameUrl = url
+            if (!handled && request.isForMainFrame) {
+                pendingMainFrameUrl = url
+                if (!request.isRedirect || requestedAt == 0L) requestedAt = SystemClock.elapsedRealtime()
+            }
             return handled
         }
 
@@ -475,7 +500,11 @@ internal class WebViewSession(
                 isMainFrame = request.isForMainFrame,
                 headers = request.requestHeaders ?: emptyMap(),
             )
-            if (info.isMainFrame) pendingMainFrameUrl = info.url
+            if (info.isMainFrame) {
+                pendingMainFrameUrl = info.url
+                // Form posts and scripted navigations are only seen here.
+                if (requestedAt == 0L) requestedAt = SystemClock.elapsedRealtime()
+            }
             return when (delegate.intercept(this@WebViewSession, info)) {
                 InterceptDecision.Allow -> null
                 InterceptDecision.Block -> WebViewEngine.blockedResponse()
@@ -485,10 +514,11 @@ internal class WebViewSession(
         override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
             mediaReply = null
             if (unreachable?.let { sameDocument(it.url, url) } == false) unreachable = null
+            if (requestedAt == 0L) requestedAt = SystemClock.elapsedRealtime()
             update {
                 copy(
                     url = url, loading = true, progress = 5, error = null, themeColor = null,
-                    media = MediaState(), security = securityFor(url), certificate = null,
+                    media = MediaState(), security = securityFor(url), certificate = null, loadMillis = null,
                 )
             }
             delegate.onPageStarted(this@WebViewSession, url)
@@ -505,12 +535,15 @@ internal class WebViewSession(
 
         override fun onPageFinished(view: WebView, url: String) {
             refreshNavigation()
+            val took = requestedAt.takeIf { it != 0L }?.let { SystemClock.elapsedRealtime() - it }
+            requestedAt = 0
             unreachable?.takeIf { sameDocument(it.url, url) }?.let {
                 unreachable = null
                 fail(it)
             }
             if (mutableState.value.error == null) {
                 val current = view.url ?: url
+                update { copy(loadMillis = took ?: loadMillis) }
                 update { copy(loading = false, progress = 100, url = current, certificate = view.certificate?.toInfo(), security = securityFor(current)) }
                 syncTitle(view, current)
                 delegate.onPageFinished(this@WebViewSession, current)
@@ -714,4 +747,9 @@ internal class WebViewSession(
     }
 
     private fun sameDocument(a: String, b: String) = a.substringBefore('#').trimEnd('/') == b.substringBefore('#').trimEnd('/')
+
+    private companion object {
+        /** Android's WebView has no switch for these, so they go out only with pages EVO itself opens. */
+        val PRIVACY_HEADERS = mapOf("DNT" to "1", "Sec-GPC" to "1")
+    }
 }

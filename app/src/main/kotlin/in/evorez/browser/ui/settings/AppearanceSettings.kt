@@ -43,6 +43,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -77,9 +78,11 @@ import `in`.evorez.browser.model.GlassRanges
 import `in`.evorez.browser.model.GlassSettings
 import `in`.evorez.browser.model.GlassTint
 import `in`.evorez.browser.model.HandMode
+import `in`.evorez.browser.model.HexColor
 import `in`.evorez.browser.model.HomeSection
 import `in`.evorez.browser.model.IconStyle
 import `in`.evorez.browser.model.LookPreset
+import `in`.evorez.browser.model.MAX_TABS
 import `in`.evorez.browser.model.MotionRanges
 import `in`.evorez.browser.model.MotionSettings
 import `in`.evorez.browser.model.PerformancePreset
@@ -92,6 +95,7 @@ import `in`.evorez.browser.model.ToolbarRanges
 import `in`.evorez.browser.model.ToolbarSettings
 import `in`.evorez.browser.model.ToolbarStyle
 import `in`.evorez.browser.model.TypographyStyle
+import `in`.evorez.browser.model.UiDensity
 import `in`.evorez.browser.ui.app
 import `in`.evorez.browser.ui.browser.AddressBand
 import `in`.evorez.browser.ui.browser.EdgeBar
@@ -99,6 +103,7 @@ import `in`.evorez.browser.ui.browser.GlassToolbar
 import `in`.evorez.browser.ui.browser.ToolbarActions
 import `in`.evorez.browser.ui.browser.ToolbarState
 import `in`.evorez.browser.ui.browser.ToolbarSwipe
+import `in`.evorez.browser.ui.browser.nearTop
 import java.io.File
 import java.io.IOException
 import java.util.UUID
@@ -219,7 +224,12 @@ private fun LookSection(settings: BrowserSettings, update: Update) {
 private fun ThemeSection(settings: BrowserSettings, update: Update) {
     SectionHeader("Theme")
     ChoiceRow(null, ThemeId.entries, settings.theme, { it.label() }) { theme -> update { it.copy(theme = theme) } }
-    AccentRow(settings.accent) { accent -> update { it.copy(accent = accent) } }
+    AccentRow(
+        settings.accent, settings.customAccent,
+        onSelect = { accent -> update { it.copy(accent = accent, customAccent = null) } },
+        onCustom = { color -> update { it.copy(customAccent = color) } },
+    )
+    ChoiceRow("Interface size", UiDensity.entries, settings.density, { it.label() }) { value -> update { it.copy(density = value) } }
     SwitchRow("High contrast", settings.highContrast, { on -> update { it.copy(highContrast = on) } })
 }
 
@@ -294,8 +304,14 @@ private fun ToolbarSection(settings: BrowserSettings, update: Update, preview: P
     SectionHeader("Toolbar")
     ChoiceRow("Style", ToolbarStyle.entries, look.style, { it.label() }) { chosen -> set { copy(style = chosen) } }
     if (look.style != ToolbarStyle.SPLIT) {
-        ChoiceRow("Position", PillPosition.entries, look.position, { it.label() }) { chosen -> set { copy(position = chosen) } }
+        PositionRow(look) { chosen -> set { copy(position = chosen) } }
+        if (look.isMovable) Note("Hold the address and drag to move the toolbar anywhere. Dropped at the top or bottom, it docks there.")
     }
+    SwitchRow(
+        "Bookmark star", look.showBookmarkStar, { on -> set { copy(showBookmarkStar = on) } },
+        subtitle = "Beside the address; on narrow toolbars it takes the place of Reload",
+    )
+    SwitchRow("Page load time", look.showLoadTime, { on -> set { copy(showLoadTime = on) } })
     ChoiceRow("Buttons", PillContent.entries, look.content, { it.label() }) { chosen -> set { copy(content = chosen) } }
     LiveSlider("Height", look.height, ToolbarRanges.height, ::dpText, preview, update, toolbarOf { copy(height = it) })
     if (pill) {
@@ -387,6 +403,7 @@ internal fun ToolbarPreview(settings: BrowserSettings) {
     val state = ToolbarState(
         label = "evorez.in", security = SecurityLevel.SECURE, loading = false, blocked = 7, blockingEnabled = true,
         tabCount = 3, private = false, canGoBack = true, canGoForward = false, onNewTabPage = false, handMode = settings.handMode,
+        loadMillis = 480L.takeIf { settings.toolbar.showLoadTime }, bookmarked = true.takeIf { settings.toolbar.showBookmarkStar },
     )
     CompositionLocalProvider(LocalGlass provides glass) {
         Box(
@@ -395,7 +412,7 @@ internal fun ToolbarPreview(settings: BrowserSettings) {
                 .clearAndSetSemantics { contentDescription = "Toolbar preview" },
         ) {
             MockPage(Modifier.fillMaxSize().backdropSource(backdrop))
-            val top = look.position == PillPosition.TOP && look.style != ToolbarStyle.SPLIT
+            val top = look.nearTop() && look.style != ToolbarStyle.SPLIT
             val edge = if (top) Alignment.TopCenter else Alignment.BottomCenter
             if (look.style == ToolbarStyle.BAR) {
                 EdgeBar(state, previewActions, look, colors.surface, collapsed = false, onExpand = {}, modifier = Modifier.align(edge))
@@ -440,22 +457,96 @@ private fun MockPage(modifier: Modifier) {
     }
 }
 
+/** Only the pill styles can rest away from the edges. */
 @Composable
-private fun AccentRow(selected: AccentColor, onSelect: (AccentColor) -> Unit) {
-    Row(Modifier.padding(horizontal = 20.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+internal fun PositionRow(look: ToolbarSettings, onSelect: (PillPosition) -> Unit) {
+    val options = PillPosition.entries.filter { it != PillPosition.FREE || look.isMovable }
+    ChoiceRow("Position", options, look.position.takeIf { it in options } ?: PillPosition.BOTTOM, { it.label() }, onSelect)
+}
+
+@Composable
+private fun AccentRow(selected: AccentColor, custom: Long?, onSelect: (AccentColor) -> Unit, onCustom: (Long) -> Unit) {
+    var choosing by remember { mutableStateOf(false) }
+    if (choosing) AccentDialog(custom, onDismiss = { choosing = false }, onSelect = onCustom)
+    Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         AccentColor.entries.forEach { accent ->
             val color = EvoPalette.accent(accent, Evo.colors.isDark)
             Box(
                 Modifier.size(40.dp).clip(CircleShape)
-                    .border(2.dp, if (accent == selected) Evo.colors.text else androidx.compose.ui.graphics.Color.Transparent, CircleShape)
+                    .border(2.dp, if (custom == null && accent == selected) Evo.colors.text else Color.Transparent, CircleShape)
                     .padding(5.dp).clip(CircleShape).background(color)
                     .clickable(role = Role.RadioButton) { onSelect(accent) }
                     .semantics {
                         contentDescription = accent.label()
-                        this.selected = accent == selected
+                        this.selected = custom == null && accent == selected
                     },
             )
         }
+        val rainbow = remember { Brush.sweepGradient((0..6).map { Color.hsv(it * 60f % 360f, 0.7f, 0.95f) }) }
+        Box(
+            Modifier.size(40.dp).clip(CircleShape)
+                .border(2.dp, if (custom != null) Evo.colors.text else Color.Transparent, CircleShape)
+                .padding(5.dp).clip(CircleShape)
+                .then(if (custom != null) Modifier.background(Color(custom)) else Modifier.background(rainbow))
+                .clickable(role = Role.RadioButton) { choosing = true }
+                .semantics {
+                    contentDescription = "Your own colour" + custom?.let { ", " + HexColor.format(it) }.orEmpty()
+                    this.selected = custom != null
+                },
+        )
+    }
+}
+
+/** Any accent: by hue and strength, or typed as a hex code. */
+@Composable
+private fun AccentDialog(current: Long?, onDismiss: () -> Unit, onSelect: (Long) -> Unit) {
+    val start = current ?: (EvoPalette.accent(AccentColor.SAPPHIRE, Evo.colors.isDark).toArgb().toLong() and 0xFFFFFFFFL)
+    var text by remember { mutableStateOf(HexColor.format(start)) }
+    val hsv = remember { FloatArray(3).also { android.graphics.Color.colorToHSV(start.toInt(), it) } }
+    var hue by remember { mutableFloatStateOf(hsv[0]) }
+    var strength by remember { mutableFloatStateOf(hsv[1]) }
+    var brightness by remember { mutableFloatStateOf(hsv[2]) }
+    val chosen = HexColor.parse(text)
+
+    fun mix() {
+        text = HexColor.format(Color.hsv(hue, strength, brightness).toArgb().toLong() and 0xFFFFFFFFL)
+    }
+    EvoDialog(
+        title = "Accent colour",
+        onDismiss = onDismiss,
+        confirmText = "Use",
+        onConfirm = {
+            if (chosen != null) {
+                onSelect(chosen)
+                onDismiss()
+            }
+        },
+    ) {
+        Box(
+            Modifier.fillMaxWidth().height(44.dp).clip(RoundedCornerShape(14.dp))
+                .background(chosen?.let { Color(it) } ?: Evo.colors.outline),
+        )
+        Spacer(Modifier.height(10.dp))
+        EvoTextField(
+            text,
+            { typed ->
+                text = typed.take(7)
+                HexColor.parse(text)?.let {
+                    android.graphics.Color.colorToHSV(it.toInt(), hsv)
+                    hue = hsv[0]
+                    strength = hsv[1]
+                    brightness = hsv[2]
+                }
+            },
+            "#2560D8",
+        )
+        EvoSlider(hue, { hue = it.coerceAtMost(359.9f); mix() }, 0f..360f, "Hue")
+        EvoSlider(strength, { strength = it; mix() }, 0f..1f, "Strength")
+        EvoSlider(brightness, { brightness = it; mix() }, 0f..1f, "Brightness")
+        Text(
+            if (chosen == null) "Enter a colour like #2560D8." else "Lightened or darkened where needed to stay readable.",
+            style = Evo.type.caption, color = Evo.colors.textMuted,
+        )
     }
 }
 
@@ -560,7 +651,8 @@ internal fun ColumnScope.GestureSettings(settings: BrowserSettings, update: Upda
         subtitle = if (settings.toolbar.dragToExpand) "A long swipe; a short one opens the page panel" else null,
     )
     SwitchRow("Swipe down to hide the toolbar", settings.swipeDownCollapse, { on -> update { it.copy(swipeDownCollapse = on) } })
-    if (settings.toolbar.position == PillPosition.TOP) Note("With the toolbar at the top, swipe the other way.")
+    if (settings.toolbar.isFree) Note("A toolbar away from the edges moves when you drag it up or down, so these two wait until it docks.")
+    else if (settings.toolbar.position == PillPosition.TOP) Note("With the toolbar at the top, swipe the other way.")
     ChoiceRow("Double tap", DoubleTapAction.entries, settings.doubleTapAction, { it.label() }) { action -> update { it.copy(doubleTapAction = action) } }
 
     SectionHeader("Page gestures")
@@ -579,8 +671,20 @@ internal fun ColumnScope.GestureSettings(settings: BrowserSettings, update: Upda
         "Open pop-ups and new windows in the background", settings.openLinksInBackground,
         { on -> update { it.copy(openLinksInBackground = on) } },
     )
-    SliderRow("Tab limit", settings.maxTabs.toFloat(), 10f..300f, { "${(it / 10).roundToInt() * 10}" }) { value ->
-        update { it.copy(maxTabs = (value / 10).roundToInt() * 10) }
+    SliderRow("Tab limit", settings.maxTabs.coerceAtMost(MAX_TABS).toFloat(), 5f..MAX_TABS.toFloat(), { "${it.roundToInt()}" }) { value ->
+        update { it.copy(maxTabs = value.roundToInt()) }
     }
     Note("Past the limit, the least recently used unpinned tabs move to Recently closed.")
+    ChoiceRow("Free up tabs you haven't looked at for", IDLE_CHOICES, settings.suspendAfterMinutes, ::idleText) { minutes ->
+        update { it.copy(suspendAfterMinutes = minutes) }
+    }
+    Note("Their pages leave memory and load again when you return. Pinned tabs and tabs playing something stay.")
+}
+
+private val IDLE_CHOICES = listOf(1, 5, 15, 30, 60, 0)
+
+private fun idleText(minutes: Int) = when (minutes) {
+    0 -> "Never"
+    60 -> "1 hour"
+    else -> "$minutes min"
 }

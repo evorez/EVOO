@@ -60,6 +60,8 @@ data class PageState(
     val readerAvailable: Boolean = false,
     val media: MediaState = MediaState(),
     val certificate: CertificateInfo? = null,
+    /** From asking for the page until it finished loading; null until then. */
+    val loadMillis: Long? = null,
 )
 
 data class FindResult(val active: Int = 0, val total: Int = 0, val done: Boolean = true)
@@ -76,6 +78,10 @@ data class SessionConfig(
     val forceZoom: Boolean = false,
     val darken: Boolean = false,
     val safeBrowsing: Boolean = true,
+    /** Ask sites not to track, with the DNT and Sec-GPC headers on pages EVO opens. */
+    val doNotTrack: Boolean = true,
+    /** Frames per second to ask the system for while the page moves; null leaves it to the system. */
+    val frameRate: Float? = null,
 )
 
 data class ResourceRequest(
@@ -199,8 +205,11 @@ interface EngineSession {
 
     fun configure(config: SessionConfig)
 
-    /** Replaces the script run before page scripts in every new document. */
-    fun setDocumentStartScript(script: String?): Boolean
+    /**
+     * Replaces the script in [slot] that runs before page scripts in every new document.
+     * Slots are independent. False when this engine can't run scripts that early.
+     */
+    fun setDocumentStartScript(slot: String, script: String?): Boolean
     fun evaluate(script: String, callback: ((String?) -> Unit)? = null)
 
     fun find(query: String)

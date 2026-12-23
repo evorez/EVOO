@@ -62,6 +62,7 @@ import `in`.evorez.browser.model.BrowserSettings
 import `in`.evorez.browser.model.DnsProfile
 import `in`.evorez.browser.model.ParsedUrl
 import `in`.evorez.browser.model.PerformancePreset
+import `in`.evorez.browser.model.RefreshRate
 import `in`.evorez.browser.model.UserAgentProfile
 import `in`.evorez.browser.tabs.SessionCodec
 import `in`.evorez.browser.tabs.SuspensionPolicy
@@ -318,6 +319,11 @@ internal fun ColumnScope.AdvancedSettings(settings: BrowserSettings, update: Upd
     SectionHeader("Performance")
     ChoiceRow(null, PerformancePreset.entries, settings.performance, { it.label() }) { preset -> update { it.copy(performance = preset) } }
     Note("Keeps up to ${SuspensionPolicy.maxLiveSessions(settings.performance)} tabs loaded. Others reload when you return to them.")
+    ChoiceRow("Refresh rate", RefreshRate.entries, settings.refreshRate, { it.hertz?.takeIf { hz -> hz < 1000 }?.let { hz -> "$hz Hz" } ?: it.label() }) { rate -> update { it.copy(refreshRate = rate) } }
+    Note(
+        if (settings.performance == PerformancePreset.BATTERY_SAVER) "Battery saver leaves Highest to the system."
+        else "Rates the display doesn't offer fall back to the nearest one it does. Android can still lower it to save power.",
+    )
 
     SectionHeader("Pages")
     SwitchRow(

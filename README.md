@@ -1,4 +1,6 @@
-# EVO
+# EVO Browser
+
+*Browse Evolved.*
 
 A private Android web browser with a calm, glass-like interface, built on
 Android System WebView with Jetpack Compose.
@@ -37,9 +39,13 @@ Android System WebView with Jetpack Compose.
 
 **Make it yours**
 * An optional first-run tour (external links open straight to the page), themes,
-  accent colours, six toolbar layouts, a floating glass toolbar that blurs the
-  page behind it (Android 12+), adjustable gestures, a customisable new-tab page,
-  and encrypted backup and restore.
+  any accent colour, interface sizes, adjustable gestures, a customisable new-tab
+  page, and encrypted backup and restore.
+* A floating glass toolbar that blurs the page behind it (Android 12+), in four
+  styles. Hold the address and drag to leave it anywhere on the screen; double
+  tap to shrink it to a dot, flick or tap the dot to get it back. It shows the
+  connection, blocked requests, load time and a bookmark star.
+* The display's highest refresh rate, or the one you choose.
 
 ## Building
 

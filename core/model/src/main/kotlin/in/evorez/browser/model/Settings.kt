@@ -22,7 +22,13 @@ import kotlinx.serialization.Serializable
 
 @Serializable enum class HandMode { RIGHT, LEFT }
 
-@Serializable enum class DoubleTapAction { NONE, SCROLL_TOP, RELOAD, NEW_TAB, TAB_OVERVIEW, READER, SHARE }
+@Serializable enum class DoubleTapAction { NONE, MINIMIZE, SCROLL_TOP, RELOAD, NEW_TAB, TAB_OVERVIEW, READER, SHARE }
+
+/** Which of the display's refresh rates EVO asks for. */
+@Serializable
+enum class RefreshRate(val hertz: Int?) { SYSTEM(null), HZ_60(60), HZ_90(90), HZ_120(120), HIGHEST(Int.MAX_VALUE) }
+
+@Serializable enum class UiDensity(val scale: Float) { COMPACT(0.92f), COMFORTABLE(1f), LARGE(1.1f) }
 
 @Serializable enum class PerformancePreset { BATTERY_SAVER, BALANCED, HIGH }
 
@@ -97,11 +103,17 @@ data class ReaderPreferences(
 @Serializable
 data class CustomFilterList(val id: String, val name: String, val url: String)
 
+/** The most tabs of one kind EVO keeps open. */
+const val MAX_TABS = 99
+
 @Serializable
 data class BrowserSettings(
     // Appearance
     val theme: ThemeId = ThemeId.LIQUID_GLASS,
     val accent: AccentColor = AccentColor.SAPPHIRE,
+    /** An ARGB colour chosen by the user, used instead of [accent]. */
+    val customAccent: Long? = null,
+    val density: UiDensity = UiDensity.COMFORTABLE,
     val toolbarLayout: ToolbarLayout = ToolbarLayout.COMPACT_PILL,
     /** Null until changed; read through [glass]. */
     @SerialName("glass") val savedGlass: GlassSettings? = null,
@@ -131,10 +143,12 @@ data class BrowserSettings(
     val swipeDownCollapse: Boolean = true,
     val edgeHistorySwipe: Boolean = true,
     val pullToRefresh: Boolean = true,
-    val doubleTapAction: DoubleTapAction = DoubleTapAction.SCROLL_TOP,
+    val doubleTapAction: DoubleTapAction = DoubleTapAction.MINIMIZE,
     val collapseToolbarOnScroll: Boolean = true,
     // Tabs
-    val maxTabs: Int = 100,
+    val maxTabs: Int = MAX_TABS,
+    /** Background tabs untouched for this many minutes give up their memory; 0 never does. */
+    val suspendAfterMinutes: Int = 5,
     val restoreTabs: Boolean = true,
     val openLinksInBackground: Boolean = false,
     // Home
@@ -151,6 +165,8 @@ data class BrowserSettings(
     // Privacy and security
     val protection: ProtectionLevel = ProtectionLevel.BALANCED,
     val customProtection: PrivacyToggles = PrivacyToggles(),
+    /** Tell sites not to track, through headers and the matching page properties. */
+    val doNotTrack: Boolean = true,
     val appLock: Boolean = false,
     val privateTabLock: Boolean = false,
     val privateScreenshotProtection: Boolean = true,
@@ -181,6 +197,7 @@ data class BrowserSettings(
     val locationDefault: PermissionDecision = PermissionDecision.ASK,
     // Performance and advanced
     val performance: PerformancePreset = PerformancePreset.BALANCED,
+    val refreshRate: RefreshRate = RefreshRate.HIGHEST,
     val userAgentProfile: UserAgentProfile = UserAgentProfile.DEFAULT,
     val customUserAgent: String = "",
     val javaScriptEnabled: Boolean = true,
