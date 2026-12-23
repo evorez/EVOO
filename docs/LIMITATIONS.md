@@ -77,18 +77,18 @@ app, which has limits:
 
 ## Appearance
 
-* The floating and expanded toolbars can rest anywhere; the bar and split styles
+* The islands, floating and expanded toolbars can rest anywhere; the bar and split styles
   always sit at the edges. A free toolbar covers whatever is under it, because
   the page can only make room at its top or bottom.
 * Live blur applies behind menus and sheets (some devices turn window blur off),
-  over the new tab wallpaper, under the reader's controls, and under the floating
-  toolbar (compact pill or immersive) as pages pass behind it. The other toolbar
-  layouts are solid. The browser keeps WebView's normal display path and pauses
+  over the start page's background, under the reader's controls, under the tab
+  view's bar, and under the toolbar as pages pass behind it. The bar style of the
+  toolbar and the address of the split style are solid. The browser keeps WebView's normal display path and pauses
   backdrop sampling while video is playing to avoid flicker on hardware-composited
   surfaces.
 * The pill moves below the page instead when the page has a bar fixed to its
   bottom edge, can't scroll, or has JavaScript off.
-* Edge refraction shows under the pill and over the wallpaper, at High blur
+* Edge refraction shows under the pill and over the start page, at High blur
   quality.
 
 ## Android versions

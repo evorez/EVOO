@@ -264,7 +264,7 @@ private fun AddressRow(state: ToolbarState, actions: ToolbarActions, filled: Boo
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Text(
-                    state.label.ifEmpty { if (state.private) "Search privately" else "Search or enter website" },
+                    state.label.ifEmpty { if (state.private) "Search privately" else "Search or address" },
                     style = Evo.type.body.copy(fontSize = 16.sp),
                     color = if (state.label.isEmpty()) colors.textMuted else colors.text,
                     maxLines = 1,
@@ -443,7 +443,7 @@ internal fun floatingFill(floating: Boolean, backdrop: Backdrop?): Float = when 
     !floating -> 0f
     backdrop != null && Evo.glass.blur > 0.dp -> 0.15f
     // Without blur, keep sharp page text from competing with the toolbar's labels.
-    else -> 0.88f
+    else -> 0.95f
 }
 
 /**

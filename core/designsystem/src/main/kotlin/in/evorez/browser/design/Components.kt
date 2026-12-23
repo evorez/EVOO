@@ -182,7 +182,7 @@ fun SectionFooter(text: String, modifier: Modifier = Modifier) {
         text,
         style = Evo.type.caption,
         color = Evo.colors.textMuted,
-        modifier = modifier.padding(start = 32.dp, end = 32.dp, top = 8.dp, bottom = 4.dp),
+        modifier = modifier.padding(start = 32.dp, end = 32.dp, top = 8.dp, bottom = 12.dp),
     )
 }
 
@@ -471,11 +471,11 @@ fun <T> SegmentedControl(
     glyphs: List<Glyph>? = null,
     height: Dp = 36.dp,
     track: Color = Evo.colors.fill,
+    pane: Color = if (Evo.colors.isDark) Color(0xFF636366) else Color.White,
 ) {
     val colors = Evo.colors
     val index = options.indexOfFirst { it.first == selected }
     val place by animateFloatAsState(index.coerceAtLeast(0).toFloat(), Evo.motion.spatial(0.001f), label = "segment")
-    val pane = if (colors.isDark) Color(0xFF636366) else Color.White
     Row(
         modifier
             .fillMaxWidth()

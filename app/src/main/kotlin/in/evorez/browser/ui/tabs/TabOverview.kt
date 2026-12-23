@@ -275,7 +275,9 @@ fun TabOverview() {
                 val count = tabs.normalTabs.size
                 SegmentedControl(
                     listOf(true to "Private", false to if (count == 1) "1 tab" else "$count tabs"),
-                    tabs.privateMode, vm::setPrivateMode, Modifier.padding(4.dp), height = BAR_HEIGHT - 8.dp, track = Color.Transparent,
+                    tabs.privateMode, vm::setPrivateMode, Modifier.padding(4.dp), height = BAR_HEIGHT - 8.dp,
+                    // White on glass over white pages would not show which one is chosen.
+                    track = Color.Transparent, pane = Evo.colors.fill,
                 )
             }
             GlassSurface(cornerRadius = Evo.glass.corner(28.dp), backdrop = background, minFill = BAR_FILL) {

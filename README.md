@@ -2,10 +2,10 @@
 
 *Browse Evolved.*
 
-A private Android web browser with a calm, glass-like interface, built on
+A private Android web browser with an iOS-style glass interface, built on
 Android System WebView with Jetpack Compose.
 
-> **Status: early development (0.1.0).** Test builds are on the
+> **Status: early development (0.2.0).** Test builds are on the
 > [Releases page](https://github.com/evorez/EVOO/releases). There is no signed
 > release yet, and it has not been tested on physical devices. See
 > [Platform limitations](docs/LIMITATIONS.md).
@@ -53,9 +53,12 @@ Taken on an Android 16 emulator by the automated tests.
 
 **Make it yours**
 * An optional first-run tour (external links open straight to the page), themes,
-  any accent colour, interface sizes, adjustable gestures, a customisable new-tab
-  page, and encrypted backup and restore.
-* A floating glass toolbar that blurs the page behind it (Android 12+), in four
+  any accent colour, interface sizes, adjustable gestures, and encrypted backup
+  and restore.
+* A start page with shortcuts, favourites and recent tabs, and your bookmarks,
+  reading list and history one tap away, on a painted background or your own
+  wallpaper.
+* A floating glass toolbar that blurs the page behind it (Android 12+), in five
   styles. Hold the address and drag to leave it anywhere on the screen; double
   tap to shrink it to a dot, flick or tap the dot to get it back. It shows the
   connection, blocked requests, load time and a bookmark star.

@@ -60,6 +60,9 @@ different engine would implement the same interface.
   browser; `ui/browser` is the toolbar, address editor, menus and error pages.
   First-run completion lives in `BrowserSettings`; `ui/welcome` applies choices
   as they are made and is bypassed when an external link or a restored page opens.
+* `core/designsystem` gives screens their iOS look: `GroupedList` draws the inset
+  cards behind neighbouring rows, `GroupedItem` does the same for lazy lists, and
+  `ScreenScaffold` has the large title that shrinks into the bar.
 
 ## Request pipeline
 

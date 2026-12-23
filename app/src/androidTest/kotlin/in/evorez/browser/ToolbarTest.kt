@@ -70,9 +70,9 @@ class ToolbarTest : BrowserTest() {
         openNewTab()
         load("/second", "Second page")
 
-        swipeAddress(x = 1.5f, y = 0f)
+        swipeAddress(x = 0.45f, y = 0f)
         waitForTitle("EVO test home")
-        swipeAddress(x = -1.5f, y = 0f)
+        swipeAddress(x = -0.45f, y = 0f)
         waitForTitle("Second page")
 
         // A short swipe away from the toolbar pulls out the page panel.
@@ -225,11 +225,11 @@ class ToolbarTest : BrowserTest() {
         compose.waitForIdle()
     }
 
-    /** Swipes from the address by multiples of its size. */
+    /** Swipes from the address, sideways by parts of the screen and up or down by multiples of its height. */
     private fun swipeAddress(x: Float, y: Float) {
         compose.onNodeWithContentDescription("Address:", substring = true).performTouchInput {
             val start = Offset(width / 2f, height / 2f)
-            val end = start + Offset(x * width, y * height)
+            val end = start + Offset(x * activity.window.decorView.width, y * height)
             down(start)
             repeat(12) { step -> moveTo(start + (end - start) * ((step + 1) / 12f), delayMillis = 16) }
             up()
