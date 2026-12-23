@@ -56,7 +56,6 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import `in`.evorez.browser.AppContainer
-import `in`.evorez.browser.EvoApplication
 import `in`.evorez.browser.MainActivity
 import `in`.evorez.browser.browser.BrowserViewModel
 import `in`.evorez.browser.design.ButtonEmphasis
@@ -129,7 +128,7 @@ fun settingsState(): BrowserSettings {
 
 @Composable
 fun EvoRoot(vm: BrowserViewModel, activity: MainActivity) {
-    val container = (activity.application as EvoApplication).container
+    val container = activity.container
     val stored by container.settingsOrNull.collectAsStateWithLifecycle()
     val settings = stored ?: return
     val nav = remember { Navigator() }

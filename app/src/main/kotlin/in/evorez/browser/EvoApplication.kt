@@ -4,16 +4,17 @@ import android.app.Application
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.webkit.WebView
+import dagger.hilt.android.HiltAndroidApp
+import javax.inject.Inject
 
+@HiltAndroidApp
 class EvoApplication : Application() {
-    lateinit var container: AppContainer
-        private set
+    @Inject lateinit var container: AppContainer
 
     override fun onCreate() {
         super.onCreate()
         if (BuildConfig.DEBUG) WebView.setWebContentsDebuggingEnabled(true)
         createNotificationChannels()
-        container = AppContainer(this)
     }
 
     private fun createNotificationChannels() {

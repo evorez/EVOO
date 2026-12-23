@@ -11,9 +11,11 @@ import android.os.Build
 import android.os.IBinder
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
+import dagger.hilt.android.AndroidEntryPoint
 import `in`.evorez.browser.EvoApplication
 import `in`.evorez.browser.MainActivity
 import `in`.evorez.browser.R
+import javax.inject.Inject
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -22,11 +24,12 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 
 /** Keeps the process alive and shows system media controls while playing in the background. */
+@AndroidEntryPoint
 class MediaPlaybackService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var watcher: Job? = null
 
-    private val media get() = (application as EvoApplication).container.media
+    @Inject lateinit var media: MediaCenter
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val now = media.current.value

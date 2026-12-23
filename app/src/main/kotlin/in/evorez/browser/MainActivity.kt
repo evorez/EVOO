@@ -35,6 +35,7 @@ import androidx.core.content.FileProvider
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.lifecycleScope
+import dagger.hilt.android.AndroidEntryPoint
 import `in`.evorez.browser.browser.ActivityBridge
 import `in`.evorez.browser.browser.BrowserViewModel
 import `in`.evorez.browser.engine.FileChooserRequest
@@ -42,6 +43,7 @@ import `in`.evorez.browser.media.MediaPlaybackService
 import `in`.evorez.browser.privacy.UploadPolicy
 import `in`.evorez.browser.ui.EvoRoot
 import java.io.File
+import javax.inject.Inject
 import kotlin.math.min
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.combine
@@ -52,9 +54,11 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
+@AndroidEntryPoint
 class MainActivity : FragmentActivity(), ActivityBridge {
     private val viewModel: BrowserViewModel by viewModels()
-    private val container get() = (application as EvoApplication).container
+
+    @Inject lateinit var container: AppContainer
 
     var inPictureInPicture by mutableStateOf(false)
         private set

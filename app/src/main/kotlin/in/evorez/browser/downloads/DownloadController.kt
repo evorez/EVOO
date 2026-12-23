@@ -10,12 +10,18 @@ import android.os.Build
 import android.util.Base64
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
-import `in`.evorez.browser.AppContainer
+import dagger.Lazy
+import dagger.hilt.android.qualifiers.ApplicationContext
 import `in`.evorez.browser.EvoApplication
 import `in`.evorez.browser.MainActivity
 import `in`.evorez.browser.R
+import `in`.evorez.browser.data.DownloadRepository
+import `in`.evorez.browser.di.AppSettings
+import `in`.evorez.browser.di.ApplicationScope
+import `in`.evorez.browser.dns.EncryptedDns
 import `in`.evorez.browser.engine.DownloadRequest
 import `in`.evorez.browser.engine.ProfileKind
+import `in`.evorez.browser.engine.webview.WebViewEngine
 import `in`.evorez.browser.model.DownloadRecord
 import `in`.evorez.browser.model.DownloadStatus
 import java.io.IOException
@@ -24,6 +30,9 @@ import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicReference
+import javax.inject.Inject
+import javax.inject.Singleton
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -42,7 +51,15 @@ data class Transfer(val bytes: Long, val total: Long, val bytesPerSecond: Long)
  * Runs downloads on background threads while [DownloadService] keeps the process in
  * the foreground. Records of private-tab downloads stay in memory only.
  */
-class DownloadController(private val context: Context, private val container: AppContainer) {
+@Singleton
+class DownloadController @Inject constructor(
+    @ApplicationContext private val context: Context,
+    private val settings: AppSettings,
+    private val repository: DownloadRepository,
+    private val dns: EncryptedDns,
+    private val engine: Lazy<WebViewEngine>,
+    @ApplicationScope private val scope: CoroutineScope,
+) {
     private enum class Stop { PAUSE, CANCEL }
 
     private val executor = Executors.newFixedThreadPool(3)
@@ -63,17 +80,17 @@ class DownloadController(private val context: Context, private val container: Ap
     private val mutableMessages = MutableSharedFlow<String>(extraBufferCapacity = 16)
     val messages: SharedFlow<String> = mutableMessages.asSharedFlow()
 
-    val records: Flow<List<DownloadRecord>> = combine(container.downloadRecords.all, privateRecords) { stored, private ->
+    val records: Flow<List<DownloadRecord>> = combine(repository.all, privateRecords) { stored, private ->
         (private + stored).sortedByDescending { it.createdAt }
     }
 
     init {
-        container.scope.launch { container.downloadRecords.markInterrupted() }
+        scope.launch { repository.markInterrupted() }
     }
 
     /** The runtime permission still needed before a file can be written, if any. */
     fun requiredPermission(): String? {
-        if (Build.VERSION.SDK_INT >= 29 || container.settings.downloadTreeUri != null) return null
+        if (Build.VERSION.SDK_INT >= 29 || settings.value.downloadTreeUri != null) return null
         val permission = Manifest.permission.WRITE_EXTERNAL_STORAGE
         return permission.takeIf { ContextCompat.checkSelfPermission(context, it) != PackageManager.PERMISSION_GRANTED }
     }
@@ -116,7 +133,7 @@ class DownloadController(private val context: Context, private val container: Ap
                 createdAt = System.currentTimeMillis(),
             )
             val result = runCatching {
-                val target = DownloadTargets.create(context, container.settings.downloadTreeUri, fileName, record.mimeType)
+                val target = DownloadTargets.create(context, settings.value.downloadTreeUri, fileName, record.mimeType)
                 target.open(append = false).use { it.write(bytes) }
                 target.finish()
                 record.copy(
@@ -159,7 +176,7 @@ class DownloadController(private val context: Context, private val container: Ap
         executor.execute {
             record.targetUri?.let { DownloadTargets.existing(context, it, record.fileName)?.delete() }
             // start() reads cookies, which must happen on the main thread.
-            container.scope.launch { start(record.copy(targetUri = null, validator = null, receivedBytes = 0)) }
+            scope.launch { start(record.copy(targetUri = null, validator = null, receivedBytes = 0)) }
         }
     }
 
@@ -168,7 +185,7 @@ class DownloadController(private val context: Context, private val container: Ap
         executor.execute {
             if (deleteFile) record.targetUri?.let { DownloadTargets.existing(context, it, record.fileName)?.delete() }
             if (privateIds.remove(record.id)) privateRecords.update { list -> list.filterNot { it.id == record.id } }
-            else runBlocking { container.downloadRecords.delete(record.id) }
+            else runBlocking { repository.delete(record.id) }
         }
     }
 
@@ -207,7 +224,7 @@ class DownloadController(private val context: Context, private val container: Ap
         stops[initial.id] = stop
         mutableActive.value = stops.size
         // Cookie access for the private profile has to be obtained on the main thread.
-        val cookies = container.engine.cookieSource(if (initial.id in privateIds) ProfileKind.PRIVATE else ProfileKind.NORMAL)
+        val cookies = engine.get().cookieSource(if (initial.id in privateIds) ProfileKind.PRIVATE else ProfileKind.NORMAL)
         DownloadService.start(context)
         recordWriter.execute {
             persist(initial.copy(status = DownloadStatus.QUEUED, error = null))
@@ -232,7 +249,7 @@ class DownloadController(private val context: Context, private val container: Ap
         var record = initial
         val target = try {
             record.targetUri?.let { DownloadTargets.existing(context, it, record.fileName) }
-                ?: DownloadTargets.create(context, container.settings.downloadTreeUri, record.fileName, record.mimeType)
+                ?: DownloadTargets.create(context, settings.value.downloadTreeUri, record.fileName, record.mimeType)
                     .also { record = record.copy(validator = null) }
         } catch (e: IOException) {
             fail(record, e.message ?: "Cannot create the file")
@@ -247,7 +264,7 @@ class DownloadController(private val context: Context, private val container: Ap
         val meter = SpeedMeter()
         var lastShown = 0L
         var lastSaved = 0L
-        val result = HttpDownloader(cookies = cookies, opener = container.dns::open).download(
+        val result = HttpDownloader(cookies = cookies, opener = dns::open).download(
             TransferRequest(record.url, record.userAgent, record.referrer, record.validator),
             target,
             { stop.get() != null },
@@ -294,7 +311,7 @@ class DownloadController(private val context: Context, private val container: Ap
         if (record.id in privateIds) {
             privateRecords.update { list -> listOf(record) + list.filterNot { it.id == record.id } }
         } else {
-            runBlocking { container.downloadRecords.save(record) }
+            runBlocking { repository.save(record) }
         }
     }
 

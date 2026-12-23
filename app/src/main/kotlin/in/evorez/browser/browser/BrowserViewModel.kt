@@ -19,7 +19,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import `in`.evorez.browser.EvoApplication
+import dagger.hilt.android.lifecycle.HiltViewModel
+import `in`.evorez.browser.AppContainer
 import `in`.evorez.browser.blocker.BlockCategory
 import `in`.evorez.browser.blocking.Cosmetics
 import `in`.evorez.browser.blocking.PageContext
@@ -76,6 +77,7 @@ import java.time.LocalDate
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
+import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
@@ -115,8 +117,11 @@ class Fullscreen(val session: EngineSession, val view: View, val exit: () -> Uni
  * as the activity's ViewModel store; all engine calls happen on the main thread.
  */
 @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
-class BrowserViewModel(application: Application) : AndroidViewModel(application), SessionDelegate {
-    private val container = (application as EvoApplication).container
+@HiltViewModel
+class BrowserViewModel @Inject constructor(
+    application: Application,
+    private val container: AppContainer,
+) : AndroidViewModel(application), SessionDelegate {
     val engine = container.engine
     private val files = SessionFiles(application)
     private val omnibox = Omnibox()

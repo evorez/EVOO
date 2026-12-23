@@ -11,9 +11,11 @@ import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
+import dagger.hilt.android.AndroidEntryPoint
 import `in`.evorez.browser.EvoApplication
 import `in`.evorez.browser.MainActivity
 import `in`.evorez.browser.R
+import javax.inject.Inject
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -23,11 +25,12 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 
 /** Foreground service that exists only while downloads are running. */
+@AndroidEntryPoint
 class DownloadService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var watcher: Job? = null
 
-    private val controller get() = (application as EvoApplication).container.downloads
+    @Inject lateinit var controller: DownloadController
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         show(notification("Starting download", 0, true))
