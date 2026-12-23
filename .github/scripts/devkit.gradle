@@ -1,0 +1,42 @@
+// Temporary: gathers the compile classpath and Kotlin compiler for offline type checking.
+import org.gradle.api.artifacts.component.ProjectComponentIdentifier
+
+allprojects { p ->
+    if (p.path != ':app') return
+    p.afterEvaluate {
+        ['com.google.dagger:hilt-android:2.61', 'androidx.media3:media3-exoplayer:1.11.2',
+         'androidx.media3:media3-ui:1.11.2', 'androidx.media3:media3-session:1.11.2'].each { p.dependencies.add('implementation', it) }
+        p.tasks.register('devkit') {
+            doLast {
+                def out = new File(System.getenv('DEVKIT'))
+                def type = Attribute.of('artifactType', String)
+                [debugCompileClasspath: 'main', debugAndroidTestCompileClasspath: 'androidTest', debugUnitTestRuntimeClasspath: 'unit'].each { conf, dir ->
+                    def view = p.configurations.getByName(conf).incoming.artifactView { v ->
+                        v.lenient(true)
+                        v.attributes { it.attribute(type, 'android-classes-jar') }
+                        v.componentFilter { !(it instanceof ProjectComponentIdentifier) }
+                    }
+                    def names = []
+                    view.artifacts.artifacts.each { a ->
+                        def name = a.id.componentIdentifier.displayName.replace(':', '_') + '.jar'
+                        def to = new File(out, "jars/$name")
+                        to.parentFile.mkdirs()
+                        if (!to.exists()) to.bytes = a.file.bytes
+                        names << name
+                    }
+                    new File(out, "${dir}.txt").text = names.join('\n')
+                }
+                def kotlin = '2.5.0'
+                def tools = p.configurations.detachedConfiguration(
+                    p.dependencies.create("org.jetbrains.kotlin:kotlin-compiler-embeddable:$kotlin"),
+                    p.dependencies.create("org.jetbrains.kotlin:kotlin-compose-compiler-plugin-embeddable:$kotlin"),
+                    p.dependencies.create("org.jetbrains.kotlin:kotlin-serialization-compiler-plugin-embeddable:$kotlin"))
+                tools.resolve().each { f ->
+                    def to = new File(out, "kotlinc/$f.name")
+                    to.parentFile.mkdirs()
+                    to.bytes = f.bytes
+                }
+            }
+        }
+    }
+}
