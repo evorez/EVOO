@@ -1,14 +1,19 @@
 package `in`.evorez.browser.ui.library
 
+import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -22,8 +27,10 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import `in`.evorez.browser.backup.BookmarkMerge
+import `in`.evorez.browser.backup.LibraryJson
 import `in`.evorez.browser.backup.NetscapeBookmarks
 import `in`.evorez.browser.browser.UiMessage
+import `in`.evorez.browser.design.Chip
 import `in`.evorez.browser.design.EmptyState
 import `in`.evorez.browser.design.Evo
 import `in`.evorez.browser.design.EvoDialog
@@ -35,11 +42,15 @@ import `in`.evorez.browser.design.ListRow
 import `in`.evorez.browser.design.ScreenScaffold
 import `in`.evorez.browser.model.BOOKMARK_ROOT
 import `in`.evorez.browser.model.Bookmark
+import `in`.evorez.browser.model.Tags
+import `in`.evorez.browser.model.matches
 import `in`.evorez.browser.navigation.UrlDisplay
 import `in`.evorez.browser.ui.SiteBadge
 import `in`.evorez.browser.ui.app
 import `in`.evorez.browser.ui.copyText
+import `in`.evorez.browser.ui.readText
 import `in`.evorez.browser.ui.shareText
+import `in`.evorez.browser.ui.writeText
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -66,8 +77,9 @@ fun BookmarksScreen() {
     val items = if (query.isBlank()) {
         all.filter { it.parentId == folderId }.sortedBy { it.position }
     } else {
-        all.filter { !it.isFolder && (it.title.contains(query.trim(), true) || it.url.orEmpty().contains(query.trim(), true)) }
+        all.filter { !it.isFolder && it.matches(query) }
     }
+    val tags = remember(all) { Tags.inUse(all) }
 
     fun up() {
         folderId = folder?.parentId ?: BOOKMARK_ROOT
@@ -78,38 +90,36 @@ fun BookmarksScreen() {
         scope.nav.home()
     }
 
-    val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/html")) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        val html = NetscapeBookmarks.export(all)
+    fun save(uri: Uri?, content: () -> String) {
+        if (uri == null) return
         scope.container.scope.launch {
-            val saved = withContext(Dispatchers.IO) {
-                runCatching { context.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(html.toByteArray()) } }.isSuccess
-            }
+            val saved = withContext(Dispatchers.IO) { context.writeText(uri, content()) }
             vm.message = UiMessage(if (saved) "Bookmarks exported" else "Could not write the file")
         }
+    }
+    val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/html")) { uri ->
+        save(uri) { NetscapeBookmarks.export(all) }
+    }
+    val exportJson = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        save(uri) { LibraryJson.export(bookmarks = all) }
     }
     val import = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         scope.container.scope.launch {
-            val html = withContext(Dispatchers.IO) {
-                runCatching {
-                    context.contentResolver.openInputStream(uri)!!.use { stream ->
-                        val bytes = stream.readNBytesCompat(MAX_IMPORT + 1)
-                        if (bytes.size > MAX_IMPORT) null else bytes.decodeToString()
-                    }
-                }.getOrNull()
+            val read = withContext(Dispatchers.IO) {
+                val text = context.readText(uri, MAX_IMPORT) ?: return@withContext null
+                if (LibraryJson.looksLikeJson(text)) LibraryJson.parse(text)?.let { it.bookmarks to it.skipped }
+                else NetscapeBookmarks.parse(text).let { it.bookmarks to it.skipped }
             }
-            if (html == null) {
+            if (read == null) {
                 vm.message = UiMessage("Could not read that file")
                 return@launch
             }
-            val imported = NetscapeBookmarks.parse(html)
-            val additions = BookmarkMerge.additions(repository.snapshot(), imported.bookmarks)
+            val (bookmarks, skipped) = read
+            val additions = BookmarkMerge.additions(repository.snapshot(), bookmarks)
             repository.insertAll(additions)
             val added = additions.count { !it.isFolder }
-            vm.message = UiMessage(
-                "Imported $added bookmarks" + if (imported.skipped > 0) ", skipped ${imported.skipped} non-web links" else "",
-            )
+            vm.message = UiMessage("Imported $added bookmarks" + if (skipped > 0) ", skipped $skipped non-web links" else "")
         }
     }
 
@@ -128,8 +138,22 @@ fun BookmarksScreen() {
         },
     ) {
         if (searching) {
-            EvoTextField(query, { query = it }, "Search bookmarks", Modifier.padding(horizontal = 16.dp), glyph = Glyphs.Search)
+            EvoTextField(query, { query = it }, "Search names, addresses and #tags", Modifier.padding(horizontal = 16.dp), glyph = Glyphs.Search)
             Spacer(Modifier.height(6.dp))
+        }
+        if (tags.isNotEmpty() && (searching || folderId == BOOKMARK_ROOT)) {
+            Row(
+                Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                tags.forEach { tag ->
+                    val on = query.trim().equals("#$tag", ignoreCase = true)
+                    Chip("#$tag", on, {
+                        query = if (on) "" else "#$tag"
+                        searching = !on
+                    })
+                }
+            }
         }
         if (items.isEmpty()) {
             EmptyState(
@@ -142,7 +166,7 @@ fun BookmarksScreen() {
             items(items, key = { it.id }) { item ->
                 ListRow(
                     title = item.title.ifBlank { item.url.orEmpty() },
-                    subtitle = if (item.isFolder) "${all.count { it.parentId == item.id }} items" else UrlDisplay.hostLabel(item.url.orEmpty()),
+                    subtitle = if (item.isFolder) "${all.count { it.parentId == item.id }} items" else (listOf(UrlDisplay.hostLabel(item.url.orEmpty())) + item.tags.map { "#$it" }).joinToString("  "),
                     glyph = if (item.isFolder) Glyphs.Folder else null,
                     glyphTint = Evo.colors.accent,
                     onClick = { if (item.isFolder) folderId = item.id else open(item) },
@@ -247,12 +271,16 @@ fun BookmarksScreen() {
 
     if (options) {
         EvoSheet("Import and export", onDismiss = { options = false }) { dismiss ->
-            ListRow("Import from HTML file", glyph = Glyphs.Upload, subtitle = "Bookmarks exported from any browser", onClick = {
-                import.launch(arrayOf("text/html", "text/plain", "application/octet-stream"))
+            ListRow("Import from a file", glyph = Glyphs.Upload, subtitle = "HTML from any browser, or JSON from EVO", onClick = {
+                import.launch(arrayOf("text/html", "application/json", "text/plain", "application/octet-stream"))
                 dismiss()
             })
             ListRow("Export to HTML file", glyph = Glyphs.Download, enabled = all.isNotEmpty(), onClick = {
                 export.launch("evo-bookmarks.html")
+                dismiss()
+            })
+            ListRow("Export to JSON file", glyph = Glyphs.Code, enabled = all.isNotEmpty(), onClick = {
+                exportJson.launch("evo-bookmarks.json")
                 dismiss()
             })
         }
@@ -263,17 +291,25 @@ fun BookmarksScreen() {
 private fun BookmarkDialog(item: Bookmark, onDismiss: () -> Unit, onSave: (Bookmark) -> Unit) {
     var title by remember(item.id) { mutableStateOf(item.title) }
     var url by remember(item.id) { mutableStateOf(item.url.orEmpty()) }
+    var tags by remember(item.id) { mutableStateOf(Tags.format(item.tags)) }
     val valid = item.isFolder || url.startsWith("http://") || url.startsWith("https://")
     EvoDialog(
         if (item.isFolder) "Edit folder" else "Edit bookmark",
         onDismiss = onDismiss,
         confirmText = "Save",
-        onConfirm = { if (valid) onSave(item.copy(title = title.trim().ifEmpty { item.title }, url = if (item.isFolder) null else url.trim())) },
+        onConfirm = {
+            if (valid) {
+                val address = if (item.isFolder) null else url.trim()
+                onSave(item.copy(title = title.trim().ifEmpty { item.title }, url = address, tags = Tags.parse(tags)))
+            }
+        },
     ) {
         EvoTextField(title, { title = it }, "Name")
         if (!item.isFolder) {
             Spacer(Modifier.height(8.dp))
             EvoTextField(url, { url = it }, "Web address", keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
+            Spacer(Modifier.height(8.dp))
+            EvoTextField(tags, { tags = it }, "Tags, separated by commas")
         }
     }
 }
@@ -286,14 +322,3 @@ private fun descendants(all: List<Bookmark>, id: String): List<Bookmark> {
 private fun folderTree(all: List<Bookmark>, parent: String, depth: Int): List<Pair<Bookmark, Int>> =
     all.filter { it.isFolder && it.parentId == parent }.sortedBy { it.position }
         .flatMap { listOf(it to depth) + if (depth < 8) folderTree(all, it.id, depth + 1) else emptyList() }
-
-private fun java.io.InputStream.readNBytesCompat(limit: Int): ByteArray {
-    val output = java.io.ByteArrayOutputStream()
-    val buffer = ByteArray(16 * 1024)
-    while (output.size() < limit) {
-        val count = read(buffer, 0, minOf(buffer.size, limit - output.size()))
-        if (count < 0) break
-        output.write(buffer, 0, count)
-    }
-    return output.toByteArray()
-}

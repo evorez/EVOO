@@ -29,6 +29,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
@@ -140,7 +141,7 @@ val LocalUiScale = staticCompositionLocalOf { 1f }
 @Composable
 internal fun ScaledDensity(content: @Composable () -> Unit) {
     val scale = LocalUiScale.current
-    val device = LocalContext.current.resources.displayMetrics.density
+    val device = LocalResources.current.displayMetrics.density
     val current = LocalDensity.current
     CompositionLocalProvider(LocalDensity provides Density(device * scale, current.fontScale), content = content)
 }

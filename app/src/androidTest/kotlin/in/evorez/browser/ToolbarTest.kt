@@ -96,10 +96,13 @@ class ToolbarTest : BrowserTest() {
         val x = device.displayWidth / 2
         val high = device.displayHeight / 3
         val low = device.displayHeight * 2 / 3
-        device.swipe(x, low, x, high, 40)
-        waitFor("the toolbar to tuck away") {
-            compose.onAllNodesWithContentDescription("Menu").fetchSemanticsNodes().isEmpty()
+        // A slow emulator can drop a touch while the page is still settling, so try more than once.
+        for (attempt in 1..4) {
+            device.swipe(x, low, x, high, 40)
+            val tucked = runCatching { waitFor("the toolbar to tuck away", timeout = 6_000) { menuIsGone() } }
+            if (tucked.isSuccess) break
         }
+        assertTrue("The toolbar should tuck away while scrolling", menuIsGone())
         screenshot("27-reading")
         device.swipe(x, high, x, low, 40)
         waitFor("the toolbar to come back") {
@@ -195,6 +198,8 @@ class ToolbarTest : BrowserTest() {
         compose.onNodeWithContentDescription("Delete bookmark").performClick()
         waitFor("the empty star") { compose.onAllNodesWithContentDescription("Add bookmark").fetchSemanticsNodes().isNotEmpty() }
     }
+
+    private fun menuIsGone() = compose.onAllNodesWithContentDescription("Menu").fetchSemanticsNodes().isEmpty()
 
     private fun address() = compose.onNodeWithContentDescription("Address:", substring = true)
 

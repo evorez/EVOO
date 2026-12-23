@@ -5,9 +5,11 @@ import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.os.PersistableBundle
 import android.text.format.DateUtils
+import java.io.ByteArrayOutputStream
 import java.text.DateFormat
 import java.util.Date
 import kotlin.math.ln
@@ -51,3 +53,20 @@ fun Context.shareText(text: String, title: String? = null) {
     if (title != null) send.putExtra(Intent.EXTRA_SUBJECT, title)
     startActivity(Intent.createChooser(send, null))
 }
+
+/** Reads a small text file the user picked; null when it can't be read or is over [limit] bytes. */
+internal fun Context.readText(uri: Uri, limit: Int): String? = runCatching {
+    contentResolver.openInputStream(uri)!!.use { stream ->
+        val output = ByteArrayOutputStream()
+        val buffer = ByteArray(16 * 1024)
+        while (output.size() <= limit) {
+            val count = stream.read(buffer)
+            if (count < 0) break
+            output.write(buffer, 0, count)
+        }
+        if (output.size() > limit) null else output.toByteArray().decodeToString()
+    }
+}.getOrNull()
+
+internal fun Context.writeText(uri: Uri, text: String): Boolean =
+    runCatching { contentResolver.openOutputStream(uri, "wt")!!.use { it.write(text.toByteArray()) } }.isSuccess

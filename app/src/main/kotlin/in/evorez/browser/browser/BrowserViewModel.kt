@@ -486,6 +486,7 @@ class BrowserViewModel @Inject constructor(
 
     fun setGroup(tabId: String, groupId: String?) = mutableTabs.update { TabReducer.setGroup(it, tabId, groupId) }
     fun renameGroup(groupId: String, name: String) = mutableTabs.update { TabReducer.renameGroup(it, groupId, name) }
+    fun recolorGroup(groupId: String, colorIndex: Int) = mutableTabs.update { TabReducer.recolorGroup(it, groupId, colorIndex) }
     fun ungroup(groupId: String) = mutableTabs.update { TabReducer.ungroup(it, groupId) }
 
     fun clearRecentlyClosed() = mutableTabs.update { TabReducer.clearRecentlyClosed(it) }

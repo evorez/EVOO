@@ -169,6 +169,9 @@ object TabReducer {
     fun renameGroup(state: TabsState, groupId: String, name: String): TabsState =
         state.copy(groups = state.groups.map { if (it.id == groupId) it.copy(name = name) else it })
 
+    fun recolorGroup(state: TabsState, groupId: String, colorIndex: Int): TabsState =
+        state.copy(groups = state.groups.map { if (it.id == groupId) it.copy(colorIndex = colorIndex) else it })
+
     fun ungroup(state: TabsState, groupId: String): TabsState =
         state.copy(
             tabs = state.tabs.map { if (it.groupId == groupId) it.copy(groupId = null) else it },

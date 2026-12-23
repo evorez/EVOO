@@ -15,6 +15,7 @@ data class Bookmark(
     val position: Int = 0,
     val favorite: Boolean = false,
     val createdAt: Long = 0,
+    val tags: List<String> = emptyList(),
 )
 
 @Serializable

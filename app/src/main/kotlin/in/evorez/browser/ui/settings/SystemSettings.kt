@@ -528,10 +528,7 @@ private suspend fun restore(
     }
     container.bookmarks.insertAll(BookmarkMerge.additions(container.bookmarks.snapshot(), content.bookmarks))
     content.siteSettings.forEach { container.siteSettings.save(it) }
-    content.history?.let { entries ->
-        val known = container.history.snapshot().mapTo(HashSet()) { it.url to it.visitedAt }
-        container.history.insertAll(entries.filter { (it.url to it.visitedAt) !in known })
-    }
+    content.history?.let { container.history.merge(it) }
     content.tabSession?.let { SessionCodec.decode(it) }?.tabs
         ?.filter { !it.isPrivate && ParsedUrl.parse(it.url)?.isWeb == true }
         ?.forEach { vm.newTab(it.url, private = false, select = false) }
@@ -541,7 +538,7 @@ private suspend fun restore(
 @Composable
 internal fun ColumnScope.AboutSettings(settings: BrowserSettings, update: Update) {
     val capabilities = app.container.engine.capabilities
-    ListRow("EVO", subtitle = "Version ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})", glyph = Glyphs.Info)
+    ListRow("EVO Browser", subtitle = "Browse Evolved.\nVersion ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) · by EVOREZ", glyph = Glyphs.Info)
     ListRow("Web engine", subtitle = "${capabilities.enginePackage}\n${capabilities.engineVersion}", glyph = Glyphs.Globe)
     Note("Keep Android System WebView up to date: it carries the engine's security fixes.")
     ListRow("Privacy", subtitle = "EVO has no accounts, analytics, crash reporting or ads. Your data stays on this device.", glyph = Glyphs.Shield)

@@ -16,14 +16,15 @@ import `in`.evorez.browser.model.HistoryEntry
 import `in`.evorez.browser.model.PermissionDecision
 import `in`.evorez.browser.model.SavedArticle
 import `in`.evorez.browser.model.SiteSettings
+import `in`.evorez.browser.model.Tags
 import java.util.UUID
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
 internal fun likeEscape(query: String) = query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
-private fun BookmarkEntity.toModel() = Bookmark(id, parentId, title, url, isFolder, position, favorite, createdAt)
-private fun Bookmark.toEntity() = BookmarkEntity(id, parentId, title, url, isFolder, position, favorite, createdAt)
+private fun BookmarkEntity.toModel() = Bookmark(id, parentId, title, url, isFolder, position, favorite, createdAt, Tags.parse(tags))
+private fun Bookmark.toEntity() = BookmarkEntity(id, parentId, title, url, isFolder, position, favorite, createdAt, Tags.format(Tags.clean(tags)))
 
 class BookmarkRepository(private val db: EvoDatabase) {
     private val dao = db.bookmarks()
@@ -118,6 +119,14 @@ class HistoryRepository(private val db: EvoDatabase) {
     suspend fun snapshot(limit: Int = 20_000): List<HistoryEntry> = dao.recent(limit).map { HistoryEntry(it.id, it.url, it.title, it.visitedAt) }
 
     suspend fun insertAll(entries: List<HistoryEntry>) = entries.forEach { dao.insert(HistoryEntity(url = it.url, title = it.title, visitedAt = it.visitedAt)) }
+
+    /** Adds visits that aren't recorded yet; returns how many. */
+    suspend fun merge(entries: List<HistoryEntry>): Int {
+        val known = snapshot().mapTo(HashSet()) { it.url to it.visitedAt }
+        val fresh = entries.filter { known.add(it.url to it.visitedAt) }
+        insertAll(fresh)
+        return fresh.size
+    }
 
     suspend fun delete(id: Long) = dao.delete(id)
     suspend fun deleteSince(since: Long) = dao.deleteSince(since)

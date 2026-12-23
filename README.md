@@ -10,15 +10,29 @@ Android System WebView with Jetpack Compose.
 > release yet, and it has not been tested on physical devices. See
 > [Platform limitations](docs/LIMITATIONS.md).
 
+## Screenshots
+
+| New tab | Glass toolbar | Shrunk to a dot |
+|---|---|---|
+| ![New tab page](docs/screenshots/new-tab.jpg) | ![Floating glass toolbar over an article](docs/screenshots/toolbar.jpg) | ![Toolbar shrunk to a dot](docs/screenshots/toolbar-dot.jpg) |
+
+| Appearance | Tabs | Reader view |
+|---|---|---|
+| ![Appearance settings](docs/screenshots/appearance.jpg) | ![Tab overview](docs/screenshots/tabs.jpg) | ![Reader view](docs/screenshots/reader.jpg) |
+
+Taken on an Android 16 emulator by the automated tests.
+
 ## Features
 
 **Browsing**
 * One address and search bar with DuckDuckGo by default, custom search engines
-  and keywords, and optional suggestions.
-* Tab overview as a grid, list or carousel, with groups, pinned and recently
-  closed tabs, session restore and automatic suspension of old tabs.
-* Bookmarks with folders and HTML import/export, history, and a reading list
-  with offline articles.
+  and keywords, voice search and optional suggestions.
+* Tab overview as a grid, list or carousel, with named and coloured groups,
+  previews, pinned and recently closed tabs, and session restore. Tabs left alone
+  for five minutes (adjustable) give up their memory. Up to 99 tabs.
+* Bookmarks with folders, tags and search; history by date or most visited; both
+  export to JSON, and bookmarks to and from HTML. A reading list with offline
+  articles.
 * Reader view with text settings and read aloud; find in page; desktop site;
   print or save as PDF; save page; QR code; Home screen shortcuts.
 * Download manager with pause and resume; media controls and

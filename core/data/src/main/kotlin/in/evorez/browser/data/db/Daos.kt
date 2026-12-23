@@ -30,7 +30,7 @@ interface BookmarkDao {
     @Query("SELECT COALESCE(MAX(position), -1) + 1 FROM bookmarks WHERE parentId = :parentId")
     suspend fun nextPosition(parentId: String): Int
 
-    @Query("SELECT * FROM bookmarks WHERE (title LIKE '%' || :query || '%' ESCAPE '\\' OR url LIKE '%' || :query || '%' ESCAPE '\\') AND isFolder = 0 ORDER BY favorite DESC, title LIMIT :limit")
+    @Query("SELECT * FROM bookmarks WHERE (title LIKE '%' || :query || '%' ESCAPE '\\' OR url LIKE '%' || :query || '%' ESCAPE '\\' OR tags LIKE '%' || :query || '%' ESCAPE '\\') AND isFolder = 0 ORDER BY favorite DESC, title LIMIT :limit")
     suspend fun search(query: String, limit: Int): List<BookmarkEntity>
 
     @Upsert

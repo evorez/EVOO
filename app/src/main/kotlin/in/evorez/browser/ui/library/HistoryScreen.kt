@@ -1,10 +1,13 @@
 package `in`.evorez.browser.ui.library
 
-import androidx.compose.foundation.layout.Spacer
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -15,7 +18,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import `in`.evorez.browser.backup.LibraryJson
 import `in`.evorez.browser.browser.UiMessage
+import `in`.evorez.browser.design.Chip
 import `in`.evorez.browser.design.EmptyState
 import `in`.evorez.browser.design.Evo
 import `in`.evorez.browser.design.EvoIconButton
@@ -32,11 +37,17 @@ import `in`.evorez.browser.ui.SiteBadge
 import `in`.evorez.browser.ui.app
 import `in`.evorez.browser.ui.copyText
 import `in`.evorez.browser.ui.formatDay
+import `in`.evorez.browser.ui.readText
 import `in`.evorez.browser.ui.shareText
+import `in`.evorez.browser.ui.writeText
 import java.text.DateFormat
 import java.util.Calendar
 import java.util.Date
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+private const val MAX_IMPORT = 20 * 1024 * 1024
 
 @Composable
 fun HistoryScreen() {
@@ -45,18 +56,59 @@ fun HistoryScreen() {
     val context = LocalContext.current
     var query by rememberSaveable { mutableStateOf("") }
     var actionsFor by remember { mutableStateOf<HistoryEntry?>(null) }
+    var mostVisited by rememberSaveable { mutableStateOf(false) }
+    var options by remember { mutableStateOf(false) }
     var clearing by remember { mutableStateOf(false) }
     val entries by remember(query) { scope.container.history.observe(query.trim(), 1_000) }.collectAsStateWithLifecycle(emptyList())
     val days = remember(entries) { entries.groupBy { formatDay(it.visitedAt) } }
+    val frequent by remember { scope.container.history.frequent(100) }.collectAsStateWithLifecycle(emptyList())
     val time = remember { DateFormat.getTimeInstance(DateFormat.SHORT) }
+
+    val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.container.scope.launch {
+            val saved = withContext(Dispatchers.IO) { context.writeText(uri, LibraryJson.export(history = scope.container.history.snapshot())) }
+            vm.message = UiMessage(if (saved) "History exported" else "Could not write the file")
+        }
+    }
+    val import = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.container.scope.launch {
+            val read = withContext(Dispatchers.IO) { context.readText(uri, MAX_IMPORT)?.let(LibraryJson::parse) }
+            vm.message = UiMessage(if (read == null) "Could not read that file" else "Imported ${scope.container.history.merge(read.history)} visits")
+        }
+    }
 
     ScreenScaffold(
         "History",
         onBack = { scope.nav.back() },
-        actions = { EvoIconButton(Glyphs.Trash, "Clear history", { clearing = true }) },
+        actions = {
+            EvoIconButton(Glyphs.Trash, "Clear history", { clearing = true })
+            EvoIconButton(Glyphs.More, "Import and export", { options = true })
+        },
     ) {
         EvoTextField(query, { query = it }, "Search history", Modifier.padding(horizontal = 16.dp), glyph = Glyphs.Search)
-        Spacer(Modifier.height(4.dp))
+        Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Chip("By date", !mostVisited, { mostVisited = false })
+            Chip("Most visited", mostVisited, { mostVisited = true })
+        }
+        if (mostVisited) {
+            val sites = frequent.filter { query.isBlank() || it.title.contains(query.trim(), true) || it.url.contains(query.trim(), true) }
+            LazyColumn(Modifier.fillMaxWidth().weight(1f)) {
+                items(sites, key = { it.url }) { site ->
+                    ListRow(
+                        title = UrlDisplay.titleOr(site.title, site.url),
+                        subtitle = (if (site.visits == 1) "1 visit" else "${site.visits} visits") + "  ·  " + UrlDisplay.hostLabel(site.url),
+                        onClick = {
+                            vm.load(site.url)
+                            scope.nav.home()
+                        },
+                        trailing = { SiteBadge(site.url, site.title, size = 28.dp) },
+                    )
+                }
+            }
+            return@ScreenScaffold
+        }
         if (entries.isEmpty()) {
             EmptyState(
                 Glyphs.History,
@@ -121,6 +173,19 @@ fun HistoryScreen() {
             ListRow("Share", glyph = Glyphs.Share, onClick = { run { context.shareText(entry.url, entry.title) } })
             ListRow("Delete", glyph = Glyphs.Trash, titleColor = Evo.colors.danger, onClick = {
                 run { scope.container.scope.launch { scope.container.history.delete(entry.id) } }
+            })
+        }
+    }
+
+    if (options) {
+        EvoSheet("Import and export", onDismiss = { options = false }) { dismiss ->
+            ListRow("Import from JSON file", glyph = Glyphs.Upload, subtitle = "History exported from EVO", onClick = {
+                import.launch(arrayOf("application/json", "text/plain", "application/octet-stream"))
+                dismiss()
+            })
+            ListRow("Export to JSON file", glyph = Glyphs.Download, enabled = entries.isNotEmpty(), subtitle = "Not encrypted: anyone with the file can read it", onClick = {
+                export.launch("evo-history.json")
+                dismiss()
             })
         }
     }

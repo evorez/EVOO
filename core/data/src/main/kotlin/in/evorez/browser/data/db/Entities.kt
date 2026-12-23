@@ -1,5 +1,6 @@
 package `in`.evorez.browser.data.db
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
@@ -14,6 +15,8 @@ data class BookmarkEntity(
     val position: Int,
     val favorite: Boolean,
     val createdAt: Long,
+    /** Comma-separated, as [in.evorez.browser.model.Tags] writes them. */
+    @ColumnInfo(defaultValue = "") val tags: String = "",
 )
 
 @Entity(tableName = "history", indices = [Index("visitedAt"), Index("url")])

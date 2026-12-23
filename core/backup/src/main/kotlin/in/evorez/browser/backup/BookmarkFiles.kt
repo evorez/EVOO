@@ -2,6 +2,7 @@ package `in`.evorez.browser.backup
 
 import `in`.evorez.browser.model.BOOKMARK_ROOT
 import `in`.evorez.browser.model.Bookmark
+import `in`.evorez.browser.model.Tags
 import java.util.UUID
 
 /** Netscape bookmark HTML, the interchange format of all major browsers. */
@@ -23,7 +24,9 @@ object NetscapeBookmarks {
                     write(item.id, depth + 1)
                     append(indent).append("</DL><p>\n")
                 } else {
-                    append(indent).append("<DT><A HREF=\"").append(escape(item.url.orEmpty())).append("\" ADD_DATE=\"$date\">")
+                    append(indent).append("<DT><A HREF=\"").append(escape(item.url.orEmpty())).append("\" ADD_DATE=\"$date\"")
+                    if (item.tags.isNotEmpty()) append(" TAGS=\"").append(escape(item.tags.joinToString(","))).append('"')
+                    append('>')
                     append(escape(item.title)).append("</A>\n")
                 }
             }
@@ -34,6 +37,7 @@ object NetscapeBookmarks {
 
     private val TOKEN = Regex("<h3([^>]*)>(.*?)</h3>|<a\\s([^>]*)>(.*?)</a>|<dl[^>]*>|</dl>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
     private val HREF = Regex("href\\s*=\\s*\"([^\"]*)\"", RegexOption.IGNORE_CASE)
+    private val TAGS = Regex("\\stags\\s*=\\s*\"([^\"]*)\"", RegexOption.IGNORE_CASE)
     private val DATE = Regex("add_date\\s*=\\s*\"(\\d+)\"", RegexOption.IGNORE_CASE)
 
     /** Only web links are imported; bookmarklets and file links are skipped and counted. */
@@ -71,6 +75,7 @@ object NetscapeBookmarks {
                         Bookmark(
                             UUID.randomUUID().toString(), parent, text(match.groupValues[4]).ifEmpty { url }, url, false,
                             nextPosition(parent), false, date(attributes),
+                            Tags.parse(TAGS.find(" $attributes")?.groupValues?.get(1)?.let(::unescape).orEmpty()),
                         ),
                     )
                 }
