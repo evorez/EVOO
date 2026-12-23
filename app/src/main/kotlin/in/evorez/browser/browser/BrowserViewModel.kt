@@ -577,6 +577,7 @@ class BrowserViewModel @Inject constructor(
     private fun releaseOrphans() {
         val live = mutableTabs.value.tabs.mapTo(HashSet()) { it.id }
         sessions.keys.filter { it !in live }.forEach { release(it, keepState = false) }
+        leftAt.keys.retainAll(live)
     }
 
     private fun liveSessions(): List<LiveSession> {

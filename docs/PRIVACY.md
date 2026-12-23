@@ -20,8 +20,9 @@ device and everything EVO itself sends over the network.
 | Downloaded files | Your Downloads folder (or the folder you choose) | Deleting the file |
 
 Nothing is included in Android's cloud or device-to-device backup. The only way
-data leaves in bulk is a backup you export yourself (see
-[SECURITY.md](SECURITY.md#backups)).
+data leaves in bulk is a file you export yourself: a backup (see
+[SECURITY.md](SECURITY.md#backups)), or bookmarks and history as HTML or JSON.
+Those last two are plain text that anyone holding the file can read.
 
 **Clear on exit** runs the next time EVO starts fresh. Android gives apps no
 reliable signal that they are being closed for good.
@@ -34,6 +35,12 @@ reliable signal that they are being closed for good.
   Secure DNS, the host names of pages, downloads and EVO's own requests go to it
   over DNS-over-HTTPS or DNS-over-TLS, so it sees them and your IP address.
 * **Searches** go to the search engine you select. The default is DuckDuckGo.
+* **Do Not Track** and **Global Privacy Control** headers go out with pages opened
+  from EVO's own interface. They are on by default; sites decide whether to
+  honour them.
+* **Voice search** opens your phone's own speech recogniser, which may send what
+  you say to its provider. EVO receives only the text and never uses the
+  microphone for it.
 * **Search suggestions** are off by default. When you turn them on, the text you
   type in the address bar is sent to your search engine as you type, except in
   private tabs.

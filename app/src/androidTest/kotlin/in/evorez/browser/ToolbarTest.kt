@@ -21,6 +21,7 @@ import `in`.evorez.browser.model.GlassPreset
 import `in`.evorez.browser.model.PillPosition
 import `in`.evorez.browser.model.ToolbarStyle
 import `in`.evorez.browser.ui.browser.TOOLBAR_DOT_TAG
+import java.io.File
 import kotlin.math.roundToInt
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
@@ -96,13 +97,21 @@ class ToolbarTest : BrowserTest() {
         val x = device.displayWidth / 2
         val high = device.displayHeight / 3
         val low = device.displayHeight * 2 / 3
-        // A slow emulator can drop a touch while the page is still settling, so try more than once.
-        for (attempt in 1..4) {
+        // Swipe again only if the page itself never moved, as when the emulator drops the touch.
+        // A page that scrolls under a toolbar that stays put is a failure.
+        var scrolled = 0.0
+        var swipes = 0
+        while (scrolled == 0.0 && swipes < 4) {
             device.swipe(x, low, x, high, 40)
-            val tucked = runCatching { waitFor("the toolbar to tuck away", timeout = 6_000) { menuIsGone() } }
-            if (tucked.isSuccess) break
+            swipes++
+            Thread.sleep(1_000)
+            scrolled = evaluate("window.scrollY").toDouble()
         }
-        assertTrue("The toolbar should tuck away while scrolling", menuIsGone())
+        InstrumentationRegistry.getArguments().getString("additionalTestOutputDir")?.let {
+            File(it, "device-info-scroll-api${Build.VERSION.SDK_INT}.txt").writeText("Toolbar scroll test: $swipes swipe(s), page moved $scrolled px\n")
+        }
+        assertTrue("The page never scrolled", scrolled > 0)
+        waitFor("the toolbar to tuck away after the page moved $scrolled px") { menuIsGone() }
         screenshot("27-reading")
         device.swipe(x, high, x, low, 40)
         waitFor("the toolbar to come back") {

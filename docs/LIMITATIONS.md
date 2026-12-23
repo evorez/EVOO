@@ -13,8 +13,10 @@ What EVO can't do, or does only partially, and why.
 * **Tabs can share one renderer process.** If it crashes or Android kills it to
   free memory, the visible page offers to reload and other tabs reload when you
   return to them. Unsubmitted form input is lost.
-* Only a few tabs stay live (depending on the performance setting). Older ones
-  are suspended and restored from saved state, which may lose unsubmitted input.
+* Only a few tabs stay live (depending on the performance setting), and those left
+  alone for five minutes are suspended too unless you change that. They come back
+  from saved state, which may lose unsubmitted input. Pinning a tab prevents it
+  from being suspended for being idle.
 * **Refresh rate is a request.** EVO asks for the display mode chosen in Settings,
   and on Android 15 and later for a matching rate in pages. Android decides, and
   battery saver or a hot phone can lower it.

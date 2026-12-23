@@ -154,7 +154,7 @@ private fun Introduction() {
     Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 32.dp)) {
         Text("EVO", style = Evo.type.wordmark, color = Evo.colors.text, modifier = Modifier.semantics { heading() })
         Spacer(Modifier.height(8.dp))
-        Text("A calm, private browser.", style = Evo.type.title, color = Evo.colors.textMuted)
+        Text("Browse Evolved.", style = Evo.type.title, color = Evo.colors.textMuted)
     }
     Feature(Glyphs.ShieldCheck, "Blocks ads and trackers", "Built-in filter lists, with a count for every page")
     Feature(Glyphs.Private, "Private tabs", "Pages you open in them are not kept in history")
