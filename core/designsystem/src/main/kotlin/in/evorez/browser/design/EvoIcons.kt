@@ -34,6 +34,7 @@ object Glyphs {
     val Forward = Glyph("M9 18l6 -6l-6 -6")
     val Up = Glyph("M18 15l-6 -6l-6 6")
     val Down = Glyph("M6 9l6 6l6 -6")
+    val UpDown = Glyph("M7 15l5 5l5 -5 M7 9l5 -5l5 5")
     val Reload = Glyph("M21 12a9 9 0 1 1 -9 -9c2.52 0 4.93 1 6.74 2.74L21 8 M21 3v5h-5")
     val Close = Glyph("M18 6L6 18 M6 6l12 12")
     val Search = Glyph("M21 21l-4.34 -4.34 M3 11a8 8 0 1 0 16 0a8 8 0 1 0 -16 0Z")

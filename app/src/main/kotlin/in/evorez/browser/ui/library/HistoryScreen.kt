@@ -2,8 +2,6 @@ package `in`.evorez.browser.ui.library
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -20,16 +18,22 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import `in`.evorez.browser.backup.LibraryJson
 import `in`.evorez.browser.browser.UiMessage
-import `in`.evorez.browser.design.Chip
+import `in`.evorez.browser.design.CARD_MARGIN
 import `in`.evorez.browser.design.EmptyState
 import `in`.evorez.browser.design.Evo
 import `in`.evorez.browser.design.EvoIconButton
 import `in`.evorez.browser.design.EvoSheet
 import `in`.evorez.browser.design.EvoTextField
 import `in`.evorez.browser.design.Glyphs
+import `in`.evorez.browser.design.GroupBreak
+import `in`.evorez.browser.design.GroupedItem
+import `in`.evorez.browser.design.LEADING_INSET
+import `in`.evorez.browser.design.LEADING_SIZE
 import `in`.evorez.browser.design.ListRow
 import `in`.evorez.browser.design.ScreenScaffold
 import `in`.evorez.browser.design.SectionHeader
+import `in`.evorez.browser.design.SegmentedControl
+import `in`.evorez.browser.design.listPadding
 import `in`.evorez.browser.model.ClearableData
 import `in`.evorez.browser.model.HistoryEntry
 import `in`.evorez.browser.navigation.UrlDisplay
@@ -87,24 +91,27 @@ fun HistoryScreen() {
             EvoIconButton(Glyphs.More, "Import and export", { options = true })
         },
     ) {
-        EvoTextField(query, { query = it }, "Search history", Modifier.padding(horizontal = 16.dp), glyph = Glyphs.Search)
-        Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Chip("By date", !mostVisited, { mostVisited = false })
-            Chip("Most visited", mostVisited, { mostVisited = true })
-        }
+        EvoTextField(query, { query = it }, "Search history", Modifier.padding(horizontal = CARD_MARGIN), glyph = Glyphs.Search)
+        SegmentedControl(
+            listOf(false to "By date", true to "Most visited"), mostVisited, { mostVisited = it },
+            Modifier.padding(start = CARD_MARGIN, end = CARD_MARGIN, top = 12.dp, bottom = 8.dp),
+        )
         if (mostVisited) {
             val sites = frequent.filter { query.isBlank() || it.title.contains(query.trim(), true) || it.url.contains(query.trim(), true) }
-            LazyColumn(Modifier.fillMaxWidth().weight(1f)) {
-                items(sites, key = { it.url }) { site ->
-                    ListRow(
-                        title = UrlDisplay.titleOr(site.title, site.url),
-                        subtitle = (if (site.visits == 1) "1 visit" else "${site.visits} visits") + "  ·  " + UrlDisplay.hostLabel(site.url),
-                        onClick = {
-                            vm.load(site.url)
-                            scope.nav.home()
-                        },
-                        trailing = { SiteBadge(site.url, site.title, size = 28.dp) },
-                    )
+            LazyColumn(Modifier.fillMaxWidth().weight(1f), contentPadding = listPadding()) {
+                items(sites.size, key = { sites[it].url }) { index ->
+                    val site = sites[index]
+                    GroupedItem(index, sites.size, separatorInset = LEADING_INSET) {
+                        ListRow(
+                            title = UrlDisplay.titleOr(site.title, site.url),
+                            subtitle = (if (site.visits == 1) "1 visit" else "${site.visits} visits") + "  ·  " + UrlDisplay.hostLabel(site.url),
+                            onClick = {
+                                vm.load(site.url)
+                                scope.nav.home()
+                            },
+                            leading = { SiteBadge(site.url, site.title, size = LEADING_SIZE) },
+                        )
+                    }
                 }
             }
             return@ScreenScaffold
@@ -116,26 +123,28 @@ fun HistoryScreen() {
                 if (query.isBlank()) "Pages you visit in normal tabs appear here." else "Try another search.",
             )
         }
-        LazyColumn(Modifier.fillMaxWidth().weight(1f)) {
+        LazyColumn(Modifier.fillMaxWidth().weight(1f), contentPadding = listPadding(0.dp)) {
             days.forEach { (day, list) ->
                 item(key = "day:$day") { SectionHeader(day) }
                 items(list.size, key = { list[it].id }) { index ->
                     val entry = list[index]
-                    ListRow(
-                        title = UrlDisplay.titleOr(entry.title, entry.url),
-                        subtitle = "${time.format(Date(entry.visitedAt))}  ·  ${UrlDisplay.hostLabel(entry.url)}",
-                        onClick = {
-                            vm.load(entry.url)
-                            scope.nav.home()
-                        },
-                        onLongClick = { actionsFor = entry },
-                        trailing = {
-                            SiteBadge(entry.url, entry.title, size = 28.dp)
-                            EvoIconButton(Glyphs.Close, "Remove from history", {
-                                scope.container.scope.launch { scope.container.history.delete(entry.id) }
-                            }, iconSize = 14.dp)
-                        },
-                    )
+                    GroupedItem(index, list.size, separatorInset = LEADING_INSET) {
+                        ListRow(
+                            title = UrlDisplay.titleOr(entry.title, entry.url),
+                            subtitle = "${time.format(Date(entry.visitedAt))}  ·  ${UrlDisplay.hostLabel(entry.url)}",
+                            onClick = {
+                                vm.load(entry.url)
+                                scope.nav.home()
+                            },
+                            onLongClick = { actionsFor = entry },
+                            leading = { SiteBadge(entry.url, entry.title, size = LEADING_SIZE) },
+                            trailing = {
+                                EvoIconButton(Glyphs.Close, "Remove from history", {
+                                    scope.container.scope.launch { scope.container.history.delete(entry.id) }
+                                }, iconSize = 14.dp, tint = Evo.colors.textMuted)
+                            },
+                        )
+                    }
                 }
             }
         }
@@ -159,6 +168,7 @@ fun HistoryScreen() {
                     scope.nav.home()
                 }
             })
+            GroupBreak(12.dp)
             ListRow("Bookmark", glyph = Glyphs.Bookmark, onClick = {
                 run {
                     scope.container.scope.launch {
@@ -171,7 +181,8 @@ fun HistoryScreen() {
             })
             ListRow("Copy address", glyph = Glyphs.Copy, onClick = { run { context.copyText("Link", entry.url) } })
             ListRow("Share", glyph = Glyphs.Share, onClick = { run { context.shareText(entry.url, entry.title) } })
-            ListRow("Delete", glyph = Glyphs.Trash, titleColor = Evo.colors.danger, onClick = {
+            GroupBreak(12.dp)
+            ListRow("Delete", glyph = Glyphs.Trash, glyphTint = Evo.colors.danger, titleColor = Evo.colors.danger, onClick = {
                 run { scope.container.scope.launch { scope.container.history.delete(entry.id) } }
             })
         }

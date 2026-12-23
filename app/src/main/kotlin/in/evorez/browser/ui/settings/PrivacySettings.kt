@@ -1,7 +1,6 @@
 package `in`.evorez.browser.ui.settings
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
@@ -14,11 +13,9 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -28,17 +25,22 @@ import `in`.evorez.browser.blocking.BlockerManager
 import `in`.evorez.browser.blocking.ListStatus
 import `in`.evorez.browser.browser.UiMessage
 import `in`.evorez.browser.design.ButtonEmphasis
-import `in`.evorez.browser.design.Chip
+import `in`.evorez.browser.design.CARD_MARGIN
+import `in`.evorez.browser.design.CheckRow
 import `in`.evorez.browser.design.Evo
 import `in`.evorez.browser.design.EvoButton
 import `in`.evorez.browser.design.EvoDialog
 import `in`.evorez.browser.design.EvoIconButton
+import `in`.evorez.browser.design.EvoPalette.Tiles
 import `in`.evorez.browser.design.EvoSheet
 import `in`.evorez.browser.design.EvoSwitch
 import `in`.evorez.browser.design.EvoTextField
 import `in`.evorez.browser.design.Glyphs
+import `in`.evorez.browser.design.GroupBreak
 import `in`.evorez.browser.design.ListRow
+import `in`.evorez.browser.design.MenuRow
 import `in`.evorez.browser.design.SectionHeader
+import `in`.evorez.browser.design.cell
 import `in`.evorez.browser.model.BrowserSettings
 import `in`.evorez.browser.model.ClearableData
 import `in`.evorez.browser.model.CustomFilterList
@@ -59,25 +61,19 @@ import `in`.evorez.browser.ui.formatRelative
 import java.util.UUID
 import kotlinx.coroutines.launch
 
-@Suppress("UnusedReceiverParameter")
 @Composable
-internal fun ColumnScope.SearchSettings(settings: BrowserSettings, update: Update) {
+internal fun SearchSettings(settings: BrowserSettings, update: Update) {
     var adding by remember { mutableStateOf(false) }
     val selected = SearchEngines.selected(settings)
 
     SectionHeader("Search engine")
     SearchEngines.all(settings).forEach { engine ->
-        ListRow(
+        CheckRow(
             engine.name,
-            modifier = Modifier.semantics {
-                this.selected = engine.id == selected.id
-                role = Role.RadioButton
-            },
             subtitle = engine.keyword?.let { "Type \"$it\" before a search to use it once" },
-            glyph = if (engine.id == selected.id) Glyphs.Check else Glyphs.Search,
-            glyphTint = if (engine.id == selected.id) Evo.colors.accent else Evo.colors.textMuted,
-            onClick = { update { it.copy(searchEngineId = engine.id) } },
-            trailing = {
+            selected = engine.id == selected.id,
+            onSelect = { update { it.copy(searchEngineId = engine.id) } },
+            actions = {
                 if (!engine.builtIn) {
                     EvoIconButton(Glyphs.Trash, "Delete ${engine.name}", {
                         update { it.copy(customSearchEngines = it.customSearchEngines.filterNot { e -> e.id == engine.id }) }
@@ -86,7 +82,7 @@ internal fun ColumnScope.SearchSettings(settings: BrowserSettings, update: Updat
             },
         )
     }
-    ListRow("Add a search engine", glyph = Glyphs.Plus, onClick = { adding = true })
+    ListRow("Add a search engine", titleColor = Evo.colors.accent, onClick = { adding = true })
 
     SectionHeader("Suggestions")
     SwitchRow(
@@ -143,9 +139,8 @@ private fun AddSearchEngine(onDismiss: () -> Unit, onAdd: (SearchEngine) -> Unit
     }
 }
 
-@Suppress("UnusedReceiverParameter")
 @Composable
-internal fun ColumnScope.PrivacySettings(settings: BrowserSettings, update: Update) {
+internal fun PrivacySettings(settings: BrowserSettings, update: Update) {
     val scope = app
     var clearing by remember { mutableStateOf(false) }
 
@@ -165,10 +160,9 @@ internal fun ColumnScope.PrivacySettings(settings: BrowserSettings, update: Upda
         ListRow(
             "HTTPS",
             subtitle = describeHttps(ProtectionPolicy.toggles(settings.protection, settings.customProtection).httpsMode),
-            glyph = Glyphs.Lock,
         )
     }
-    ListRow("Privacy dashboard", glyph = Glyphs.ShieldCheck, subtitle = "What has been blocked, and what your device supports", onClick = {
+    ListRow("Privacy dashboard", glyph = Glyphs.ShieldCheck, tile = Tiles.Blue, opensPage = true, onClick = {
         scope.nav.open(Screen.Privacy)
     })
 
@@ -217,11 +211,8 @@ internal fun ColumnScope.PrivacySettings(settings: BrowserSettings, update: Upda
     )
 
     SectionHeader("Data")
-    ListRow("Clear browsing data", glyph = Glyphs.Trash, onClick = { clearing = true })
-    Text(
-        "Clear when EVO starts fresh", style = Evo.type.body, color = Evo.colors.text,
-        modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
-    )
+    ListRow("Clear browsing data", titleColor = Evo.colors.danger, onClick = { clearing = true })
+    SectionHeader("Clear when EVO starts fresh")
     ClearableData.entries.forEach { item ->
         SwitchRow(item.describe(), item in settings.clearOnExit, { on ->
             update { it.copy(clearOnExit = if (on) it.clearOnExit + item else it.clearOnExit - item) }
@@ -276,7 +267,8 @@ private fun ClearDataSheet(onDismiss: () -> Unit) {
                 EvoSwitch(item in selected, null, label = item.describe())
             })
         }
-        Row(Modifier.padding(20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.padding(start = 14.dp, end = 14.dp, top = 18.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            EvoButton("Cancel", dismiss, Modifier.weight(1f))
             EvoButton("Clear", {
                 val since = if (hours == 0) 0L else System.currentTimeMillis() - hours * 3_600_000L
                 val what = selected
@@ -285,8 +277,7 @@ private fun ClearDataSheet(onDismiss: () -> Unit) {
                     scope.vm.message = UiMessage("Browsing data cleared")
                 }
                 dismiss()
-            }, emphasis = ButtonEmphasis.DANGER, enabled = selected.isNotEmpty(), glyph = Glyphs.Trash)
-            EvoButton("Cancel", dismiss, emphasis = ButtonEmphasis.PLAIN)
+            }, Modifier.weight(1f), emphasis = ButtonEmphasis.DANGER, enabled = selected.isNotEmpty())
         }
     }
 }
@@ -305,9 +296,8 @@ private fun describe(info: FilterListInfo, status: ListStatus?): String = buildS
     if (info.url != null) append("\nLicence: ${info.license}")
 }
 
-@Suppress("UnusedReceiverParameter")
 @Composable
-internal fun ColumnScope.BlockingSettings(settings: BrowserSettings, update: Update) {
+internal fun BlockingSettings(settings: BrowserSettings, update: Update) {
     val scope = app
     val blocker = scope.container.blocker
     val status by blocker.status.collectAsStateWithLifecycle()
@@ -325,12 +315,12 @@ internal fun ColumnScope.BlockingSettings(settings: BrowserSettings, update: Upd
     }
 
     SectionHeader("Filter lists")
-    Note("Lists are downloaded from their publishers and checked for changes every few days.")
     SwitchRow("Update automatically", settings.autoUpdateFilterLists, { on -> update { it.copy(autoUpdateFilterLists = on) } })
     ListRow(
-        if (updating) "Updating lists…" else "Update now", glyph = Glyphs.Reload, enabled = !updating,
+        if (updating) "Updating lists…" else "Update now", titleColor = Evo.colors.accent, enabled = !updating,
         onClick = { blocker.updateNow() },
     )
+    Note("Lists are downloaded from their publishers and checked for changes every few days.")
     FilterListCatalog.lists.forEach { info ->
         val on = info.id in settings.enabledFilterLists
         ListRow(
@@ -356,9 +346,10 @@ internal fun ColumnScope.BlockingSettings(settings: BrowserSettings, update: Upd
             },
         )
     }
-    ListRow("Add a list by address", glyph = Glyphs.Plus, onClick = { adding = true })
+    ListRow("Add a list by address", titleColor = Evo.colors.accent, onClick = { adding = true })
 
     SectionHeader("Your rules")
+    EvoTextField(rules, { rules = it.take(20_000) }, "Your filter rules", Modifier.cell(), singleLine = false, plain = true)
     Note("One rule per line, in Adblock Plus syntax: ||ads.example.com^ blocks a host, example.com##.banner hides an element.")
     val engine by blocker.engine.collectAsStateWithLifecycle()
     val skipped = engine.statsBySource[BlockerManager.USER_RULES]?.unsupported ?: 0
@@ -368,16 +359,14 @@ internal fun ColumnScope.BlockingSettings(settings: BrowserSettings, update: Upd
             else "$skipped saved rules use syntax EVO doesn't support, so they are ignored.",
         )
     }
-    EvoTextField(rules, { rules = it.take(20_000) }, "Your filter rules", Modifier.padding(horizontal = 20.dp), singleLine = false)
-    Row(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
+    Row(Modifier.padding(horizontal = CARD_MARGIN, vertical = 8.dp)) {
         EvoButton("Save rules", {
             update { it.copy(userRules = rules.trim()) }
             scope.vm.message = UiMessage("Rules saved")
-        }, enabled = rules.trim() != settings.userRules)
+        }, Modifier.weight(1f), enabled = rules.trim() != settings.userRules)
     }
 
     SectionHeader("Allowed sites")
-    Note("Blocking is turned off on these sites.")
     val allowed = (settings.allowlist + siteMap.values.filter { it.blockingEnabled == false }.map { it.host }).sorted()
     allowed.forEach { host ->
         ListRow(host, glyph = Glyphs.ShieldOff, trailing = {
@@ -389,9 +378,9 @@ internal fun ColumnScope.BlockingSettings(settings: BrowserSettings, update: Upd
             }, iconSize = 16.dp)
         })
     }
-    Row(Modifier.padding(horizontal = 20.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(Modifier.cell().padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         EvoTextField(
-            allow, { allow = it }, "example.com", Modifier.weight(1f),
+            allow, { allow = it }, "example.com", Modifier.weight(1f), plain = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false),
         )
         EvoButton("Allow", {
@@ -403,8 +392,9 @@ internal fun ColumnScope.BlockingSettings(settings: BrowserSettings, update: Upd
                 update { it.copy(allowlist = it.allowlist + host.removePrefix("www.")) }
                 allow = ""
             }
-        }, enabled = allow.isNotBlank())
+        }, emphasis = ButtonEmphasis.PLAIN, enabled = allow.isNotBlank())
     }
+    Note("Blocking is turned off on these sites.")
 
     if (adding) AddFilterList(onDismiss = { adding = false }) { name, url ->
         adding = false
@@ -439,9 +429,8 @@ private fun AddFilterList(onDismiss: () -> Unit, onAdd: (String, String) -> Unit
     }
 }
 
-@Suppress("UnusedReceiverParameter")
 @Composable
-internal fun ColumnScope.SitePermissionSettings(settings: BrowserSettings, update: Update) {
+internal fun SitePermissionSettings(settings: BrowserSettings, update: Update) {
     val scope = app
     val siteMap by scope.container.siteMap.collectAsStateWithLifecycle()
     var editing by remember { mutableStateOf<String?>(null) }
@@ -455,7 +444,7 @@ internal fun ColumnScope.SitePermissionSettings(settings: BrowserSettings, updat
     val sites = siteMap.values.filter { !it.isDefault }.sortedBy { it.host }
     if (sites.isEmpty()) Note("None yet. Use the lock or shield in the toolbar to change settings for a site.")
     sites.forEach { site ->
-        ListRow(site.host, subtitle = summary(site), glyph = Glyphs.Globe, onClick = { editing = site.host })
+        ListRow(site.host, subtitle = summary(site), opensPage = true, onClick = { editing = site.host })
     }
 
     val host = editing
@@ -470,12 +459,13 @@ internal fun ColumnScope.SitePermissionSettings(settings: BrowserSettings, updat
             SiteChoice("Microphone", site.microphone) { save(site.copy(microphone = it)) }
             SiteChoice("Location", site.location) { save(site.copy(location = it)) }
             SiteChoice("Protected media", site.protectedMedia) { save(site.copy(protectedMedia = it)) }
-            ListRow("Clear cookies and data", glyph = Glyphs.Trash, onClick = {
+            GroupBreak()
+            ListRow("Clear cookies and data", titleColor = Evo.colors.danger, onClick = {
                 scope.container.engine.clearSiteData("https://$host/")
                 scope.vm.message = UiMessage("Cleared data for $host")
                 dismiss()
             })
-            ListRow("Forget all settings for this site", glyph = Glyphs.Close, titleColor = Evo.colors.danger, onClick = {
+            ListRow("Forget all settings for this site", titleColor = Evo.colors.danger, onClick = {
                 scope.container.scope.launch { scope.container.siteSettings.delete(host) }
                 dismiss()
             })
@@ -490,12 +480,7 @@ private fun DefaultRow(title: String, value: PermissionDecision, onChange: (Perm
 
 @Composable
 private fun SiteChoice(title: String, value: PermissionDecision?, onChange: (PermissionDecision?) -> Unit) {
-    Row(Modifier.padding(horizontal = 20.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(title, style = Evo.type.body, color = Evo.colors.text, modifier = Modifier.weight(1f))
-        Chip("Default", value == null, { onChange(null) })
-        Chip("Allow", value == PermissionDecision.ALLOW, { onChange(PermissionDecision.ALLOW) })
-        Chip("Block", value == PermissionDecision.BLOCK, { onChange(PermissionDecision.BLOCK) })
-    }
+    MenuRow(title, listOf(null, PermissionDecision.ALLOW, PermissionDecision.BLOCK), value, { it?.label() ?: "Default" }, onChange)
 }
 
 private fun summary(site: SiteSettings): String = listOfNotNull(

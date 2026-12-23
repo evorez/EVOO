@@ -35,28 +35,37 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import `in`.evorez.browser.design.BarButton
 import `in`.evorez.browser.design.ButtonEmphasis
 import `in`.evorez.browser.design.Chip
 import `in`.evorez.browser.design.Evo
 import `in`.evorez.browser.design.EvoButton
+import `in`.evorez.browser.design.EvoPalette
 import `in`.evorez.browser.design.Glyph
 import `in`.evorez.browser.design.Glyphs
+import `in`.evorez.browser.design.GroupBreak
+import `in`.evorez.browser.design.GroupedList
+import `in`.evorez.browser.design.IconTile
+import `in`.evorez.browser.design.LEADING_SIZE
 import `in`.evorez.browser.design.ListRow
 import `in`.evorez.browser.model.BrowserSettings
 import `in`.evorez.browser.model.GlassPreset
-import `in`.evorez.browser.model.ThemeId
 import `in`.evorez.browser.model.ToolbarStyle
 import `in`.evorez.browser.navigation.SearchEngines
+import `in`.evorez.browser.ui.AppMark
 import `in`.evorez.browser.ui.app
 import `in`.evorez.browser.ui.settings.ChoiceRow
 import `in`.evorez.browser.ui.settings.DefaultBrowserRow
 import `in`.evorez.browser.ui.settings.Note
 import `in`.evorez.browser.ui.settings.PositionRow
+import `in`.evorez.browser.ui.settings.ThemePicker
 import `in`.evorez.browser.ui.settings.ToolbarPreview
 import `in`.evorez.browser.ui.settings.Update
 import `in`.evorez.browser.ui.settings.label
@@ -82,7 +91,11 @@ fun Welcome() {
         Modifier.fillMaxSize().background(Evo.colors.background).statusBarsPadding().navigationBarsPadding(),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Row(width.padding(start = 24.dp, end = 12.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(width.padding(start = 20.dp, end = 12.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (step > 0) {
+                BarButton(Glyphs.Back, "Back", { step-- })
+                Spacer(Modifier.width(14.dp))
+            }
             Dots(step)
             Spacer(Modifier.weight(1f))
             EvoButton("Skip", ::finish, emphasis = ButtonEmphasis.PLAIN)
@@ -106,19 +119,16 @@ fun Welcome() {
                 }
             }
         }
-        Row(width.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (step > 0) EvoButton("Back", { step-- }, emphasis = ButtonEmphasis.PLAIN)
-            Spacer(Modifier.weight(1f))
-            EvoButton(
-                when (step) {
-                    0 -> "Get started"
-                    STEPS - 1 -> "Start browsing"
-                    else -> "Next"
-                },
-                { if (step < STEPS - 1) step++ else finish() },
-                emphasis = ButtonEmphasis.PRIMARY,
-            )
-        }
+        EvoButton(
+            when (step) {
+                0 -> "Get started"
+                STEPS - 1 -> "Start browsing"
+                else -> "Next"
+            },
+            { if (step < STEPS - 1) step++ else finish() },
+            width.padding(horizontal = 24.dp, vertical = 14.dp),
+            emphasis = ButtonEmphasis.PRIMARY,
+        )
     }
 }
 
@@ -151,52 +161,64 @@ private fun Heading(text: String) {
 
 @Composable
 private fun Introduction() {
-    Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 32.dp)) {
-        Text("EVO", style = Evo.type.wordmark, color = Evo.colors.text, modifier = Modifier.semantics { heading() })
-        Spacer(Modifier.height(8.dp))
-        Text("Browse Evolved.", style = Evo.type.title, color = Evo.colors.textMuted)
+    Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        AppMark(92.dp)
+        Spacer(Modifier.height(22.dp))
+        Text(
+            "Welcome to EVO", style = Evo.type.display, color = Evo.colors.text, textAlign = TextAlign.Center,
+            modifier = Modifier.semantics { heading() },
+        )
+        Spacer(Modifier.height(4.dp))
+        Text("Browse Evolved.", style = Evo.type.body, color = Evo.colors.textMuted)
     }
-    Feature(Glyphs.ShieldCheck, "Blocks ads and trackers", "Built-in filter lists, with a count for every page")
-    Feature(Glyphs.Private, "Private tabs", "Pages you open in them are not kept in history")
-    Feature(Glyphs.Server, "Encrypted DNS", "Look up addresses through a resolver you choose")
-    Feature(Glyphs.Glass, "Yours to shape", "Glass, toolbar, gestures and motion are all adjustable")
+    GroupedList {
+        Feature(Glyphs.ShieldCheck, EvoPalette.Tiles.Blue, "Blocks ads and trackers", "Built-in filter lists, with a count for every page")
+        Feature(Glyphs.Private, EvoPalette.Tiles.Purple, "Private tabs", "Pages you open in them are not kept in history")
+        Feature(Glyphs.Server, EvoPalette.Tiles.Green, "Encrypted DNS", "Look up addresses through a resolver you choose")
+        Feature(Glyphs.Glass, EvoPalette.Tiles.Orange, "Yours to shape", "Glass, toolbar, gestures and motion are all adjustable")
+    }
 }
 
 @Composable
-private fun Feature(glyph: Glyph, title: String, text: String) {
-    ListRow(title, subtitle = text, glyph = glyph, glyphTint = Evo.colors.accent)
+private fun Feature(glyph: Glyph, color: Color, title: String, text: String) {
+    ListRow(title, subtitle = text, leading = { IconTile(glyph, color, size = LEADING_SIZE) })
 }
 
 @Composable
 private fun LookStep(settings: BrowserSettings, update: Update) {
     val look = settings.toolbar
     Heading("Choose your look")
-    ToolbarPreview(settings)
+    GroupedList {
+        ThemePicker(settings.theme, settings.accent) { chosen -> update { it.copy(theme = chosen) } }
+        GroupBreak(16.dp)
+        ToolbarPreview(settings)
+        ChoiceRow("Toolbar", ToolbarStyle.entries, look.style, { it.label() }) { chosen ->
+            update { it.withToolbar { bar -> bar.copy(style = chosen) } }
+        }
+        if (look.style != ToolbarStyle.SPLIT) {
+            PositionRow(look) { chosen ->
+                update { it.withToolbar { bar -> bar.copy(position = chosen) } }
+            }
+        }
+    }
     Row(
-        Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp),
+        Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         GlassPreset.entries.forEach { preset ->
             Chip(preset.title, settings.glass == preset.glass, { update { it.withGlass { preset.glass } } })
         }
     }
-    ChoiceRow("Toolbar", ToolbarStyle.entries, look.style, { it.label() }) { chosen ->
-        update { it.withToolbar { bar -> bar.copy(style = chosen) } }
-    }
-    if (look.style != ToolbarStyle.SPLIT) {
-        PositionRow(look) { chosen ->
-            update { it.withToolbar { bar -> bar.copy(position = chosen) } }
-        }
-    }
-    ChoiceRow("Theme", ThemeId.entries, settings.theme, { it.label() }) { chosen -> update { it.copy(theme = chosen) } }
 }
 
 @Composable
 private fun SetupStep(settings: BrowserSettings, update: Update) {
     Heading("Almost done")
-    ChoiceRow("Search with", SearchEngines.all(settings), SearchEngines.selected(settings), { it.name }) { engine ->
-        update { it.copy(searchEngineId = engine.id) }
+    GroupedList {
+        ChoiceRow("Search with", SearchEngines.all(settings), SearchEngines.selected(settings), { it.name }) { engine ->
+            update { it.copy(searchEngineId = engine.id) }
+        }
+        DefaultBrowserRow()
+        Note("Everything here can be changed later in Settings.")
     }
-    DefaultBrowserRow()
-    Note("Everything here can be changed later in Settings.")
 }

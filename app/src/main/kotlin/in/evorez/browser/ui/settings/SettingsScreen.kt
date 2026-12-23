@@ -1,9 +1,6 @@
 package `in`.evorez.browser.ui.settings
 
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -19,15 +16,23 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
-import `in`.evorez.browser.design.Chip
+import `in`.evorez.browser.design.CheckRow
 import `in`.evorez.browser.design.Evo
+import `in`.evorez.browser.design.EvoPalette.Tiles
 import `in`.evorez.browser.design.EvoSlider
 import `in`.evorez.browser.design.EvoSwitch
 import `in`.evorez.browser.design.Glyph
 import `in`.evorez.browser.design.Glyphs
+import `in`.evorez.browser.design.GroupBreak
+import `in`.evorez.browser.design.GroupedList
 import `in`.evorez.browser.design.ListRow
+import `in`.evorez.browser.design.MenuRow
 import `in`.evorez.browser.design.ScreenScaffold
+import `in`.evorez.browser.design.SectionFooter
+import `in`.evorez.browser.design.SegmentedControl
+import `in`.evorez.browser.design.cell
 import `in`.evorez.browser.model.BrowserSettings
 import `in`.evorez.browser.ui.Screen
 import `in`.evorez.browser.ui.app
@@ -38,28 +43,31 @@ internal typealias Update = ((BrowserSettings) -> BrowserSettings) -> Unit
 private class Page(
     val id: String,
     val title: String,
-    val summary: String,
     val glyph: Glyph,
+    val tile: Color,
     /** Lays itself out instead of scrolling as one column, to keep something in view. */
     val pinned: Boolean = false,
-    val content: @Composable ColumnScope.(BrowserSettings, Update) -> Unit,
+    val content: @Composable (BrowserSettings, Update) -> Unit,
 )
 
 private val pages = listOf(
-    Page("appearance", "Appearance", "Themes, glass, toolbar, type and motion", Glyphs.Palette, pinned = true) { s, u -> AppearancePage(s, u) },
-    Page("home", "Home page", "Greeting, wallpaper and sections", Glyphs.Home) { s, u -> HomeSettings(s, u) },
-    Page("gestures", "Gestures and navigation", "Swipes, one-handed use and tabs", Glyphs.Forward) { s, u -> GestureSettings(s, u) },
-    Page("search", "Search", "Search engine and suggestions", Glyphs.Search) { s, u -> SearchSettings(s, u) },
-    Page("privacy", "Privacy and security", "Protection level, locks and clearing data", Glyphs.ShieldCheck) { s, u -> PrivacySettings(s, u) },
-    Page("blocking", "Content blocking", "Filter lists, rules and allowed sites", Glyphs.Filter) { s, u -> BlockingSettings(s, u) },
-    Page("sites", "Site permissions", "Camera, microphone, location and site data", Glyphs.Lock) { s, u -> SitePermissionSettings(s, u) },
-    Page("dns", "Secure DNS", "Encrypted DNS for EVO, and Android's Private DNS", Glyphs.Server) { s, u -> DnsSettings(s, u) },
-    Page("downloads", "Downloads", "Location and confirmation", Glyphs.Download) { s, u -> DownloadSettings(s, u) },
-    Page("media", "Media", "Picture-in-picture and background play", Glyphs.Play) { s, u -> MediaSettings(s, u) },
-    Page("advanced", "Performance and advanced", "Memory, JavaScript and user agent", Glyphs.Settings) { s, u -> AdvancedSettings(s, u) },
-    Page("backup", "Backup and restore", "Export or import your data", Glyphs.Upload) { s, u -> BackupSettings(s, u) },
-    Page("about", "About EVO", "Version, engine and licences", Glyphs.Info) { s, u -> AboutSettings(s, u) },
+    Page("appearance", "Appearance", Glyphs.Palette, Tiles.Blue, pinned = true) { s, u -> AppearancePage(s, u) },
+    Page("home", "Home page", Glyphs.Home, Tiles.Orange) { s, u -> HomeSettings(s, u) },
+    Page("gestures", "Gestures and navigation", Glyphs.Swipe, Tiles.Indigo) { s, u -> GestureSettings(s, u) },
+    Page("search", "Search", Glyphs.Search, Tiles.Grey) { s, u -> SearchSettings(s, u) },
+    Page("downloads", "Downloads", Glyphs.Download, Tiles.Sky) { s, u -> DownloadSettings(s, u) },
+    Page("media", "Media", Glyphs.Play, Tiles.Pink) { s, u -> MediaSettings(s, u) },
+    Page("privacy", "Privacy and security", Glyphs.ShieldCheck, Tiles.Blue) { s, u -> PrivacySettings(s, u) },
+    Page("blocking", "Content blocking", Glyphs.Filter, Tiles.Red) { s, u -> BlockingSettings(s, u) },
+    Page("sites", "Site permissions", Glyphs.Lock, Tiles.Green) { s, u -> SitePermissionSettings(s, u) },
+    Page("dns", "Secure DNS", Glyphs.Server, Tiles.Teal) { s, u -> DnsSettings(s, u) },
+    Page("advanced", "Performance and advanced", Glyphs.Settings, Tiles.Grey) { s, u -> AdvancedSettings(s, u) },
+    Page("backup", "Backup and restore", Glyphs.Upload, Tiles.Purple) { s, u -> BackupSettings(s, u) },
+    Page("about", "About EVO", Glyphs.Info, Tiles.Black) { s, u -> AboutSettings(s, u) },
 )
+
+/** Where a new card starts in the list: looks, browsing, privacy, the rest. */
+private val GROUP_STARTS = setOf(0, 3, 6, 10)
 
 @Composable
 fun SettingsScreen(page: String?) {
@@ -69,22 +77,24 @@ fun SettingsScreen(page: String?) {
     val update: Update = { transform -> scope.container.updateSettings(transform) }
     ScreenScaffold(current?.title ?: "Settings", onBack = { scope.nav.back() }) {
         if (current?.pinned == true) {
-            current.content(this, settings, update)
+            current.content(settings, update)
             return@ScreenScaffold
         }
-        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding()) {
+        GroupedList(Modifier.weight(1f).verticalScroll(rememberScrollState()).navigationBarsPadding()) {
             if (current != null) {
-                current.content(this, settings, update)
+                current.content(settings, update)
             } else {
+                GroupBreak(8.dp)
                 DefaultBrowserRow()
-                pages.forEach { entry ->
+                pages.forEachIndexed { index, entry ->
+                    if (index in GROUP_STARTS) GroupBreak()
                     ListRow(
-                        entry.title, subtitle = entry.summary, glyph = entry.glyph, glyphTint = Evo.colors.accent,
+                        entry.title, glyph = entry.glyph, tile = entry.tile, opensPage = true,
                         onClick = { scope.nav.open(Screen.Settings(entry.id)) },
                     )
                 }
             }
-            Spacer(Modifier.height(24.dp))
+            GroupBreak(32.dp)
         }
     }
 }
@@ -103,17 +113,22 @@ internal fun SwitchRow(
     )
 }
 
-/** A title with a horizontally scrolling set of choices. */
+/**
+ * Pick one of [options]: segments when they fit on a line, a menu when they don't, and a list with
+ * a tick when there is no title to hang the menu on.
+ */
 @Composable
 internal fun <T> ChoiceRow(title: String?, options: List<T>, selected: T, label: (T) -> String, onSelect: (T) -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {
-        if (title != null) {
-            Text(title, style = Evo.type.body, color = Evo.colors.text)
-            Spacer(Modifier.height(6.dp))
-        }
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            options.forEach { option -> Chip(label(option), option == selected, { onSelect(option) }) }
-        }
+    val names = options.map(label)
+    when {
+        title == null -> options.forEachIndexed { index, option -> CheckRow(names[index], option == selected, { onSelect(option) }) }
+        options.size in 2..4 && names.all { it.length * options.size <= 36 } ->
+            Column(Modifier.cell().fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+                Text(title, style = Evo.type.body, color = Evo.colors.text)
+                Spacer(Modifier.height(10.dp))
+                SegmentedControl(options.zip(names), selected, onSelect)
+            }
+        else -> MenuRow(title, options, selected, label, onSelect)
     }
 }
 
@@ -127,10 +142,10 @@ internal fun SliderRow(
     onCommit: (Float) -> Unit,
 ) {
     var current by remember(value) { mutableFloatStateOf(value) }
-    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp)) {
+    Column(Modifier.cell().fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 11.dp)) {
         Row(Modifier.fillMaxWidth()) {
             Text(title, style = Evo.type.body, color = Evo.colors.text, modifier = Modifier.weight(1f))
-            Text(format(current), style = Evo.type.caption, color = Evo.colors.textMuted)
+            Text(format(current), style = Evo.type.body, color = Evo.colors.textMuted)
         }
         EvoSlider(current, { current = it }, range, title, onFinished = { onCommit(current) })
     }
@@ -138,7 +153,7 @@ internal fun SliderRow(
 
 @Composable
 internal fun Note(text: String) {
-    Text(text, style = Evo.type.caption, color = Evo.colors.textMuted, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
+    SectionFooter(text)
 }
 
 internal fun Enum<*>.label(): String = name.lowercase().replace('_', ' ').replaceFirstChar { it.uppercase() }

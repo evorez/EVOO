@@ -9,14 +9,15 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -25,7 +26,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -41,8 +45,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
@@ -55,15 +63,20 @@ import `in`.evorez.browser.browser.UiMessage
 import `in`.evorez.browser.design.Chip
 import `in`.evorez.browser.design.Evo
 import `in`.evorez.browser.design.EvoDialog
+import `in`.evorez.browser.design.EvoIcon
 import `in`.evorez.browser.design.EvoIconButton
 import `in`.evorez.browser.design.EvoPalette
 import `in`.evorez.browser.design.EvoSlider
+import `in`.evorez.browser.design.EvoSwitch
 import `in`.evorez.browser.design.EvoTextField
 import `in`.evorez.browser.design.Glyphs
+import `in`.evorez.browser.design.GroupBreak
+import `in`.evorez.browser.design.GroupedList
 import `in`.evorez.browser.design.ListRow
 import `in`.evorez.browser.design.LocalGlass
 import `in`.evorez.browser.design.SectionHeader
 import `in`.evorez.browser.design.backdropSource
+import `in`.evorez.browser.design.cell
 import `in`.evorez.browser.design.glassSamples
 import `in`.evorez.browser.design.glassStyle
 import `in`.evorez.browser.design.glassTintColor
@@ -79,6 +92,7 @@ import `in`.evorez.browser.model.GlassSettings
 import `in`.evorez.browser.model.GlassTint
 import `in`.evorez.browser.model.HandMode
 import `in`.evorez.browser.model.HexColor
+import `in`.evorez.browser.model.HomeBackdrop
 import `in`.evorez.browser.model.HomeSection
 import `in`.evorez.browser.model.IconStyle
 import `in`.evorez.browser.model.LookPreset
@@ -103,6 +117,7 @@ import `in`.evorez.browser.ui.browser.GlassToolbar
 import `in`.evorez.browser.ui.browser.ToolbarActions
 import `in`.evorez.browser.ui.browser.ToolbarState
 import `in`.evorez.browser.ui.browser.ToolbarSwipe
+import `in`.evorez.browser.ui.browser.homeBackdrop
 import `in`.evorez.browser.ui.browser.nearTop
 import java.io.File
 import java.io.IOException
@@ -114,20 +129,22 @@ import kotlinx.coroutines.withContext
 
 /** Appearance, with the toolbar previewed above the controls as they change. */
 @Composable
-internal fun ColumnScope.AppearancePage(settings: BrowserSettings, update: Update) {
+internal fun AppearancePage(settings: BrowserSettings, update: Update) {
     // What a slider shows while it is dragged; saving replaces it.
     var draft by remember { mutableStateOf<BrowserSettings?>(null) }
     LaunchedEffect(settings) { draft = null }
-    ToolbarPreview(draft ?: settings)
-    Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding()) {
-        val preview: Preview = { change -> draft = change(settings) }
-        LookSection(settings, update)
-        ThemeSection(settings, update)
-        GlassSection(settings, update, preview)
-        ToolbarSection(settings, update, preview)
-        MotionSection(settings, update, preview)
-        OtherSections(settings, update)
-        Spacer(Modifier.height(24.dp))
+    Column(Modifier.fillMaxSize()) {
+        ToolbarPreview(draft ?: settings)
+        GroupedList(Modifier.weight(1f).verticalScroll(rememberScrollState()).navigationBarsPadding()) {
+            val preview: Preview = { change -> draft = change(settings) }
+            ThemeSection(settings, update)
+            LookSection(settings, update)
+            GlassSection(settings, update, preview)
+            ToolbarSection(settings, update, preview)
+            MotionSection(settings, update, preview)
+            OtherSections(settings, update)
+            GroupBreak(32.dp)
+        }
     }
 }
 
@@ -148,10 +165,10 @@ private fun LiveSlider(
     set: BrowserSettings.(Int) -> BrowserSettings,
 ) {
     var current by remember(value) { mutableFloatStateOf(value.toFloat()) }
-    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 2.dp)) {
+    Column(Modifier.cell().fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 11.dp)) {
         Row(Modifier.fillMaxWidth()) {
             Text(title, style = Evo.type.body, color = Evo.colors.text, modifier = Modifier.weight(1f))
-            Text(format(current.roundToInt()), style = Evo.type.caption, color = Evo.colors.textMuted)
+            Text(format(current.roundToInt()), style = Evo.type.body, color = Evo.colors.textMuted)
         }
         EvoSlider(
             current,
@@ -179,7 +196,7 @@ private fun LookSection(settings: BrowserSettings, update: Update) {
     var naming by remember { mutableStateOf(false) }
     SectionHeader("Glass style")
     Row(
-        Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp),
+        Modifier.cell().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         GlassPreset.entries.forEach { preset ->
@@ -189,7 +206,7 @@ private fun LookSection(settings: BrowserSettings, update: Update) {
     settings.userPresets.forEach { preset ->
         ListRow(
             preset.name,
-            subtitle = "Saved look: glass, toolbar and motion",
+            subtitle = "Glass, toolbar and motion",
             glyph = Glyphs.Layers,
             onClick = { update { it.withPreset(preset) } },
             trailing = {
@@ -199,7 +216,7 @@ private fun LookSection(settings: BrowserSettings, update: Update) {
             },
         )
     }
-    ListRow("Save this look", subtitle = "Keep the current glass, toolbar and motion", glyph = Glyphs.Save, onClick = { naming = true })
+    ListRow("Save this look", titleColor = Evo.colors.accent, onClick = { naming = true })
     if (naming) {
         var name by remember { mutableStateOf("") }
         EvoDialog(
@@ -223,7 +240,7 @@ private fun LookSection(settings: BrowserSettings, update: Update) {
 @Composable
 private fun ThemeSection(settings: BrowserSettings, update: Update) {
     SectionHeader("Theme")
-    ChoiceRow(null, ThemeId.entries, settings.theme, { it.label() }) { theme -> update { it.copy(theme = theme) } }
+    ThemePicker(settings.theme, settings.accent) { theme -> update { it.copy(theme = theme) } }
     AccentRow(
         settings.accent, settings.customAccent,
         onSelect = { accent -> update { it.copy(accent = accent, customAccent = null) } },
@@ -266,12 +283,12 @@ private fun GlassSection(settings: BrowserSettings, update: Update, preview: Pre
     LiveSlider("Shadow drop", glass.shadowOffset, GlassRanges.shadowOffset, ::dpText, preview, update, glassOf { copy(shadowOffset = it) })
     LiveSlider("Roundness", glass.rounding, GlassRanges.rounding, ::percentText, preview, update, glassOf { copy(rounding = it) })
     SwitchRow("Adapt colour to the page", settings.adaptiveTint, { on -> update { it.copy(adaptiveTint = on) } })
-    ListRow("Reset glass", glyph = Glyphs.Reset, onClick = { update { it.copy(savedGlass = GlassSettings()) } })
+    ListRow("Reset glass", titleColor = Evo.colors.accent, onClick = { update { it.copy(savedGlass = GlassSettings()) } })
 }
 
 @Composable
 private fun TintRow(current: GlassTint, onSelect: (GlassTint) -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp)) {
+    Column(Modifier.cell().fillMaxWidth().padding(horizontal = 16.dp, vertical = 11.dp)) {
         Text("Tint colour", style = Evo.type.body, color = Evo.colors.text)
         Spacer(Modifier.height(8.dp))
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -305,7 +322,6 @@ private fun ToolbarSection(settings: BrowserSettings, update: Update, preview: P
     ChoiceRow("Style", ToolbarStyle.entries, look.style, { it.label() }) { chosen -> set { copy(style = chosen) } }
     if (look.style != ToolbarStyle.SPLIT) {
         PositionRow(look) { chosen -> set { copy(position = chosen) } }
-        if (look.isMovable) Note("Hold the address and drag to move the toolbar anywhere. Dropped at the top or bottom, it docks there.")
     }
     SwitchRow(
         "Bookmark star", look.showBookmarkStar, { on -> set { copy(showBookmarkStar = on) } },
@@ -343,7 +359,8 @@ private fun ToolbarSection(settings: BrowserSettings, update: Update, preview: P
         "Page panel", look.dragToExpand, { on -> set { copy(dragToExpand = on) } },
         subtitle = "Drag the toolbar away from its edge for page actions and open tabs",
     )
-    ListRow("Reset toolbar", glyph = Glyphs.Reset, onClick = { update { it.copy(savedToolbar = ToolbarSettings()) } })
+    ListRow("Reset toolbar", titleColor = Evo.colors.accent, onClick = { update { it.copy(savedToolbar = ToolbarSettings()) } })
+    if (look.isMovable) Note("Hold the address and drag to move the toolbar anywhere. Dropped at the top or bottom, it docks there.")
 }
 
 @Composable
@@ -358,8 +375,8 @@ private fun MotionSection(settings: BrowserSettings, update: Update, preview: Pr
     LiveSlider("Spring damping", motion.damping, MotionRanges.damping, ::percentText, preview, update, motionOf { copy(damping = it) })
     LiveSlider("Gesture sensitivity", motion.gestureSensitivity, MotionRanges.gestureSensitivity, ::percentText, preview, update, motionOf { copy(gestureSensitivity = it) })
     SwitchRow("Haptic feedback", settings.haptics, { on -> update { it.copy(haptics = on) } })
+    ListRow("Reset motion", titleColor = Evo.colors.accent, onClick = { update { it.copy(savedMotion = MotionSettings()) } })
     Note("Lower damping bounces more. Android's \"Remove animations\" setting is always respected.")
-    ListRow("Reset motion", glyph = Glyphs.Reset, onClick = { update { it.copy(savedMotion = MotionSettings()) } })
 }
 
 @Composable
@@ -457,6 +474,90 @@ private fun MockPage(modifier: Modifier) {
     }
 }
 
+/** The themes as little screens, each in its own colours, with a mark under the chosen one. */
+@Composable
+internal fun ThemePicker(selected: ThemeId, accent: AccentColor, modifier: Modifier = Modifier, onSelect: (ThemeId) -> Unit) {
+    val systemDark = isSystemInDarkTheme()
+    Row(
+        modifier.cell().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 14.dp).selectableGroup(),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        ThemeId.entries.forEach { theme ->
+            val chosen = theme == selected
+            Column(
+                Modifier.width(92.dp).clip(RoundedCornerShape(18.dp)).selectable(chosen, role = Role.RadioButton) { onSelect(theme) }.padding(vertical = 4.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                ThemeThumbnail(theme, accent, systemDark)
+                Spacer(Modifier.height(8.dp))
+                Text(theme.label(), style = Evo.type.caption, color = Evo.colors.text, maxLines = 1)
+                Spacer(Modifier.height(8.dp))
+                RadioMark(chosen)
+            }
+        }
+    }
+}
+
+/** A filled circle with a tick, or an empty ring. */
+@Composable
+internal fun RadioMark(chosen: Boolean) {
+    Box(
+        Modifier.size(22.dp).clip(CircleShape)
+            .then(if (chosen) Modifier.background(Evo.colors.accent) else Modifier.border(1.5.dp, Evo.colors.textMuted.copy(alpha = 0.5f), CircleShape)),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (chosen) EvoIcon(Glyphs.Check, null, tint = Evo.colors.onAccent, size = 14.dp)
+    }
+}
+
+@Composable
+private fun ThemeThumbnail(theme: ThemeId, accent: AccentColor, systemDark: Boolean) {
+    // The themes that follow the system show both of their sides.
+    val follows = theme == ThemeId.LIQUID_GLASS || theme == ThemeId.SYSTEM
+    val first = EvoPalette.colors(theme, accent, systemDark = if (follows) false else systemDark, highContrast = false)
+    val second = if (follows) EvoPalette.colors(theme, accent, systemDark = true, highContrast = false) else first
+    val outline = Evo.colors.outline
+    Canvas(Modifier.size(58.dp, 112.dp).clip(RoundedCornerShape(12.dp)).border(1.dp, outline, RoundedCornerShape(12.dp))) {
+        for ((colors, left, right) in listOf(Triple(first, 0f, size.width / 2), Triple(second, size.width / 2, size.width))) {
+            clipRect(left = left, right = right) {
+                drawRect(colors.background)
+                val gap = 6.dp.toPx()
+                val round = CornerRadius(5.dp.toPx())
+                drawRoundRect(colors.text, Offset(gap, 12.dp.toPx()), Size(size.width * 0.44f, 5.dp.toPx()), CornerRadius(3.dp.toPx()))
+                drawRoundRect(colors.surface, Offset(gap, 24.dp.toPx()), Size(size.width - gap * 2, 26.dp.toPx()), round)
+                drawRoundRect(colors.surface, Offset(gap, 55.dp.toPx()), Size(size.width - gap * 2, 26.dp.toPx()), round)
+                drawRoundRect(colors.accent, Offset(gap * 2, 31.dp.toPx()), Size(12.dp.toPx(), 12.dp.toPx()), CornerRadius(3.5.dp.toPx()))
+                drawRoundRect(colors.accent.copy(alpha = 0.5f), Offset(gap * 2, 62.dp.toPx()), Size(12.dp.toPx(), 12.dp.toPx()), CornerRadius(3.5.dp.toPx()))
+                drawRoundRect(colors.surfaceRaised, Offset(gap * 1.5f, size.height - 20.dp.toPx()), Size(size.width - gap * 3, 13.dp.toPx()), CornerRadius(7.dp.toPx()))
+            }
+        }
+    }
+}
+
+/** The start page's own backgrounds, as swatches. */
+@Composable
+private fun BackdropPicker(selected: HomeBackdrop, photo: Boolean, onSelect: (HomeBackdrop) -> Unit) {
+    Row(
+        Modifier.cell().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 14.dp).selectableGroup(),
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        HomeBackdrop.entries.forEach { backdrop ->
+            val chosen = !photo && backdrop == selected
+            Column(
+                Modifier.clip(RoundedCornerShape(16.dp)).selectable(chosen, role = Role.RadioButton) { onSelect(backdrop) },
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Box(
+                    Modifier.size(64.dp, 100.dp).clip(RoundedCornerShape(16.dp)).homeBackdrop(backdrop, Evo.colors)
+                        .border(if (chosen) 3.dp else 1.dp, if (chosen) Evo.colors.accent else Evo.colors.outline, RoundedCornerShape(16.dp)),
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(backdrop.label(), style = Evo.type.caption, color = if (chosen) Evo.colors.accent else Evo.colors.text)
+            }
+        }
+    }
+}
+
 /** Only the pill styles can rest away from the edges. */
 @Composable
 internal fun PositionRow(look: ToolbarSettings, onSelect: (PillPosition) -> Unit) {
@@ -468,7 +569,7 @@ internal fun PositionRow(look: ToolbarSettings, onSelect: (PillPosition) -> Unit
 private fun AccentRow(selected: AccentColor, custom: Long?, onSelect: (AccentColor) -> Unit, onCustom: (Long) -> Unit) {
     var choosing by remember { mutableStateOf(false) }
     if (choosing) AccentDialog(custom, onDismiss = { choosing = false }, onSelect = onCustom)
-    Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+    Row(Modifier.cell().horizontalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         AccentColor.entries.forEach { accent ->
             val color = EvoPalette.accent(accent, Evo.colors.isDark)
             Box(
@@ -538,13 +639,14 @@ private fun AccentDialog(current: Long?, onDismiss: () -> Unit, onSelect: (Long)
                     brightness = hsv[2]
                 }
             },
-            "#2560D8",
+            "#007AFF",
         )
+        Spacer(Modifier.height(8.dp))
         EvoSlider(hue, { hue = it.coerceAtMost(359.9f); mix() }, 0f..360f, "Hue")
         EvoSlider(strength, { strength = it; mix() }, 0f..1f, "Strength")
         EvoSlider(brightness, { brightness = it; mix() }, 0f..1f, "Brightness")
         Text(
-            if (chosen == null) "Enter a colour like #2560D8." else "Lightened or darkened where needed to stay readable.",
+            if (chosen == null) "Enter a colour like #007AFF." else "Lightened or darkened where needed to stay readable.",
             style = Evo.type.caption, color = Evo.colors.textMuted,
         )
     }
@@ -581,9 +683,8 @@ private fun storeWallpaper(context: Context, uri: Uri): String? = try {
     null
 }
 
-@Suppress("UnusedReceiverParameter")
 @Composable
-internal fun ColumnScope.HomeSettings(settings: BrowserSettings, update: Update) {
+internal fun HomeSettings(settings: BrowserSettings, update: Update) {
     val scope = app
     val context = LocalContext.current
 
@@ -609,17 +710,20 @@ internal fun ColumnScope.HomeSettings(settings: BrowserSettings, update: Update)
     SectionHeader("Greeting")
     EvoTextField(
         settings.greeting, { value -> update { it.copy(greeting = value.take(60)) } }, "Time-of-day greeting",
-        Modifier.padding(horizontal = 20.dp),
+        Modifier.cell(), plain = true,
     )
 
-    SectionHeader("Wallpaper")
-    ListRow("Choose an image", glyph = Glyphs.Upload, onClick = {
+    SectionHeader("Background")
+    BackdropPicker(settings.homeBackdrop, settings.wallpaperFile != null) { backdrop ->
+        settings.wallpaperFile?.let { File(context.filesDir, it).delete() }
+        update { it.copy(homeBackdrop = backdrop, wallpaperFile = null) }
+    }
+    ListRow("Choose a photo", titleColor = Evo.colors.accent, onClick = {
         picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
     })
-    if (settings.wallpaperFile != null) ListRow("Remove wallpaper", glyph = Glyphs.Trash, onClick = ::removeWallpaper)
+    if (settings.wallpaperFile != null) ListRow("Remove photo", titleColor = Evo.colors.danger, onClick = ::removeWallpaper)
 
     SectionHeader("Sections")
-    Note("Choose what appears on a new tab, in order.")
     val order = (settings.homeSections + HomeSection.entries).distinct()
     fun move(index: Int, by: Int) {
         val target = index + by
@@ -635,15 +739,16 @@ internal fun ColumnScope.HomeSettings(settings: BrowserSettings, update: Update)
             trailing = {
                 EvoIconButton(Glyphs.Up, "Move ${section.label()} up", { move(index, -1) }, enabled = index > 0, iconSize = 16.dp)
                 EvoIconButton(Glyphs.Down, "Move ${section.label()} down", { move(index, 1) }, enabled = index < order.lastIndex, iconSize = 16.dp)
-                Text(if (visible) "Shown" else "Hidden", style = Evo.type.caption, color = if (visible) Evo.colors.accent else Evo.colors.textMuted)
+                Spacer(Modifier.width(4.dp))
+                EvoSwitch(visible, null, label = "Show ${section.label()}")
             },
         )
     }
+    Note("What appears on a new tab, in order.")
 }
 
-@Suppress("UnusedReceiverParameter")
 @Composable
-internal fun ColumnScope.GestureSettings(settings: BrowserSettings, update: Update) {
+internal fun GestureSettings(settings: BrowserSettings, update: Update) {
     SectionHeader("Toolbar gestures")
     SwitchRow("Swipe sideways to switch tabs", settings.swipeTabs, { on -> update { it.copy(swipeTabs = on) } })
     SwitchRow(
@@ -651,9 +756,9 @@ internal fun ColumnScope.GestureSettings(settings: BrowserSettings, update: Upda
         subtitle = if (settings.toolbar.dragToExpand) "A long swipe; a short one opens the page panel" else null,
     )
     SwitchRow("Swipe down to hide the toolbar", settings.swipeDownCollapse, { on -> update { it.copy(swipeDownCollapse = on) } })
-    if (settings.toolbar.isFree) Note("A toolbar away from the edges moves when you drag it up or down, so these two wait until it docks.")
-    else if (settings.toolbar.position == PillPosition.TOP) Note("With the toolbar at the top, swipe the other way.")
     ChoiceRow("Double tap", DoubleTapAction.entries, settings.doubleTapAction, { it.label() }) { action -> update { it.copy(doubleTapAction = action) } }
+    if (settings.toolbar.isFree) Note("A toolbar away from the edges moves when you drag it, so swiping up and down waits until it docks.")
+    else if (settings.toolbar.position == PillPosition.TOP) Note("With the toolbar at the top, swipe the other way.")
 
     SectionHeader("Page gestures")
     SwitchRow("Pull down to refresh", settings.pullToRefresh, { on -> update { it.copy(pullToRefresh = on) } })

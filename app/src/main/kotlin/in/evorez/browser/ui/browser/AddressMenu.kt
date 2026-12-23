@@ -39,7 +39,7 @@ internal fun AddressMenu(url: String, onDismiss: () -> Unit) {
         if (url.isNotEmpty()) {
             Text(
                 url, style = Evo.type.caption, color = Evo.colors.textMuted, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
+                modifier = Modifier.padding(start = 28.dp, end = 28.dp, top = 2.dp, bottom = 12.dp),
             )
             ListRow("Copy link", glyph = Glyphs.Copy, onClick = {
                 context.copyText("Link", url, sensitive = tabs.privateMode && settings.markPrivateClipboardSensitive)

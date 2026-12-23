@@ -42,13 +42,15 @@ class ToolbarTest : BrowserTest() {
         // A row inside the pill's top padding, clear of its icons, and one in the page above it.
         val (top, bottom) = pillBounds()
         val bitmap = checkNotNull(InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot())
-        val columns = (bitmap.width / 5 until bitmap.width * 4 / 5)
+        // Across the address: the page shows sharply between the toolbar's pieces.
+        val piece = address().fetchSemanticsNode().boundsInWindow
+        val columns = piece.left.roundToInt()..piece.right.roundToInt()
         fun reds(y: Int) = columns.map { Color.red(bitmap.getPixel(it, y)) }
         val above = reds(top - 80)
         val inside = reds(top + 8)
         assertTrue("Stripes should be sharp above the pill: ${above.min()}..${above.max()}", above.max() - above.min() > 180)
         assertTrue("The pill should blur them: ${inside.min()}..${inside.max()} at $top..$bottom", inside.max() - inside.min() < 60)
-        val pixel = bitmap.getPixel(bitmap.width / 2, top + 8)
+        val pixel = bitmap.getPixel(piece.center.x.roundToInt(), top + 8)
         assertTrue(
             "The blurred page should show through: ${Integer.toHexString(pixel)}",
             Color.red(pixel) > Color.green(pixel) + 20 && Color.blue(pixel) > Color.green(pixel) + 20,
@@ -147,7 +149,7 @@ class ToolbarTest : BrowserTest() {
                 screenshot("28-style-${style.name.lowercase()}")
             }
             ui { container.updateSettings { it.copy(savedToolbar = null) } }
-            waitFor("the default toolbar") { container.settings.toolbar.style == ToolbarStyle.FLOATING }
+            waitFor("the default toolbar") { container.settings.toolbar.style == ToolbarStyle.ISLANDS }
             for (preset in GlassPreset.entries) {
                 ui { container.updateSettings { it.withGlass { preset.glass } } }
                 waitFor("the $preset glass") { container.settings.glass == preset.glass }

@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -256,12 +257,16 @@ fun BrowserScreen() {
     fun expand() {
         vm.toolbarCollapsed = false
     }
+    val wholeScreen = newTabPage && look.style != ToolbarStyle.BAR && look.style != ToolbarStyle.SPLIT
+    val statusBar = WindowInsets.statusBars.asPaddingValues().calculateTopPadding().takeIf { wholeScreen } ?: 0.dp
     val measure = Modifier.onSizeChanged { if (collapse.value == 0f) pillExtent = it.height }
 
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().background(colors.background).imePadding()) {
             val band = if (newTabPage) colors.background else chrome
             when {
+                // The start page paints its own background behind the status bar.
+                wholeScreen -> {}
                 minimized -> Spacer(Modifier.fillMaxWidth().background(band).windowInsetsTopHeight(WindowInsets.statusBars))
                 look.style == ToolbarStyle.SPLIT -> Box(Modifier.fillMaxWidth().background(band).statusBarsPadding()) {
                     AddressBand(state, actions, band)
@@ -281,7 +286,7 @@ fun BrowserScreen() {
 
             Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
                 val extent = with(density) { pillExtent.toDp() }
-                val topInset = if (floating && top) extent else 0.dp
+                val topInset = statusBar + if (floating && top) extent else 0.dp
                 // A free pill can cover the end of a list, which still has to scroll clear of it.
                 val bottomInset = if (free) (look.height + 24).dp else if (floating && !top) extent else 0.dp
                 val below = if (floating) 0.dp else with(density) { chromeHeight.toDp() }
@@ -308,7 +313,7 @@ fun BrowserScreen() {
                     if (showProgress && !newTabPage) {
                         LinearProgressIndicator(
                             progress = { pageState.value.progress / 100f },
-                            modifier = Modifier.fillMaxWidth().height(2.dp).align(Alignment.TopCenter),
+                            modifier = Modifier.fillMaxWidth().height(2.5.dp).align(Alignment.TopCenter),
                             color = colors.accent,
                             trackColor = Color.Transparent,
                             drawStopIndicator = {},
@@ -332,7 +337,7 @@ fun BrowserScreen() {
                     GlassChrome(
                         look, state, actions, top = true, collapse = { collapse.value }, onExpand = ::expand,
                         floating = true, backdrop = blurred, tint = matchingTheme,
-                        modifier = Modifier.align(Alignment.TopCenter).then(measure),
+                        modifier = Modifier.align(Alignment.TopCenter).padding(top = statusBar).then(measure),
                     )
                 }
             }

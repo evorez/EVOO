@@ -9,10 +9,10 @@ import android.provider.DocumentsContract
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardOptions
@@ -25,13 +25,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLocale
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -45,15 +43,20 @@ import `in`.evorez.browser.backup.BackupReadResult
 import `in`.evorez.browser.backup.BookmarkMerge
 import `in`.evorez.browser.browser.UiMessage
 import `in`.evorez.browser.design.ButtonEmphasis
+import `in`.evorez.browser.design.CARD_MARGIN
+import `in`.evorez.browser.design.CheckRow
 import `in`.evorez.browser.design.Evo
 import `in`.evorez.browser.design.EvoButton
 import `in`.evorez.browser.design.EvoDialog
 import `in`.evorez.browser.design.EvoIconButton
+import `in`.evorez.browser.design.EvoPalette.Tiles
 import `in`.evorez.browser.design.EvoSheet
 import `in`.evorez.browser.design.EvoTextField
 import `in`.evorez.browser.design.Glyphs
+import `in`.evorez.browser.design.GroupBreak
 import `in`.evorez.browser.design.ListRow
 import `in`.evorez.browser.design.SectionHeader
+import `in`.evorez.browser.design.cell
 import `in`.evorez.browser.dns.DnsProfiles
 import `in`.evorez.browser.dns.DnsTestResult
 import `in`.evorez.browser.dns.DnsTester
@@ -66,6 +69,7 @@ import `in`.evorez.browser.model.RefreshRate
 import `in`.evorez.browser.model.UserAgentProfile
 import `in`.evorez.browser.tabs.SessionCodec
 import `in`.evorez.browser.tabs.SuspensionPolicy
+import `in`.evorez.browser.ui.AppMark
 import `in`.evorez.browser.ui.app
 import `in`.evorez.browser.ui.copyText
 import java.text.SimpleDateFormat
@@ -85,9 +89,8 @@ private fun privateDns(context: Context): PrivateDns {
     return PrivateDns(link.privateDnsServerName, link.isPrivateDnsActive)
 }
 
-@Suppress("UnusedReceiverParameter")
 @Composable
-internal fun ColumnScope.DnsSettings(settings: BrowserSettings, update: Update) {
+internal fun DnsSettings(settings: BrowserSettings, update: Update) {
     val context = LocalContext.current
     val vm = app.vm
     val scope = rememberCoroutineScope()
@@ -115,42 +118,43 @@ internal fun ColumnScope.DnsSettings(settings: BrowserSettings, update: Update) 
             else -> "System-managed: Android resolves names, using Private DNS if it is set up."
         },
     )
-    DnsChoice("Android's DNS", "System-managed", selected = chosen == null, onSelect = {
+    CheckRow("Android's DNS", subtitle = "System-managed", selected = chosen == null, onSelect = {
         update { it.copy(encryptedDnsProfileId = null) }
     })
     profiles.forEach { profile ->
-        DnsChoice(
+        CheckRow(
             profile.name,
-            results[profile.id] ?: if (profile.dohUrl != null) "Applied by EVO over DNS-over-HTTPS" else "Applied by EVO over DNS-over-TLS",
+            subtitle = results[profile.id] ?: if (profile.dohUrl != null) "Applied by EVO over DNS-over-HTTPS" else "Applied by EVO over DNS-over-TLS",
             selected = chosen?.id == profile.id,
             enabled = dns.supported,
             onSelect = { update { it.copy(encryptedDnsProfileId = profile.id) } },
-        ) {
-            profile.dotHost?.let { host ->
-                EvoIconButton(Glyphs.Copy, "Copy ${profile.name} hostname", {
-                    context.copyText("Private DNS hostname", host)
-                    vm.message = UiMessage("Copied $host")
-                }, iconSize = 17.dp)
-            }
-            EvoIconButton(Glyphs.Play, "Test ${profile.name}", {
-                results[profile.id] = "Testing…"
-                scope.launch {
-                    results[profile.id] = withContext(Dispatchers.IO) { test(profile) }
+            actions = {
+                profile.dotHost?.let { host ->
+                    EvoIconButton(Glyphs.Copy, "Copy ${profile.name} hostname", {
+                        context.copyText("Private DNS hostname", host)
+                        vm.message = UiMessage("Copied $host")
+                    }, iconSize = 17.dp)
                 }
-            }, iconSize = 15.dp)
-            if (!profile.builtIn) {
-                EvoIconButton(Glyphs.Trash, "Delete ${profile.name}", {
-                    update {
-                        it.copy(
-                            customDnsProfiles = it.customDnsProfiles - profile,
-                            encryptedDnsProfileId = it.encryptedDnsProfileId.takeUnless { id -> id == profile.id },
-                        )
+                EvoIconButton(Glyphs.Play, "Test ${profile.name}", {
+                    results[profile.id] = "Testing…"
+                    scope.launch {
+                        results[profile.id] = withContext(Dispatchers.IO) { test(profile) }
                     }
-                }, iconSize = 17.dp)
-            }
-        }
+                }, iconSize = 15.dp)
+                if (!profile.builtIn) {
+                    EvoIconButton(Glyphs.Trash, "Delete ${profile.name}", {
+                        update {
+                            it.copy(
+                                customDnsProfiles = it.customDnsProfiles - profile,
+                                encryptedDnsProfileId = it.encryptedDnsProfileId.takeUnless { id -> id == profile.id },
+                            )
+                        }
+                    }, iconSize = 17.dp)
+                }
+            },
+        )
     }
-    ListRow("Add a resolver", glyph = Glyphs.Plus, onClick = { adding = true })
+    ListRow("Add a resolver", titleColor = Evo.colors.accent, onClick = { adding = true })
     Note(
         "While a resolver is chosen, EVO passes pages through a small proxy on this phone that only this app can use. " +
             "Pages stay encrypted end to end, but HTTP/3 is not used, and names on your local network still go to Android. " +
@@ -170,9 +174,9 @@ internal fun ColumnScope.DnsSettings(settings: BrowserSettings, update: Update) 
             else -> "System-managed: not encrypted"
         },
         glyph = if (status.active) Glyphs.ShieldCheck else Glyphs.Shield,
-        glyphTint = if (status.active) Evo.colors.accent else Evo.colors.textMuted,
+        tile = if (status.active) Tiles.Green else Tiles.Grey,
     )
-    ListRow("Open Android network settings", subtitle = "Configuration only: paste a resolver's hostname under Private DNS", glyph = Glyphs.External, onClick = {
+    ListRow("Open Android network settings", subtitle = "Configuration only: paste a resolver's hostname under Private DNS", opensPage = true, onClick = {
         runCatching { context.startActivity(Intent(Settings.ACTION_WIRELESS_SETTINGS)) }
             .onFailure { vm.message = UiMessage("Open Settings, then Network & internet") }
     })
@@ -181,30 +185,6 @@ internal fun ColumnScope.DnsSettings(settings: BrowserSettings, update: Update) 
         update { it.copy(customDnsProfiles = it.customDnsProfiles + profile) }
         adding = false
     }
-}
-
-@Composable
-private fun DnsChoice(
-    title: String,
-    subtitle: String,
-    selected: Boolean,
-    enabled: Boolean = true,
-    onSelect: () -> Unit,
-    actions: @Composable RowScope.() -> Unit = {},
-) {
-    ListRow(
-        title,
-        subtitle = subtitle,
-        onClick = onSelect,
-        enabled = enabled,
-        modifier = Modifier.semantics {
-            this.selected = selected
-            role = Role.RadioButton
-        },
-        glyph = if (selected) Glyphs.Check else Glyphs.Server,
-        glyphTint = if (selected) Evo.colors.accent else Evo.colors.textMuted,
-        trailing = { actions() },
-    )
 }
 
 private fun test(profile: DnsProfile): String {
@@ -255,9 +235,8 @@ private fun folderName(tree: String): String = runCatching {
     DocumentsContract.getTreeDocumentId(tree.toUri()).substringAfter(':').ifEmpty { "Storage root" }
 }.getOrDefault("Chosen folder")
 
-@Suppress("UnusedReceiverParameter")
 @Composable
-internal fun ColumnScope.DownloadSettings(settings: BrowserSettings, update: Update) {
+internal fun DownloadSettings(settings: BrowserSettings, update: Update) {
     val context = LocalContext.current
     val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
 
@@ -271,18 +250,19 @@ internal fun ColumnScope.DownloadSettings(settings: BrowserSettings, update: Upd
         update { it.copy(downloadTreeUri = uri.toString()) }
     }
 
+    GroupBreak(8.dp)
     SwitchRow(
         "Ask before downloading", settings.confirmDownloads, { on -> update { it.copy(confirmDownloads = on) } },
         subtitle = "Files that can install software or run code always ask",
     )
     ListRow(
         "Save to",
-        subtitle = settings.downloadTreeUri?.let(::folderName) ?: "Downloads folder",
-        glyph = Glyphs.Folder,
+        value = settings.downloadTreeUri?.let(::folderName) ?: "Downloads folder",
+        opensPage = true,
         onClick = { picker.launch(null) },
     )
     if (settings.downloadTreeUri != null) {
-        ListRow("Use the Downloads folder", glyph = Glyphs.Download, onClick = {
+        ListRow("Use the Downloads folder", titleColor = Evo.colors.accent, onClick = {
             release(settings.downloadTreeUri)
             update { it.copy(downloadTreeUri = null) }
         })
@@ -290,10 +270,10 @@ internal fun ColumnScope.DownloadSettings(settings: BrowserSettings, update: Upd
     Note("Downloads from private tabs are saved as files but never listed after the private session ends.")
 }
 
-@Suppress("UnusedReceiverParameter")
 @Composable
-internal fun ColumnScope.MediaSettings(settings: BrowserSettings, update: Update) {
+internal fun MediaSettings(settings: BrowserSettings, update: Update) {
     val capabilities = app.container.engine.capabilities
+    GroupBreak(8.dp)
     SwitchRow(
         "Picture-in-picture when leaving", settings.autoPictureInPicture, { on -> update { it.copy(autoPictureInPicture = on) } },
         subtitle = "Keeps fullscreen video floating when you go home",
@@ -310,9 +290,8 @@ internal fun ColumnScope.MediaSettings(settings: BrowserSettings, update: Update
     Note("Some sites stop playback when they are in the background, and EVO doesn't work around their rules.")
 }
 
-@Suppress("UnusedReceiverParameter")
 @Composable
-internal fun ColumnScope.AdvancedSettings(settings: BrowserSettings, update: Update) {
+internal fun AdvancedSettings(settings: BrowserSettings, update: Update) {
     val scope = app
     var resetting by remember { mutableStateOf(false) }
 
@@ -344,13 +323,13 @@ internal fun ColumnScope.AdvancedSettings(settings: BrowserSettings, update: Upd
     if (settings.userAgentProfile == UserAgentProfile.CUSTOM) {
         EvoTextField(
             settings.customUserAgent, { value -> update { it.copy(customUserAgent = value.replace("\n", "").take(400)) } },
-            "User agent string", Modifier.padding(horizontal = 20.dp),
+            "User agent string", Modifier.cell(), plain = true,
         )
     }
     Note("A different user agent only changes what sites are told. Rendering is still done by this device's WebView.")
 
     SectionHeader("Reset")
-    ListRow("Reset all settings", glyph = Glyphs.Reload, onClick = { resetting = true })
+    ListRow("Reset all settings", titleColor = Evo.colors.danger, onClick = { resetting = true })
     if (resetting) {
         EvoDialog("Reset settings?", onDismiss = { resetting = false }, confirmText = "Reset", danger = true, onConfirm = {
             update { BrowserSettings() }
@@ -362,9 +341,8 @@ internal fun ColumnScope.AdvancedSettings(settings: BrowserSettings, update: Upd
     }
 }
 
-@Suppress("UnusedReceiverParameter")
 @Composable
-internal fun ColumnScope.BackupSettings(settings: BrowserSettings, update: Update) {
+internal fun BackupSettings(settings: BrowserSettings, update: Update) {
     val scope = app
     val context = LocalContext.current
     var includeHistory by remember { mutableStateOf(false) }
@@ -437,24 +415,24 @@ internal fun ColumnScope.BackupSettings(settings: BrowserSettings, update: Updat
     }
 
     SectionHeader("Export")
-    Note("Settings, bookmarks and site settings, plus what you choose below. Cookies, site data and private tabs are never included.")
     SwitchRow("Include history", includeHistory, { includeHistory = it })
     SwitchRow("Include open tabs", includeTabs, { includeTabs = it })
     EvoTextField(
         password, { password = it }, "Password (optional, encrypts the file)",
-        Modifier.padding(horizontal = 20.dp), visualTransformation = PasswordVisualTransformation(),
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+        Modifier.cell(), visualTransformation = PasswordVisualTransformation(),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password), plain = true,
     )
+    Note("Settings, bookmarks and site settings, plus what you choose here. Cookies, site data and private tabs are never included.")
     Note(if (password.isEmpty()) "Without a password, anyone with the file can read it." else "Encrypted with AES-256. A lost password can't be recovered.")
-    Row(Modifier.padding(horizontal = 20.dp, vertical = 6.dp)) {
+    Row(Modifier.padding(horizontal = CARD_MARGIN, vertical = 10.dp)) {
         EvoButton("Export backup", {
             val date = SimpleDateFormat("yyyyMMdd", Locale.US).format(Date())
             exporter.launch("evo-backup-$date.evobackup")
-        }, emphasis = ButtonEmphasis.PRIMARY, enabled = !busy, glyph = Glyphs.Download)
+        }, Modifier.weight(1f), emphasis = ButtonEmphasis.PRIMARY, enabled = !busy)
     }
 
     SectionHeader("Restore")
-    ListRow("Import a backup", glyph = Glyphs.Upload, enabled = !busy, onClick = { importer.launch(arrayOf("*/*")) })
+    ListRow("Import a backup", titleColor = Evo.colors.accent, enabled = !busy, onClick = { importer.launch(arrayOf("*/*")) })
 
     locked?.let { bytes ->
         var secret by remember { mutableStateOf("") }
@@ -534,21 +512,27 @@ private suspend fun restore(
         ?.forEach { vm.newTab(it.url, private = false, select = false) }
 }
 
-@Suppress("UnusedReceiverParameter")
 @Composable
-internal fun ColumnScope.AboutSettings(settings: BrowserSettings, update: Update) {
+internal fun AboutSettings(settings: BrowserSettings, update: Update) {
     val capabilities = app.container.engine.capabilities
-    ListRow("EVO Browser", subtitle = "Browse Evolved.\nVersion ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) · by EVOREZ", glyph = Glyphs.Info)
-    ListRow("Web engine", subtitle = "${capabilities.enginePackage}\n${capabilities.engineVersion}", glyph = Glyphs.Globe)
+    Column(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        AppMark(84.dp)
+        Spacer(Modifier.height(12.dp))
+        Text("EVO Browser", style = Evo.type.title, color = Evo.colors.text)
+        Text("Browse Evolved.", style = Evo.type.label, color = Evo.colors.textMuted)
+    }
+    ListRow("Version", value = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
+    ListRow("Developer", value = "EVOREZ")
+    ListRow("Web engine", subtitle = "${capabilities.enginePackage}\n${capabilities.engineVersion}")
     Note("Keep Android System WebView up to date: it carries the engine's security fixes.")
-    ListRow("Privacy", subtitle = "EVO has no accounts, analytics, crash reporting or ads. Your data stays on this device.", glyph = Glyphs.Shield)
+    GroupBreak(12.dp)
+    ListRow("Privacy", subtitle = "EVO has no accounts, analytics, crash reporting or ads. Your data stays on this device.", glyph = Glyphs.ShieldCheck, tile = Tiles.Blue)
 
     SectionHeader("Open-source licences")
     ListRow("Mozilla Readability 0.6.0", subtitle = "Apache License 2.0 · Copyright © 2010 Arc90 Inc")
     ListRow("Jetpack and Compose, Kotlin, kotlinx libraries", subtitle = "Apache License 2.0")
     ListRow("ZXing core", subtitle = "Apache License 2.0")
     ListRow("Public Suffix List", subtitle = "Mozilla Public License 2.0 · publicsuffix.org")
-    Note("Third-party filter lists are downloaded from their publishers under their own licences.")
 
     // The licence asks for a copy of itself and of any notices to travel with the app.
     val context = LocalContext.current
@@ -558,9 +542,10 @@ internal fun ColumnScope.AboutSettings(settings: BrowserSettings, update: Update
             context.assets.open("licenses/$name").bufferedReader().use { it.readText() }
         }
     }
-    ListRow("Apache License 2.0", subtitle = "Full text and notices", onClick = { show("Apache License 2.0", "NOTICE.txt", "Apache-2.0.txt") })
-    ListRow("Inter typeface", subtitle = "SIL Open Font License 1.1 · © The Inter Project Authors", onClick = { show("Inter typeface", "Inter-OFL.txt") })
-    ListRow("Lucide icons", subtitle = "ISC License · parts from Feather, MIT", onClick = { show("Lucide icons", "Lucide.txt") })
+    ListRow("Apache License 2.0", subtitle = "Full text and notices", opensPage = true, onClick = { show("Apache License 2.0", "NOTICE.txt", "Apache-2.0.txt") })
+    ListRow("Inter typeface", subtitle = "SIL Open Font License 1.1 · © The Inter Project Authors", opensPage = true, onClick = { show("Inter typeface", "Inter-OFL.txt") })
+    ListRow("Lucide icons", subtitle = "ISC License · parts from Feather, MIT", opensPage = true, onClick = { show("Lucide icons", "Lucide.txt") })
+    Note("Third-party filter lists are downloaded from their publishers under their own licences.")
     licence?.let { (title, text) ->
         EvoSheet(title, onDismiss = { licence = null }) {
             Text(text, Modifier.padding(horizontal = 20.dp), style = Evo.type.caption, color = Evo.colors.text)

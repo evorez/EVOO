@@ -20,7 +20,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.core.net.toUri
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import `in`.evorez.browser.browser.UiMessage
-import `in`.evorez.browser.design.Evo
+import `in`.evorez.browser.design.EvoPalette.Tiles
 import `in`.evorez.browser.design.Glyphs
 import `in`.evorez.browser.design.ListRow
 import `in`.evorez.browser.ui.app
@@ -52,8 +52,9 @@ internal fun DefaultBrowserRow() {
     ListRow(
         "Default browser",
         subtitle = if (isDefault) "Links from other apps open in EVO" else "Set EVO to open links from other apps",
-        glyph = Glyphs.External,
-        glyphTint = Evo.colors.accent,
+        glyph = Glyphs.Globe,
+        tile = Tiles.Sky,
+        opensPage = true,
         onClick = {
             val roles = if (Build.VERSION.SDK_INT >= 29) context.getSystemService(RoleManager::class.java) else null
             if (!isDefault && Build.VERSION.SDK_INT >= 29 && roles?.isRoleAvailable(RoleManager.ROLE_BROWSER) == true) {

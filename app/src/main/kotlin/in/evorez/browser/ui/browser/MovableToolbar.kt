@@ -52,8 +52,11 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.toSize
 import `in`.evorez.browser.design.Backdrop
 import `in`.evorez.browser.design.Evo
@@ -371,7 +374,7 @@ private fun DotFace(state: ToolbarState, progress: () -> Float) {
         if (state.blocked > 0 && state.blockingEnabled) {
             Text(
                 if (state.blocked > 99) "99+" else state.blocked.toString(),
-                style = Evo.type.overline,
+                style = TextStyle(fontWeight = FontWeight.SemiBold, fontSize = 10.sp, lineHeight = 13.sp),
                 color = Evo.colors.onAccent,
                 modifier = Modifier.align(Alignment.TopEnd).clip(CircleShape).background(Evo.colors.accent).padding(horizontal = 4.dp),
             )

@@ -153,8 +153,10 @@ data class BrowserSettings(
     val openLinksInBackground: Boolean = false,
     // Home
     val homeSections: List<HomeSection> = HomeSection.entries.toList(),
-    val hiddenHomeSections: Set<HomeSection> = emptySet(),
+    /** The address bar is always at hand, so the page doesn't repeat it unless asked to. */
+    val hiddenHomeSections: Set<HomeSection> = setOf(HomeSection.SEARCH),
     val greeting: String = "",
+    val homeBackdrop: HomeBackdrop = HomeBackdrop.AURORA,
     val wallpaperFile: String? = null,
     val shortcuts: List<QuickLink> = emptyList(),
     // Search
@@ -213,7 +215,7 @@ data class BrowserSettings(
                 ToolbarLayout.EXPANDED -> ToolbarStyle.EXPANDED
                 ToolbarLayout.TOP_BAR, ToolbarLayout.BOTTOM_BAR -> ToolbarStyle.BAR
                 ToolbarLayout.SPLIT -> ToolbarStyle.SPLIT
-                ToolbarLayout.COMPACT_PILL, ToolbarLayout.IMMERSIVE -> ToolbarStyle.FLOATING
+                ToolbarLayout.COMPACT_PILL, ToolbarLayout.IMMERSIVE -> ToolbarStyle.ISLANDS
             },
             position = if (toolbarLayout == ToolbarLayout.TOP_BAR) PillPosition.TOP else PillPosition.BOTTOM,
             hideWhenScrolling = toolbarLayout == ToolbarLayout.IMMERSIVE,

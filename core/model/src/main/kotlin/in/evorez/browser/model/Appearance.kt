@@ -5,8 +5,14 @@ import kotlinx.serialization.Serializable
 
 @Serializable enum class GlassTint { ACCENT, SKY, VIOLET, ROSE, MINT, AMBER, GRAPHITE, WHITE }
 
-/** The shape of the toolbar: a floating pill, a pill with two rows, a bar on the screen edge, or split. */
-@Serializable enum class ToolbarStyle { FLOATING, EXPANDED, BAR, SPLIT }
+/**
+ * The shape of the toolbar: separate pieces of glass around the address, one floating pill, a
+ * pill with two rows, a bar on the screen edge, or split between top and bottom.
+ */
+@Serializable enum class ToolbarStyle { ISLANDS, FLOATING, EXPANDED, BAR, SPLIT }
+
+/** What the start page is painted with when there is no wallpaper. */
+@Serializable enum class HomeBackdrop { AURORA, DAWN, LAGOON, MEADOW, DUSK, PLAIN }
 
 /**
  * Which edge the toolbar sits on; a split toolbar uses both. [FREE] rests wherever it was
@@ -23,28 +29,28 @@ import kotlinx.serialization.Serializable
 @Serializable
 data class GlassSettings(
     /** 0 is opaque; 100 leaves only blur, tint, light and edges. */
-    val transparency: Int = 42,
+    val transparency: Int = 40,
     val blur: Boolean = true,
     /** Blur radius in dp. */
-    val blurRadius: Int = 24,
+    val blurRadius: Int = 28,
     val tint: GlassTint = GlassTint.ACCENT,
-    val tintStrength: Int = 6,
+    val tintStrength: Int = 0,
     /** Lightens (positive) or darkens what shows through. */
     val brightness: Int = 0,
     /** Colour intensity of what shows through; 100 is unchanged. */
-    val saturation: Int = 140,
+    val saturation: Int = 160,
     /** Bending of the page around the rim. */
     val refraction: Int = 50,
-    val edgeHighlight: Int = 55,
+    val edgeHighlight: Int = 75,
     /** In tenths of a dp, so the stored value stays exact. */
-    val borderWidth: Int = 10,
-    val borderOpacity: Int = 10,
-    val specular: Int = 40,
-    val shadowStrength: Int = 40,
+    val borderWidth: Int = 7,
+    val borderOpacity: Int = 14,
+    val specular: Int = 25,
+    val shadowStrength: Int = 18,
     /** Blur radius of the shadow, in dp. */
-    val shadowSize: Int = 24,
+    val shadowSize: Int = 20,
     /** How far the shadow falls below the glass, in dp. */
-    val shadowOffset: Int = 8,
+    val shadowOffset: Int = 4,
     /** 0 is square corners; 100 is a capsule. */
     val rounding: Int = 100,
 ) {
@@ -86,17 +92,17 @@ object GlassRanges {
 /** Size, placement and behaviour of the floating pill. */
 @Serializable
 data class ToolbarSettings(
-    val style: ToolbarStyle = ToolbarStyle.FLOATING,
+    val style: ToolbarStyle = ToolbarStyle.ISLANDS,
     val position: PillPosition = PillPosition.BOTTOM,
     val alignment: PillAlignment = PillAlignment.CENTER,
     /** In dp. */
-    val height: Int = 58,
+    val height: Int = 50,
     /** Of the screen width left between the side margins. */
     val widthPercent: Int = 100,
-    val sideMargin: Int = 12,
+    val sideMargin: Int = 16,
     /** Space between the pill and the screen edge (or navigation bar). */
     val edgeGap: Int = 8,
-    val iconSize: Int = 22,
+    val iconSize: Int = 21,
     /** Space between the pill's buttons. */
     val spacing: Int = 2,
     val content: PillContent = PillContent.FULL,
@@ -121,7 +127,7 @@ data class ToolbarSettings(
 ) {
     /** Whether the pill rests away from the edges. The bar and split styles always dock. */
     val isFree: Boolean get() = position == PillPosition.FREE && isMovable
-    val isMovable: Boolean get() = style == ToolbarStyle.FLOATING || style == ToolbarStyle.EXPANDED
+    val isMovable: Boolean get() = style != ToolbarStyle.BAR && style != ToolbarStyle.SPLIT
 
     fun sanitized() = copy(
         freeX = freeX.coerceIn(ToolbarRanges.place),

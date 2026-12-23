@@ -9,6 +9,7 @@ import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
@@ -82,6 +83,8 @@ data class EvoType(
     val wordmark: TextStyle,
     val display: TextStyle,
     val title: TextStyle,
+    /** Bar titles, row emphasis and default buttons: body size, but heavier. */
+    val headline: TextStyle,
     val body: TextStyle,
     val label: TextStyle,
     val caption: TextStyle,
@@ -116,15 +119,16 @@ private fun typography(style: TypographyStyle): EvoType {
         TypographyStyle.MONOSPACE -> FontFamily.Monospace
     }
     val modern = style == TypographyStyle.MODERN
-    val heading = if (modern) FontWeight.SemiBold else FontWeight.Normal
+    val heading = if (modern || style == TypographyStyle.SYSTEM) FontWeight.Bold else FontWeight.Normal
     return EvoType(
-        wordmark = TextStyle(fontFamily = display, fontWeight = heading, fontSize = if (modern) 46.sp else 52.sp, letterSpacing = if (modern) 0.22.em else 0.34.em),
-        display = TextStyle(fontFamily = display, fontWeight = heading, fontSize = 30.sp, lineHeight = 36.sp, letterSpacing = (-0.02).em),
+        wordmark = TextStyle(fontFamily = display, fontWeight = heading, fontSize = 56.sp, letterSpacing = if (style == TypographyStyle.EDITORIAL) 0.1.em else (-0.03).em),
+        display = TextStyle(fontFamily = display, fontWeight = heading, fontSize = 32.sp, lineHeight = 39.sp, letterSpacing = (-0.022).em),
         title = TextStyle(fontFamily = display, fontWeight = if (modern) FontWeight.SemiBold else FontWeight.Medium, fontSize = 20.sp, lineHeight = 26.sp, letterSpacing = (-0.01).em),
-        body = TextStyle(fontFamily = body, fontSize = 16.sp, lineHeight = 22.sp),
-        label = TextStyle(fontFamily = body, fontWeight = FontWeight.Medium, fontSize = 14.sp, lineHeight = 18.sp),
-        caption = TextStyle(fontFamily = body, fontSize = 12.5.sp, lineHeight = 16.sp),
-        overline = TextStyle(fontFamily = body, fontWeight = FontWeight.SemiBold, fontSize = 11.sp, letterSpacing = 0.14.em),
+        headline = TextStyle(fontFamily = body, fontWeight = FontWeight.SemiBold, fontSize = 16.5.sp, lineHeight = 22.sp, letterSpacing = (-0.012).em),
+        body = TextStyle(fontFamily = body, fontSize = 16.5.sp, lineHeight = 22.sp, letterSpacing = (-0.012).em),
+        label = TextStyle(fontFamily = body, fontWeight = FontWeight.Medium, fontSize = 15.sp, lineHeight = 20.sp, letterSpacing = (-0.01).em),
+        caption = TextStyle(fontFamily = body, fontSize = 13.sp, lineHeight = 18.sp),
+        overline = TextStyle(fontFamily = body, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, lineHeight = 20.sp, letterSpacing = (-0.01).em),
     )
 }
 
@@ -186,7 +190,7 @@ fun EvoTheme(settings: BrowserSettings, content: @Composable () -> Unit) {
         colors = colors.copy(
             background = s.surface, surface = s.surfaceContainer, surfaceRaised = s.surfaceContainerHigh,
             text = s.onSurface, textMuted = s.onSurfaceVariant, accent = s.primary, onAccent = s.onPrimary,
-            glassTint = s.surfaceContainer,
+            glassTint = s.surfaceContainer, separator = s.outlineVariant.copy(alpha = 0.6f),
         )
         if (custom != null) colors = with(EvoPalette) { colors.withAccent(custom) }
         s.copy(primary = colors.accent, onPrimary = colors.onAccent)
@@ -243,8 +247,10 @@ fun EvoTheme(settings: BrowserSettings, content: @Composable () -> Unit) {
                     bodyLarge = type.body, bodyMedium = type.body.copy(fontSize = 14.sp), labelLarge = type.label,
                     titleLarge = type.title, headlineSmall = type.title,
                 ),
-                content = content,
-            )
+            ) {
+                // The Material theme installs its ripple, so this has to sit inside it.
+                CompositionLocalProvider(LocalIndication provides PressHighlight, content = content)
+            }
         }
     }
 }

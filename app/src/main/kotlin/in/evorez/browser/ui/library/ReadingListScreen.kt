@@ -22,11 +22,17 @@ import `in`.evorez.browser.design.EmptyState
 import `in`.evorez.browser.design.Evo
 import `in`.evorez.browser.design.EvoSheet
 import `in`.evorez.browser.design.Glyphs
+import `in`.evorez.browser.design.GroupBreak
+import `in`.evorez.browser.design.GroupedItem
+import `in`.evorez.browser.design.LEADING_INSET
+import `in`.evorez.browser.design.LEADING_SIZE
 import `in`.evorez.browser.design.ListRow
 import `in`.evorez.browser.design.ScreenScaffold
+import `in`.evorez.browser.design.listPadding
 import `in`.evorez.browser.model.SavedArticle
 import `in`.evorez.browser.navigation.UrlDisplay
 import `in`.evorez.browser.ui.Screen
+import `in`.evorez.browser.ui.SiteBadge
 import `in`.evorez.browser.ui.app
 import `in`.evorez.browser.ui.formatRelative
 import kotlinx.coroutines.launch
@@ -42,23 +48,27 @@ fun ReadingListScreen() {
         if (articles.isEmpty()) {
             EmptyState(Glyphs.Reader, "Nothing saved", "Save an article from reader view to read it offline.")
         }
-        LazyColumn(Modifier.fillMaxWidth().weight(1f)) {
-            items(articles, key = { it.id }) { article ->
-                ListRow(
-                    title = article.title,
-                    subtitle = "${UrlDisplay.hostLabel(article.url)}  ·  ${formatRelative(article.savedAt)}" +
-                        if (article.excerpt.isNotBlank()) "\n${article.excerpt}" else "",
-                    onClick = { scope.nav.open(Screen.Reader(article.id)) },
-                    onLongClick = { actionsFor = article },
-                    trailing = {
-                        if (!article.read) {
-                            Box(
-                                Modifier.size(9.dp).clip(CircleShape).background(Evo.colors.accent)
-                                    .semantics { contentDescription = "Unread" },
-                            )
-                        }
-                    },
-                )
+        LazyColumn(Modifier.fillMaxWidth().weight(1f), contentPadding = listPadding()) {
+            items(articles.size, key = { articles[it].id }) { index ->
+                val article = articles[index]
+                GroupedItem(index, articles.size, separatorInset = LEADING_INSET) {
+                    ListRow(
+                        title = article.title,
+                        subtitle = "${UrlDisplay.hostLabel(article.url)}  ·  ${formatRelative(article.savedAt)}" +
+                            if (article.excerpt.isNotBlank()) "\n${article.excerpt}" else "",
+                        onClick = { scope.nav.open(Screen.Reader(article.id)) },
+                        onLongClick = { actionsFor = article },
+                        leading = { SiteBadge(article.url, article.title, size = LEADING_SIZE) },
+                        trailing = {
+                            if (!article.read) {
+                                Box(
+                                    Modifier.size(9.dp).clip(CircleShape).background(Evo.colors.accent)
+                                        .semantics { contentDescription = "Unread" },
+                                )
+                            }
+                        },
+                    )
+                }
             }
         }
     }
@@ -78,7 +88,8 @@ fun ReadingListScreen() {
                     scope.nav.home()
                 }
             })
-            ListRow("Delete", glyph = Glyphs.Trash, titleColor = Evo.colors.danger, onClick = {
+            GroupBreak(12.dp)
+            ListRow("Delete", glyph = Glyphs.Trash, glyphTint = Evo.colors.danger, titleColor = Evo.colors.danger, onClick = {
                 run { scope.container.scope.launch { scope.container.offlineArticles.delete(article) } }
             })
         }

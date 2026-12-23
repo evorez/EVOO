@@ -55,12 +55,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import `in`.evorez.browser.browser.UiMessage
+import `in`.evorez.browser.design.BarButton
 import `in`.evorez.browser.design.Chip
 import `in`.evorez.browser.design.Evo
 import `in`.evorez.browser.design.EvoIcon
 import `in`.evorez.browser.design.EvoIconButton
 import `in`.evorez.browser.design.Glyph
 import `in`.evorez.browser.design.Glyphs
+import `in`.evorez.browser.design.GroupedItem
 import `in`.evorez.browser.model.ToolbarStyle
 import `in`.evorez.browser.navigation.Omnibox
 import `in`.evorez.browser.navigation.OmniboxResult
@@ -195,8 +197,12 @@ fun AddressEditor(initial: String, onClose: () -> Unit) {
     ) {
         if (!atBottom) InputBar(field, { field = it }, focus, private, ::submit, onClose, onVoice)
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), reverseLayout = atBottom) {
-            items(suggestions, key = { it.key }) { item ->
-                SuggestionRow(item) { fill -> field = TextFieldValue("$fill ", TextRange(fill.length + 1)) }
+            items(suggestions.size, key = { suggestions[it].key }) { index ->
+                // Upside down along the bottom, so the best match is always beside the field.
+                val row = if (atBottom) suggestions.lastIndex - index else index
+                GroupedItem(row, suggestions.size, separatorInset = 57.dp) {
+                    SuggestionRow(suggestions[index]) { fill -> field = TextFieldValue("$fill ", TextRange(fill.length + 1)) }
+                }
             }
         }
         if (query.isEmpty()) {
@@ -237,8 +243,7 @@ private fun InputBar(
     onClose: () -> Unit,
     onVoice: (() -> Unit)?,
 ) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        EvoIconButton(Glyphs.Back, "Close search", onClose)
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         BasicTextField(
             value = value,
             onValueChange = onChange,
@@ -255,10 +260,12 @@ private fun InputBar(
             modifier = Modifier.weight(1f).focusRequester(focus).semantics { contentDescription = "Search or enter address" },
             decorationBox = { inner ->
                 Row(
-                    Modifier.clip(CircleShape).background(Evo.colors.text.copy(alpha = 0.06f))
-                        .defaultMinSize(minHeight = 50.dp).padding(start = 18.dp, end = 4.dp),
+                    Modifier.clip(CircleShape).background(Evo.colors.surface)
+                        .defaultMinSize(minHeight = 48.dp).padding(start = 16.dp, end = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    EvoIcon(Glyphs.Search, null, tint = Evo.colors.textMuted, size = 18.dp)
+                    Spacer(Modifier.width(8.dp))
                     Box(Modifier.weight(1f)) {
                         if (value.text.isEmpty()) {
                             Text(
@@ -278,7 +285,8 @@ private fun InputBar(
                 }
             },
         )
-        Spacer(Modifier.width(8.dp))
+        Spacer(Modifier.width(10.dp))
+        BarButton(Glyphs.Close, "Close search", onClose)
     }
 }
 
@@ -286,11 +294,11 @@ private fun InputBar(
 private fun SuggestionRow(item: Suggestion, onFill: (String) -> Unit) {
     Row(
         Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = item.run)
-            .defaultMinSize(minHeight = 54.dp).padding(start = 22.dp, end = 10.dp, top = 6.dp, bottom = 6.dp),
+            .defaultMinSize(minHeight = 52.dp).padding(start = 16.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        EvoIcon(item.glyph, null, tint = Evo.colors.textMuted, size = 19.dp)
-        Spacer(Modifier.width(18.dp))
+        EvoIcon(item.glyph, null, tint = Evo.colors.textMuted, size = 21.dp)
+        Spacer(Modifier.width(20.dp))
         Column(Modifier.weight(1f)) {
             Text(item.title, style = Evo.type.body, color = Evo.colors.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (item.subtitle != null) {

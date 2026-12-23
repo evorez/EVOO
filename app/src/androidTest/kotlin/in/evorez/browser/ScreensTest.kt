@@ -84,6 +84,25 @@ class ScreensTest : BrowserTest() {
         }
     }
 
+    @Test
+    fun theStartPageListsBookmarksReadingListAndHistory() {
+        load("/home", "EVO test home")
+        ui { vm.toggleBookmark() }
+        openNewTab()
+        for (name in listOf("Bookmarks", "Reading list", "History")) {
+            tapIcon(name)
+            waitForText("Show all")
+            if (name != "Reading list") waitForText("EVO test home")
+            screenshot("18-start-${name.lowercase().replace(' ', '-')}")
+        }
+        tapIcon("Favourites")
+        waitForText("Shortcuts")
+        // Undone, so that the bookmark isn't there for the other tests.
+        ui { vm.load(server.url("/home")) }
+        waitForTitle("EVO test home")
+        ui { vm.toggleBookmark() }
+    }
+
     /** Draws blurred and, on Android 13+, refracted glass over a striped wallpaper. */
     @Test
     fun glassShowsTheWallpaper() {

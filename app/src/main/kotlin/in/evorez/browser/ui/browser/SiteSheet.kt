@@ -1,6 +1,5 @@
 package `in`.evorez.browser.ui.browser
 
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -15,24 +14,28 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import `in`.evorez.browser.browser.UiMessage
-import `in`.evorez.browser.design.ButtonEmphasis
-import `in`.evorez.browser.design.Chip
 import `in`.evorez.browser.design.Evo
-import `in`.evorez.browser.design.EvoButton
 import `in`.evorez.browser.design.EvoSheet
 import `in`.evorez.browser.design.EvoSlider
 import `in`.evorez.browser.design.EvoSwitch
 import `in`.evorez.browser.design.Glyphs
+import `in`.evorez.browser.design.GroupBreak
 import `in`.evorez.browser.design.ListRow
+import `in`.evorez.browser.design.MenuRow
+import `in`.evorez.browser.design.SectionFooter
 import `in`.evorez.browser.design.SectionHeader
+import `in`.evorez.browser.design.cell
 import `in`.evorez.browser.engine.SecurityLevel
 import `in`.evorez.browser.model.PermissionDecision
 import `in`.evorez.browser.model.SiteSettings
 import `in`.evorez.browser.model.hostOf
 import `in`.evorez.browser.privacy.ProtectionPolicy
+import `in`.evorez.browser.ui.SiteBadge
 import `in`.evorez.browser.ui.app
 import `in`.evorez.browser.ui.formatDate
 import `in`.evorez.browser.ui.settingsState
@@ -54,35 +57,34 @@ fun SiteSheet(url: String, onDismiss: () -> Unit) {
     val globalToggles = ProtectionPolicy.toggles(settings.protection, settings.customProtection)
 
     EvoSheet(host, onDismiss) { dismiss ->
-        Column(Modifier.padding(horizontal = 20.dp)) {
-            Text(host, style = Evo.type.title, color = Evo.colors.text)
+        Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            SiteBadge(url, page.title, size = 56.dp)
+            Spacer(Modifier.height(10.dp))
+            Text(host, style = Evo.type.title, color = Evo.colors.text, textAlign = TextAlign.Center)
             val (label, color) = when (page.security) {
                 SecurityLevel.SECURE -> "Connection is secure (HTTPS)" to Evo.colors.textMuted
                 SecurityLevel.INSECURE -> "Not secure: others on the network can read this page" to Evo.colors.warning
                 SecurityLevel.DANGEROUS -> "Dangerous: this site failed security checks" to Evo.colors.danger
                 SecurityLevel.NONE -> "Internal page" to Evo.colors.textMuted
             }
-            Text(label, style = Evo.type.caption, color = color)
+            Text(label, style = Evo.type.caption, color = color, textAlign = TextAlign.Center)
             page.certificate?.let { certificate ->
                 Text(
                     "Certificate: ${certificate.issuedTo}, issued by ${certificate.issuedBy}, expires ${formatDate(certificate.validUntil)}",
-                    style = Evo.type.caption, color = Evo.colors.textMuted,
+                    style = Evo.type.caption, color = Evo.colors.textMuted, textAlign = TextAlign.Center,
                 )
             }
-            val ads = remember(blockedTick) { vm.adsOnPage() }
-            val trackers = remember(blockedTick) { vm.trackersOnPage() }
-            Spacer(Modifier.height(10.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(28.dp)) {
-                Counter(ads, "ads blocked")
-                Counter(trackers, "trackers blocked")
-            }
+            Spacer(Modifier.height(14.dp))
+        }
+        val ads = remember(blockedTick) { vm.adsOnPage() }
+        val trackers = remember(blockedTick) { vm.trackersOnPage() }
+        Row(Modifier.cell().fillMaxWidth().padding(vertical = 12.dp)) {
+            Counter(ads, "ads blocked", Modifier.weight(1f))
+            Counter(trackers, "trackers blocked", Modifier.weight(1f))
         }
 
         if (tabs.privateMode) {
-            Text(
-                "Site settings aren't saved from private tabs, so this site stays out of your settings.",
-                style = Evo.type.caption, color = Evo.colors.textMuted, modifier = Modifier.padding(20.dp),
-            )
+            SectionFooter("Site settings aren't saved from private tabs, so this site stays out of your settings.")
             return@EvoSheet
         }
 
@@ -122,8 +124,11 @@ fun SiteSheet(url: String, onDismiss: () -> Unit) {
         )
 
         var zoom by remember(host) { mutableFloatStateOf(policy.zoomPercent.toFloat()) }
-        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp)) {
-            Text("Text size ${zoom.roundToInt()}%", style = Evo.type.body, color = Evo.colors.text)
+        Column(Modifier.cell().fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp)) {
+            Row {
+                Text("Text size", style = Evo.type.body, color = Evo.colors.text, modifier = Modifier.weight(1f))
+                Text("${zoom.roundToInt()}%", style = Evo.type.body, color = Evo.colors.textMuted)
+            }
             EvoSlider(
                 zoom, { zoom = (it / 10).roundToInt() * 10f }, 50f..200f, "Text size for this site",
                 onFinished = { update { it.copy(zoomPercent = zoom.roundToInt().takeIf { v -> v != 100 }) } },
@@ -136,41 +141,31 @@ fun SiteSheet(url: String, onDismiss: () -> Unit) {
         PermissionChoice("Location", site.location, settings.locationDefault) { value -> update { it.copy(location = value) } }
         PermissionChoice("Protected media", site.protectedMedia, PermissionDecision.ASK) { value -> update { it.copy(protectedMedia = value) } }
 
-        Row(Modifier.fillMaxWidth().padding(20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            EvoButton("Clear cookies and data", {
-                scope.container.engine.clearSiteData(url)
-                vm.reload()
-                vm.message = UiMessage("Cleared data for $host")
-                dismiss()
-            }, emphasis = ButtonEmphasis.DANGER, glyph = Glyphs.Trash)
-            if (!site.isDefault) {
-                EvoButton("Reset", { update { SiteSettings(host) } }, emphasis = ButtonEmphasis.PLAIN)
-            }
+        GroupBreak()
+        if (!site.isDefault) {
+            ListRow("Reset to your defaults", titleColor = Evo.colors.accent, onClick = { update { SiteSettings(host) } })
         }
+        ListRow("Clear cookies and data", titleColor = Evo.colors.danger, onClick = {
+            scope.container.engine.clearSiteData(url)
+            vm.reload()
+            vm.message = UiMessage("Cleared data for $host")
+            dismiss()
+        })
     }
 }
 
 @Composable
-private fun Counter(value: Int, label: String) {
-    Column {
-        Text(value.toString(), style = Evo.type.display, color = Evo.colors.accent)
+private fun Counter(value: Int, label: String, modifier: Modifier) {
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(value.toString(), style = Evo.type.display.copy(fontSize = 28.sp), color = Evo.colors.accent)
         Text(label, style = Evo.type.caption, color = Evo.colors.textMuted)
     }
 }
 
 @Composable
 private fun PermissionChoice(name: String, value: PermissionDecision?, default: PermissionDecision, onChange: (PermissionDecision?) -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(name, style = Evo.type.body, color = Evo.colors.text, modifier = Modifier.weight(1f))
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            PermissionDecision.entries.forEach { decision ->
-                val effective = value ?: default
-                Chip(
-                    decision.name.lowercase().replaceFirstChar { it.uppercase() },
-                    selected = decision == effective,
-                    onClick = { onChange(decision.takeIf { it != default }) },
-                )
-            }
-        }
-    }
+    MenuRow(
+        name, PermissionDecision.entries, value ?: default, { it.name.lowercase().replaceFirstChar(Char::uppercase) },
+        onSelect = { decision -> onChange(decision.takeIf { it != default }) },
+    )
 }

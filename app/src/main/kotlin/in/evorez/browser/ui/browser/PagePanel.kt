@@ -39,6 +39,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -57,6 +58,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -72,11 +74,11 @@ import `in`.evorez.browser.design.EvoIcon
 import `in`.evorez.browser.design.EvoIconButton
 import `in`.evorez.browser.design.EvoMotion
 import `in`.evorez.browser.design.GlassSurface
-import `in`.evorez.browser.design.Glyph
 import `in`.evorez.browser.design.Glyphs
-import `in`.evorez.browser.design.SectionHeader
+import `in`.evorez.browser.design.LocalCardColor
 import `in`.evorez.browser.navigation.UrlDisplay
 import `in`.evorez.browser.tabs.Tab
+import `in`.evorez.browser.ui.AppMark
 import `in`.evorez.browser.ui.Screen
 import `in`.evorez.browser.ui.SiteBadge
 import `in`.evorez.browser.ui.app
@@ -154,7 +156,7 @@ internal fun PagePanel(
         Box(
             Modifier.fillMaxSize()
                 .graphicsLayer { alpha = state.progress.value.coerceIn(0f, 1f) }
-                .background(Color.Black.copy(alpha = 0.32f))
+                .background(Color.Black.copy(alpha = 0.2f))
                 .clickable(interactionSource = null, indication = null, onClickLabel = "Close panel") { state.close() },
         )
         GlassSurface(
@@ -177,10 +179,13 @@ internal fun PagePanel(
             minFill = if (backdrop != null) 0.55f else 0.92f,
         ) {
             Column(Modifier.fillMaxWidth().heightIn(max = 560.dp).verticalScroll(rememberScrollState()).padding(bottom = 12.dp)) {
-                PanelContent(
-                    state, drag, fromTop,
-                    onFind = onFind, onSite = onSite, onTabs = onTabs, onNewTab = onNewTab,
-                )
+                val card = if (Evo.colors.isDark) Color.White.copy(alpha = 0.09f) else Color.White.copy(alpha = 0.6f)
+                CompositionLocalProvider(LocalCardColor provides card) {
+                    PanelContent(
+                        state, drag, fromTop,
+                        onFind = onFind, onSite = onSite, onTabs = onTabs, onNewTab = onNewTab,
+                    )
+                }
             }
         }
     }
@@ -239,36 +244,39 @@ private fun PanelContent(
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                 }
-                EvoIconButton(Glyphs.Shield, "Open site settings", { close(onSite) })
+                EvoIconButton(Glyphs.Sliders, "Open site settings", { close(onSite) }, tint = Evo.colors.accent)
             }
         }
     }
 
-    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         val each = Modifier.weight(1f)
         if (onPage) {
-            QuickAction(Glyphs.Reload, "Reload", each) { close(vm::reload) }
-            QuickAction(Glyphs.Share, "Share", each) { close { scope.activity.shareText(url, page.title) } }
-            QuickAction(
+            ActionTile(Glyphs.Reload, "Reload", each) { close(vm::reload) }
+            ActionTile(Glyphs.Share, "Share", each) { close { scope.activity.shareText(url, page.title) } }
+            ActionTile(
                 if (bookmarked) Glyphs.BookmarkFilled else Glyphs.Bookmark,
                 if (bookmarked) "Saved" else "Save",
                 each,
                 highlighted = bookmarked,
             ) { vm.toggleBookmark() }
-            QuickAction(Glyphs.FindInPage, "Find", each) { close(onFind) }
+            ActionTile(Glyphs.FindInPage, "Find", each) { close(onFind) }
             val readable = tab != null && vm.readerAvailable[tab.id] == true
-            QuickAction(Glyphs.TextSize, "Reader", each, enabled = readable) { close { scope.nav.open(Screen.Reader()) } }
+            ActionTile(Glyphs.TextSize, "Reader", each, enabled = readable) { close { scope.nav.open(Screen.Reader()) } }
         } else {
-            QuickAction(Glyphs.Private, "Private", each) { close { vm.newTab(private = true) } }
-            QuickAction(Glyphs.Bookmark, "Bookmarks", each) { close { scope.nav.open(Screen.Bookmarks) } }
-            QuickAction(Glyphs.History, "History", each) { close { scope.nav.open(Screen.History) } }
-            QuickAction(Glyphs.Download, "Downloads", each) { close { scope.nav.open(Screen.Downloads) } }
-            QuickAction(Glyphs.Settings, "Settings", each) { close { scope.nav.open(Screen.Settings()) } }
+            ActionTile(Glyphs.Private, "Private", each) { close { vm.newTab(private = true) } }
+            ActionTile(Glyphs.Bookmark, "Bookmarks", each) { close { scope.nav.open(Screen.Bookmarks) } }
+            ActionTile(Glyphs.History, "History", each) { close { scope.nav.open(Screen.History) } }
+            ActionTile(Glyphs.Download, "Downloads", each) { close { scope.nav.open(Screen.Downloads) } }
+            ActionTile(Glyphs.Settings, "Settings", each) { close { scope.nav.open(Screen.Settings()) } }
         }
     }
 
     Row(Modifier.fillMaxWidth().padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        SectionHeader(if (tabs.privateMode) "Private tabs" else "Open tabs", Modifier.weight(1f))
+        Text(
+            if (tabs.privateMode) "Private tabs" else "Open tabs", style = Evo.type.headline, color = Evo.colors.text,
+            modifier = Modifier.weight(1f).padding(start = 20.dp).semantics { heading() },
+        )
         EvoButton("All tabs", { close(onTabs) }, emphasis = ButtonEmphasis.PLAIN)
     }
     val open = tabs.visibleTabs
@@ -282,34 +290,6 @@ private fun PanelContent(
             PanelTab(item, item.id == tabs.selectedId, vm.thumbnails[item.id]) { close { vm.select(item.id) } }
         }
         item(key = "new-tab") { NewTabCard { close(onNewTab) } }
-    }
-}
-
-@Composable
-private fun QuickAction(
-    glyph: Glyph,
-    label: String,
-    modifier: Modifier,
-    enabled: Boolean = true,
-    highlighted: Boolean = false,
-    onClick: () -> Unit,
-) {
-    Column(
-        modifier
-            .clip(RoundedCornerShape(Evo.glass.corner(18.dp)))
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .padding(vertical = 8.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        val tint = if (highlighted) Evo.colors.accent else Evo.colors.text
-        Box(Modifier.size(48.dp).clip(CircleShape).background(Evo.colors.text.copy(alpha = 0.07f)), contentAlignment = Alignment.Center) {
-            EvoIcon(glyph, null, tint = if (enabled) tint else tint.copy(alpha = 0.3f), size = 20.dp)
-        }
-        Spacer(Modifier.height(6.dp))
-        Text(
-            label, style = Evo.type.caption, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            color = if (enabled) Evo.colors.text else Evo.colors.textMuted.copy(alpha = 0.5f),
-        )
     }
 }
 
@@ -341,7 +321,7 @@ private fun PanelTab(tab: Tab, selected: Boolean, thumbnail: Bitmap?, onClick: (
                     alignment = Alignment.TopCenter, modifier = Modifier.fillMaxSize(),
                 )
             } else {
-                SiteBadge(tab.url, if (newTab) "E" else title, size = 40.dp)
+                if (newTab) AppMark(36.dp) else SiteBadge(tab.url, title, size = 40.dp)
             }
         }
         Text(

@@ -24,7 +24,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -38,6 +37,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
@@ -50,6 +51,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -172,6 +175,16 @@ internal data class ToolbarMetrics(val height: Dp, val button: Dp, val icon: Dp,
         PillContent.entries.drop(content.ordinal).firstOrNull { width >= (button + spacing) * buttonsOf(it) + MIN_ADDRESS }
             ?: PillContent.MINIMAL
 
+    /** The same for separate pieces, whose outer buttons are as wide as they are tall. */
+    fun fittingIslands(content: PillContent, width: Dp): PillContent =
+        PillContent.entries.drop(content.ordinal).firstOrNull {
+            width >= when (it) {
+                PillContent.FULL -> height * 3 + ISLAND_GAP * 2
+                PillContent.COMPACT -> height * 2 + ISLAND_GAP * 2
+                PillContent.MINIMAL -> height + ISLAND_GAP
+            } + MIN_ADDRESS
+        } ?: PillContent.MINIMAL
+
     private fun buttonsOf(content: PillContent) = when (content) {
         PillContent.FULL -> 4
         PillContent.COMPACT -> 3
@@ -209,7 +222,7 @@ fun AddressField(
     minHeight: Dp = 44.dp,
 ) {
     // The star and Reload both fit beside the address only when there is room to spare.
-    BoxWithConstraints(modifier) { AddressRow(state, actions, filled, minHeight, roomy = maxWidth >= 230.dp) }
+    BoxWithConstraints(modifier) { AddressRow(state, actions, filled, minHeight, roomy = maxWidth >= 205.dp) }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -222,7 +235,7 @@ private fun AddressRow(state: ToolbarState, actions: ToolbarActions, filled: Boo
         Modifier
             .fillMaxWidth()
             .clip(CircleShape)
-            .then(if (filled) Modifier.background(colors.text.copy(alpha = 0.06f)) else Modifier)
+            .then(if (filled) Modifier.background(colors.fill) else Modifier)
             .then(if (state.private) Modifier.border(1.dp, colors.privateAccent.copy(alpha = 0.55f), CircleShape) else Modifier)
             .defaultMinSize(minHeight = minHeight),
         verticalAlignment = Alignment.CenterVertically,
@@ -251,8 +264,8 @@ private fun AddressRow(state: ToolbarState, actions: ToolbarActions, filled: Boo
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Text(
-                    state.label.ifEmpty { if (state.private) "Search privately" else "Search or type URL" },
-                    style = Evo.type.label,
+                    state.label.ifEmpty { if (state.private) "Search privately" else "Search or enter website" },
+                    style = Evo.type.body.copy(fontSize = 16.sp),
                     color = if (state.label.isEmpty()) colors.textMuted else colors.text,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -328,7 +341,7 @@ private fun ShieldButton(state: ToolbarState, actions: ToolbarActions, metrics: 
         if (state.blocked > 0 && state.blockingEnabled) {
             Text(
                 if (state.blocked > 99) "99+" else state.blocked.toString(),
-                style = Evo.type.overline,
+                style = BADGE,
                 color = Evo.colors.onAccent,
                 modifier = Modifier.padding(top = 2.dp).clip(CircleShape).background(Evo.colors.accent).padding(horizontal = 4.dp),
             )
@@ -347,18 +360,7 @@ private fun TabsButton(state: ToolbarState, actions: ToolbarActions, metrics: To
             .semantics { contentDescription = "Tabs: ${state.tabCount} open. Long press for a new tab" },
         contentAlignment = Alignment.Center,
     ) {
-        Box(
-            Modifier
-                .size(metrics.icon)
-                .border(1.6.dp, if (state.private) Evo.colors.privateAccent else Evo.colors.text, RoundedCornerShape(6.dp)),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                if (state.tabCount > 99) ":)" else state.tabCount.toString(),
-                style = Evo.type.overline,
-                color = if (state.private) Evo.colors.privateAccent else Evo.colors.text,
-            )
-        }
+        EvoIcon(Glyphs.Tabs, null, tint = if (state.private) Evo.colors.privateAccent else Evo.colors.text, size = metrics.icon)
     }
 }
 
@@ -445,8 +447,8 @@ internal fun floatingFill(floating: Boolean, backdrop: Backdrop?): Float = when 
 }
 
 /**
- * The toolbar as a glass pill: FLOATING is one row, EXPANDED adds a navigation row, and
- * SPLIT keeps only navigation (its address sits in a bar at the top). While reading,
+ * The toolbar as glass: ISLANDS is in pieces, FLOATING one row, EXPANDED adds a navigation row,
+ * and SPLIT keeps only navigation (its address sits in a bar at the top). While reading,
  * [collapse] shrinks it to the site name.
  */
 @Composable
@@ -492,23 +494,26 @@ internal fun GlassPill(
     tint: Color? = null,
 ) {
     val metrics = look.metrics()
-    val content = metrics.fitting(look.content, width)
     val mover = actions.mover
     // Raised a little while it is carried.
     val lift by animateFloatAsState(if (mover?.lifted == true) 1.04f else 1f, Evo.motion.spatial(0.001f), label = "lift")
-    GlassSurface(
-        modifier
-            .graphicsLayer {
-                scaleX = lift
-                scaleY = lift
-            }
-            .toolbarGestures(actions)
-            .testTag(TOOLBAR_TAG),
-        cornerRadius = Evo.glass.corner(28.dp),
-        backdrop = backdrop,
-        base = tint ?: Evo.colors.glassTint,
-        minFill = floatingFill(floating, backdrop),
-    ) {
+    val carried = modifier
+        .graphicsLayer {
+            scaleX = lift
+            scaleY = lift
+        }
+        .toolbarGestures(actions)
+        .testTag(TOOLBAR_TAG)
+    val base = tint ?: Evo.colors.glassTint
+    val fill = floatingFill(floating, backdrop)
+    if (look.style == ToolbarStyle.ISLANDS) {
+        Islands(state, actions, metrics, look.content, width, collapse, onExpand, carried) { piece ->
+            GlassSurface(cornerRadius = Evo.glass.corner(28.dp), backdrop = backdrop, base = base, minFill = fill) { piece() }
+        }
+        return
+    }
+    val content = metrics.fitting(look.content, width)
+    GlassSurface(carried, cornerRadius = Evo.glass.corner(28.dp), backdrop = backdrop, base = base, minFill = fill) {
         Morph(
             collapse,
             full = { FullPill(state, actions, look.style, content, metrics, Modifier.width(width)) },
@@ -534,7 +539,7 @@ private fun FullPill(
             NavigationRow(state, actions, content, metrics)
         }
         ToolbarStyle.SPLIT -> NavigationRow(state, actions, content, metrics, modifier.heightIn(min = metrics.height).padding(horizontal = 4.dp))
-        ToolbarStyle.FLOATING, ToolbarStyle.BAR -> Row(
+        ToolbarStyle.ISLANDS, ToolbarStyle.FLOATING, ToolbarStyle.BAR -> Row(
             modifier.height(metrics.height).padding(horizontal = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(metrics.spacing),
             verticalAlignment = Alignment.CenterVertically,
@@ -544,17 +549,96 @@ private fun FullPill(
     }
 }
 
+/** Space between the pieces of the toolbar. */
+private val ISLAND_GAP = 8.dp
+
+private val BADGE = TextStyle(fontWeight = FontWeight.SemiBold, fontSize = 10.sp, lineHeight = 13.sp)
+
+/**
+ * The toolbar in pieces, each its own [piece] of glass: back, the address, and tabs with the menu.
+ * While reading, the outer ones melt into the address as that shrinks to the site name.
+ */
+@Composable
+private fun Islands(
+    state: ToolbarState,
+    actions: ToolbarActions,
+    metrics: ToolbarMetrics,
+    wanted: PillContent,
+    width: Dp,
+    collapse: () -> Float,
+    onExpand: () -> Unit,
+    modifier: Modifier,
+    piece: @Composable (@Composable () -> Unit) -> Unit,
+) {
+    val current by rememberUpdatedState(collapse)
+    val whole by remember { derivedStateOf { current() < 0.99f } }
+    val content = metrics.fittingIslands(wanted, width)
+    val round = metrics.copy(button = metrics.height)
+    val inner = metrics.copy(button = metrics.height - 4.dp)
+    val back: @Composable () -> Unit = { if (whole && content != PillContent.MINIMAL) piece { BackButton(state, actions, round) } }
+    val more: @Composable () -> Unit = {
+        if (whole) {
+            piece {
+                if (content == PillContent.FULL) {
+                    Row(Modifier.height(metrics.height).padding(horizontal = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                        TabsButton(state, actions, inner)
+                        MenuButton(actions, inner)
+                    }
+                } else {
+                    MenuButton(actions, round)
+                }
+            }
+        }
+    }
+    val address: @Composable () -> Unit = {
+        piece {
+            Morph(
+                collapse,
+                full = { AddressField(state, actions, Modifier.fillMaxWidth(), filled = false, minHeight = metrics.height) },
+                compact = { CompactLabel(state, onExpand) },
+            )
+        }
+    }
+    val right = state.handMode == HandMode.RIGHT
+    Layout(contents = listOf(if (right) back else more, address, if (right) more else back), modifier) { (starts, middles, ends), constraints ->
+        val f = current().coerceIn(0f, 1f)
+        val gap = ISLAND_GAP.roundToPx()
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val start = starts.firstOrNull()?.measure(loose)
+        val end = ends.firstOrNull()?.measure(loose)
+        val left = if (start != null) start.width + gap else 0
+        val sides = left + if (end != null) end.width + gap else 0
+        val room = width.roundToPx().coerceAtMost(constraints.maxWidth) - sides
+        val middle = middles.first().measure(loose.copy(maxWidth = room.coerceAtLeast(0)))
+        val total = middle.width + between(sides, 0, f)
+        val height = between(maxOf(middle.height, start?.height ?: 0, end?.height ?: 0), middle.height, f)
+        layout(total, height) {
+            val fade: GraphicsLayerScope.() -> Unit = {
+                alpha = (1f - f * 1.8f).coerceIn(0f, 1f)
+                // Each part fades by itself, so the shadows aren't cut off at the edges of a layer.
+                compositingStrategy = CompositingStrategy.ModulateAlpha
+            }
+            start?.placeWithLayer(0, (height - start.height) / 2, layerBlock = fade)
+            end?.placeWithLayer(total - end.width, (height - end.height) / 2, layerBlock = fade)
+            middle.place(between(left, 0, f), (height - middle.height) / 2)
+        }
+    }
+}
+
 /** What remains of a toolbar while reading: the site name. */
 @Composable
 private fun CompactLabel(state: ToolbarState, onExpand: () -> Unit) {
     Row(
         Modifier.clickable(role = Role.Button, onClickLabel = "Show toolbar", onClick = onExpand)
-            .padding(horizontal = 16.dp, vertical = 6.dp),
+            .padding(horizontal = 18.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        val (icon, tint) = securityIcon(state)
-        EvoIcon(icon, null, tint = tint, size = 12.dp)
-        Spacer(Modifier.width(6.dp))
+        // A secure page needs no mark; anything else keeps its warning in sight.
+        if (state.security != SecurityLevel.SECURE) {
+            val (icon, tint) = securityIcon(state)
+            EvoIcon(icon, null, tint = tint, size = 12.dp)
+            Spacer(Modifier.width(6.dp))
+        }
         Text(
             state.label, style = Evo.type.caption, color = Evo.colors.text, maxLines = 1,
             overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 220.dp),

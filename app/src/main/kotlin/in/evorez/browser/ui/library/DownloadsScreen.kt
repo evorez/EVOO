@@ -13,6 +13,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -21,11 +22,18 @@ import `in`.evorez.browser.design.EmptyState
 import `in`.evorez.browser.design.Evo
 import `in`.evorez.browser.design.EvoDialog
 import `in`.evorez.browser.design.EvoIconButton
+import `in`.evorez.browser.design.EvoPalette
 import `in`.evorez.browser.design.EvoSheet
 import `in`.evorez.browser.design.Glyph
 import `in`.evorez.browser.design.Glyphs
+import `in`.evorez.browser.design.GroupBreak
+import `in`.evorez.browser.design.GroupedItem
+import `in`.evorez.browser.design.IconTile
+import `in`.evorez.browser.design.LEADING_INSET
+import `in`.evorez.browser.design.LEADING_SIZE
 import `in`.evorez.browser.design.ListRow
 import `in`.evorez.browser.design.ScreenScaffold
+import `in`.evorez.browser.design.listPadding
 import `in`.evorez.browser.downloads.DangerousFiles
 import `in`.evorez.browser.downloads.Transfer
 import `in`.evorez.browser.model.DownloadRecord
@@ -63,48 +71,50 @@ fun DownloadsScreen() {
 
     ScreenScaffold("Downloads", onBack = { scope.nav.back() }) {
         if (records.isEmpty()) EmptyState(Glyphs.Download, "No downloads", "Files you download appear here.")
-        LazyColumn(Modifier.fillMaxWidth().weight(1f)) {
-            items(records, key = { it.id }) { record ->
+        LazyColumn(Modifier.fillMaxWidth().weight(1f), contentPadding = listPadding()) {
+            items(records.size, key = { records[it].id }) { index ->
+                val record = records[index]
                 val transfer = progress[record.id]
-                Column {
-                    ListRow(
-                        title = record.fileName,
-                        subtitle = describe(record, transfer),
-                        glyph = glyphFor(record),
-                        glyphTint = if (record.status == DownloadStatus.FAILED) Evo.colors.danger else Evo.colors.accent,
-                        onClick = { if (record.status == DownloadStatus.COMPLETED) open(record) else actionsFor = record },
-                        onLongClick = { actionsFor = record },
-                        trailing = {
-                            when (record.status) {
-                                DownloadStatus.RUNNING, DownloadStatus.QUEUED -> {
-                                    EvoIconButton(Glyphs.Pause, "Pause ${record.fileName}", { controller.pause(record.id) }, iconSize = 16.dp)
-                                    EvoIconButton(Glyphs.Close, "Cancel ${record.fileName}", { controller.cancel(record) }, iconSize = 16.dp)
+                GroupedItem(index, records.size, separatorInset = LEADING_INSET) {
+                    Column {
+                        ListRow(
+                            title = record.fileName,
+                            subtitle = describe(record, transfer),
+                            leading = { IconTile(glyphFor(record), tileFor(record), size = LEADING_SIZE) },
+                            onClick = { if (record.status == DownloadStatus.COMPLETED) open(record) else actionsFor = record },
+                            onLongClick = { actionsFor = record },
+                            trailing = {
+                                when (record.status) {
+                                    DownloadStatus.RUNNING, DownloadStatus.QUEUED -> {
+                                        EvoIconButton(Glyphs.Pause, "Pause ${record.fileName}", { controller.pause(record.id) }, iconSize = 16.dp)
+                                        EvoIconButton(Glyphs.Close, "Cancel ${record.fileName}", { controller.cancel(record) }, iconSize = 16.dp)
+                                    }
+                                    DownloadStatus.PAUSED -> {
+                                        EvoIconButton(Glyphs.Play, "Resume ${record.fileName}", { controller.resume(record) }, iconSize = 16.dp)
+                                        EvoIconButton(Glyphs.Close, "Cancel ${record.fileName}", { controller.cancel(record) }, iconSize = 16.dp)
+                                    }
+                                    DownloadStatus.FAILED, DownloadStatus.CANCELLED -> EvoIconButton(
+                                        Glyphs.Reload, "Retry ${record.fileName}",
+                                        { if (record.status == DownloadStatus.FAILED) controller.resume(record) else controller.restart(record) },
+                                        enabled = record.url.startsWith("http"), iconSize = 16.dp,
+                                    )
+                                    DownloadStatus.COMPLETED ->
+                                        EvoIconButton(Glyphs.More, "Actions for ${record.fileName}", { actionsFor = record }, iconSize = 18.dp)
                                 }
-                                DownloadStatus.PAUSED -> {
-                                    EvoIconButton(Glyphs.Play, "Resume ${record.fileName}", { controller.resume(record) }, iconSize = 16.dp)
-                                    EvoIconButton(Glyphs.Close, "Cancel ${record.fileName}", { controller.cancel(record) }, iconSize = 16.dp)
-                                }
-                                DownloadStatus.FAILED, DownloadStatus.CANCELLED -> EvoIconButton(
-                                    Glyphs.Reload, "Retry ${record.fileName}",
-                                    { if (record.status == DownloadStatus.FAILED) controller.resume(record) else controller.restart(record) },
-                                    enabled = record.url.startsWith("http"), iconSize = 16.dp,
+                            },
+                        )
+                        if (record.status == DownloadStatus.RUNNING) {
+                            val total = transfer?.total ?: record.totalBytes
+                            val bytes = transfer?.bytes ?: record.receivedBytes
+                            val modifier = Modifier.fillMaxWidth().padding(start = LEADING_INSET, end = 16.dp, bottom = 12.dp)
+                            if (total > 0) {
+                                LinearProgressIndicator(
+                                    progress = { (bytes.toFloat() / total).coerceIn(0f, 1f) },
+                                    modifier = modifier, color = Evo.colors.accent, trackColor = Evo.colors.fill, drawStopIndicator = {},
                                 )
-                                DownloadStatus.COMPLETED ->
-                                    EvoIconButton(Glyphs.More, "Actions for ${record.fileName}", { actionsFor = record }, iconSize = 18.dp)
+                            } else {
+                                LinearProgressIndicator(modifier = modifier, color = Evo.colors.accent, trackColor = Evo.colors.fill)
                             }
-                        },
-                    )
-                    if (record.status == DownloadStatus.RUNNING) {
-                        val total = transfer?.total ?: record.totalBytes
-                        val bytes = transfer?.bytes ?: record.receivedBytes
-                        val modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp)
-                        if (total > 0) {
-                            LinearProgressIndicator(
-                                progress = { (bytes.toFloat() / total).coerceIn(0f, 1f) },
-                                modifier = modifier, color = Evo.colors.accent, drawStopIndicator = {},
-                            )
-                        } else {
-                            LinearProgressIndicator(modifier = modifier, color = Evo.colors.accent)
                         }
                     }
                 }
@@ -120,7 +130,7 @@ fun DownloadsScreen() {
             }
             Text(
                 record.url.take(300), style = Evo.type.caption, color = Evo.colors.textMuted, maxLines = 3,
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
+                modifier = Modifier.padding(start = 28.dp, end = 28.dp, top = 2.dp, bottom = 12.dp),
             )
             if (record.status == DownloadStatus.COMPLETED) {
                 ListRow("Open", glyph = Glyphs.External, onClick = { run { open(record) } })
@@ -132,10 +142,11 @@ fun DownloadsScreen() {
                 ListRow("Copy download link", glyph = Glyphs.Copy, onClick = { run { context.copyText("Link", record.url) } })
                 ListRow("Download again", glyph = Glyphs.Reload, onClick = { run { controller.restart(record) } })
             }
+            GroupBreak(12.dp)
             ListRow("Remove from list", glyph = Glyphs.Close, subtitle = "The file is kept", onClick = {
                 run { controller.remove(record, deleteFile = false) }
             })
-            ListRow("Delete file", glyph = Glyphs.Trash, titleColor = Evo.colors.danger, onClick = {
+            ListRow("Delete file", glyph = Glyphs.Trash, glyphTint = Evo.colors.danger, titleColor = Evo.colors.danger, onClick = {
                 run { controller.remove(record, deleteFile = true) }
             })
         }
@@ -167,6 +178,14 @@ private fun glyphFor(record: DownloadRecord): Glyph = when {
     record.mimeType.startsWith("image/") -> Glyphs.Grid
     record.mimeType == "multipart/related" || record.mimeType.startsWith("text/html") -> Glyphs.Globe
     else -> Glyphs.Download
+}
+
+private fun tileFor(record: DownloadRecord): Color = when {
+    record.status == DownloadStatus.FAILED || DangerousFiles.isDangerous(record.fileName, record.mimeType) -> EvoPalette.Tiles.Red
+    record.mimeType.startsWith("audio/") -> EvoPalette.Tiles.Pink
+    record.mimeType.startsWith("video/") -> EvoPalette.Tiles.Purple
+    record.mimeType.startsWith("image/") -> EvoPalette.Tiles.Green
+    else -> EvoPalette.Tiles.Blue
 }
 
 private fun describe(record: DownloadRecord, transfer: Transfer?): String {

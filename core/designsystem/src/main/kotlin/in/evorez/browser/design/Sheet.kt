@@ -12,7 +12,6 @@ import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -24,6 +23,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -34,6 +34,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
@@ -49,14 +50,15 @@ import androidx.compose.ui.window.DialogWindowProvider
 import kotlinx.coroutines.launch
 
 /**
- * Bottom sheet in its own window. On Android 12+ the window blurs everything behind it,
+ * A card that floats just above the bottom edge, in its own window; the rows in it are grouped
+ * like those of a [GroupedList]. On Android 12+ the window blurs everything behind it,
  * including web pages, using the system compositor (real blur; off in battery saver).
  */
 @Composable
 fun EvoSheet(
     title: String,
     onDismiss: () -> Unit,
-    content: @Composable ColumnScope.(dismiss: () -> Unit) -> Unit,
+    content: @Composable (dismiss: () -> Unit) -> Unit,
 ) {
     val motion = Evo.motion
     val glass = Evo.glass
@@ -65,7 +67,7 @@ fun EvoSheet(
     // Cross-window blur can be missing (older devices, battery saver, some GPUs).
     val blursBehind = Build.VERSION.SDK_INT >= 31 && glass.blur > 0.dp &&
         context.getSystemService(WindowManager::class.java).isCrossWindowBlurEnabled
-    val corner = glass.corner(32.dp)
+    val corner = glass.corner(36.dp)
     val fill = if (blursBehind) glass.sheetFill else glass.sheetFill.coerceAtLeast(0.94f)
     val scope = rememberCoroutineScope()
     val offset = remember { Animatable(1f) }
@@ -90,7 +92,7 @@ fun EvoSheet(
             val window = (view.parent as? DialogWindowProvider)?.window ?: return@SideEffect
             window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
             window.setGravity(Gravity.BOTTOM)
-            window.setDimAmount(0.32f)
+            window.setDimAmount(if (colors.isDark) 0.4f else 0.2f)
             if (Build.VERSION.SDK_INT >= 31 && blursBehind) {
                 window.addFlags(LayoutParams.FLAG_BLUR_BEHIND)
                 window.attributes = window.attributes.apply { blurBehindRadius = with(density) { glass.blur.roundToPx() } }
@@ -100,17 +102,17 @@ fun EvoSheet(
         val draggable = rememberDraggableState { delta ->
             scope.launch { offset.snapTo((offset.value + delta / height).coerceIn(0f, 1f)) }
         }
-        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.BottomCenter) {
+        Box(Modifier.fillMaxWidth().navigationBarsPadding(), contentAlignment = Alignment.BottomCenter) {
             Column(
                 Modifier
+                    .padding(start = 8.dp, end = 8.dp, bottom = 8.dp)
                     .widthIn(max = 640.dp)
                     .fillMaxWidth()
                     .onSizeChanged { height = it.height.toFloat().coerceAtLeast(1f) }
-                    .graphicsLayer { translationY = offset.value * size.height }
-                    .clip(GlassShape(GlassCorners.TOP, corner))
-                    .glassBody(glass, colors, colors.surface, fill, GlassCorners.TOP, corner)
+                    .graphicsLayer { translationY = offset.value * (size.height + 60.dp.toPx()) }
+                    .clip(GlassShape(GlassCorners.ALL, corner))
+                    .glassBody(glass, colors, if (colors.isDark) colors.surface else colors.background, fill, GlassCorners.ALL, corner)
                     .semantics { paneTitle = title }
-                    .navigationBarsPadding()
                     .heightIn(max = maxHeight),
             ) {
                 Box(
@@ -123,14 +125,17 @@ fun EvoSheet(
                                 if (offset.value > 0.3f || velocity > 1400f) dismiss() else offset.animateTo(0f, motion.spatial(0.001f))
                             },
                         )
-                        .padding(vertical = 10.dp),
+                        .padding(top = 7.dp, bottom = 9.dp),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Box(Modifier.width(38.dp).height(5.dp).clip(CircleShape).background(Evo.colors.text.copy(alpha = 0.18f)))
+                    Box(Modifier.width(36.dp).height(5.dp).clip(CircleShape).background(Evo.colors.text.copy(alpha = 0.2f)))
                 }
                 ScaledDensity {
-                    Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 12.dp)) {
-                        content(dismiss)
+                    val card = if (colors.isDark) Color.White.copy(alpha = 0.09f) else Color.White.copy(alpha = 0.72f)
+                    CompositionLocalProvider(LocalCardColor provides card) {
+                        GroupedList(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 16.dp), margin = 14.dp) {
+                            content(dismiss)
+                        }
                     }
                 }
             }

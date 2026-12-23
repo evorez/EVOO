@@ -13,6 +13,7 @@ import `in`.evorez.browser.browser.UiMessage
 import `in`.evorez.browser.design.Evo
 import `in`.evorez.browser.design.EvoSheet
 import `in`.evorez.browser.design.Glyphs
+import `in`.evorez.browser.design.GroupBreak
 import `in`.evorez.browser.design.ListRow
 import `in`.evorez.browser.engine.ContextTarget
 import `in`.evorez.browser.engine.DownloadRequest
@@ -52,7 +53,7 @@ fun ContextMenuSheet(source: EngineSession, target: ContextTarget) {
     EvoSheet("Link options", onDismiss = { vm.contextTarget = null }) { dismiss ->
         Text(
             main.take(300), style = Evo.type.caption, color = Evo.colors.textMuted, maxLines = 3, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
+            modifier = Modifier.padding(start = 28.dp, end = 28.dp, top = 2.dp, bottom = 12.dp),
         )
         fun run(action: () -> Unit) {
             action()
@@ -70,10 +71,12 @@ fun ContextMenuSheet(source: EngineSession, target: ContextTarget) {
             ListRow("Download link", glyph = Glyphs.Download, onClick = { run { download(link) } })
         }
         if (link != null) {
+            GroupBreak(12.dp)
             ListRow("Copy link address", glyph = Glyphs.Copy, onClick = { run { copy("Link", link) } })
             ListRow("Share link", glyph = Glyphs.Share, onClick = { run { context.shareText(link) } })
         }
         if (image != null) {
+            GroupBreak(12.dp)
             if (web(image)) ListRow("Open image in new tab", glyph = Glyphs.Globe, onClick = { run { vm.newTab(image, private) } })
             ListRow("Download image", glyph = Glyphs.Download, onClick = { run { download(image) } })
             if (web(image)) ListRow("Copy image address", glyph = Glyphs.Copy, onClick = { run { copy("Image address", image) } })

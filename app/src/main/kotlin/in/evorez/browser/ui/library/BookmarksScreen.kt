@@ -30,16 +30,24 @@ import `in`.evorez.browser.backup.BookmarkMerge
 import `in`.evorez.browser.backup.LibraryJson
 import `in`.evorez.browser.backup.NetscapeBookmarks
 import `in`.evorez.browser.browser.UiMessage
+import `in`.evorez.browser.design.CARD_MARGIN
 import `in`.evorez.browser.design.Chip
 import `in`.evorez.browser.design.EmptyState
 import `in`.evorez.browser.design.Evo
 import `in`.evorez.browser.design.EvoDialog
 import `in`.evorez.browser.design.EvoIconButton
+import `in`.evorez.browser.design.EvoPalette
 import `in`.evorez.browser.design.EvoSheet
 import `in`.evorez.browser.design.EvoTextField
 import `in`.evorez.browser.design.Glyphs
+import `in`.evorez.browser.design.GroupBreak
+import `in`.evorez.browser.design.GroupedItem
+import `in`.evorez.browser.design.IconTile
+import `in`.evorez.browser.design.LEADING_INSET
+import `in`.evorez.browser.design.LEADING_SIZE
 import `in`.evorez.browser.design.ListRow
 import `in`.evorez.browser.design.ScreenScaffold
+import `in`.evorez.browser.design.listPadding
 import `in`.evorez.browser.model.BOOKMARK_ROOT
 import `in`.evorez.browser.model.Bookmark
 import `in`.evorez.browser.model.Tags
@@ -138,8 +146,8 @@ fun BookmarksScreen() {
         },
     ) {
         if (searching) {
-            EvoTextField(query, { query = it }, "Search names, addresses and #tags", Modifier.padding(horizontal = 16.dp), glyph = Glyphs.Search)
-            Spacer(Modifier.height(6.dp))
+            EvoTextField(query, { query = it }, "Search names, addresses and #tags", Modifier.padding(horizontal = CARD_MARGIN), glyph = Glyphs.Search)
+            Spacer(Modifier.height(10.dp))
         }
         if (tags.isNotEmpty() && (searching || folderId == BOOKMARK_ROOT)) {
             Row(
@@ -162,20 +170,24 @@ fun BookmarksScreen() {
                 if (query.isBlank()) "Bookmark pages from the menu." else "Try another search.",
             )
         }
-        LazyColumn(Modifier.fillMaxWidth().weight(1f)) {
-            items(items, key = { it.id }) { item ->
-                ListRow(
-                    title = item.title.ifBlank { item.url.orEmpty() },
-                    subtitle = if (item.isFolder) "${all.count { it.parentId == item.id }} items" else (listOf(UrlDisplay.hostLabel(item.url.orEmpty())) + item.tags.map { "#$it" }).joinToString("  "),
-                    glyph = if (item.isFolder) Glyphs.Folder else null,
-                    glyphTint = Evo.colors.accent,
-                    onClick = { if (item.isFolder) folderId = item.id else open(item) },
-                    onLongClick = { actionsFor = item },
-                    trailing = {
-                        if (!item.isFolder) SiteBadge(item.url.orEmpty(), item.title, size = 28.dp)
-                        EvoIconButton(Glyphs.More, "Actions for ${item.title}", { actionsFor = item }, iconSize = 18.dp)
-                    },
-                )
+        LazyColumn(Modifier.fillMaxWidth().weight(1f), contentPadding = listPadding()) {
+            items(items.size, key = { items[it].id }) { index ->
+                val item = items[index]
+                GroupedItem(index, items.size, separatorInset = LEADING_INSET) {
+                    ListRow(
+                        title = item.title.ifBlank { item.url.orEmpty() },
+                        subtitle = if (item.isFolder) "${all.count { it.parentId == item.id }} items" else (listOf(UrlDisplay.hostLabel(item.url.orEmpty())) + item.tags.map { "#$it" }).joinToString("  "),
+                        leading = {
+                            if (item.isFolder) IconTile(Glyphs.Folder, EvoPalette.Tiles.Blue, size = LEADING_SIZE)
+                            else SiteBadge(item.url.orEmpty(), item.title, size = LEADING_SIZE)
+                        },
+                        onClick = { if (item.isFolder) folderId = item.id else open(item) },
+                        onLongClick = { actionsFor = item },
+                        trailing = {
+                            EvoIconButton(Glyphs.More, "Actions for ${item.title}", { actionsFor = item }, iconSize = 20.dp, tint = Evo.colors.textMuted)
+                        },
+                    )
+                }
             }
         }
     }
@@ -200,6 +212,7 @@ fun BookmarksScreen() {
                         scope.nav.home()
                     }
                 })
+                GroupBreak(12.dp)
                 ListRow("Share", glyph = Glyphs.Share, onClick = { run { context.shareText(url, item.title) } })
                 ListRow("Copy address", glyph = Glyphs.Copy, onClick = { run { context.copyText("Link", url) } })
                 ListRow(
@@ -209,6 +222,7 @@ fun BookmarksScreen() {
                     onClick = { run { scope.container.scope.launch { repository.save(item.copy(favorite = !item.favorite)) } } },
                 )
             }
+            GroupBreak(12.dp)
             ListRow("Edit", glyph = Glyphs.Edit, onClick = {
                 run { editing = item }
             })
@@ -217,8 +231,9 @@ fun BookmarksScreen() {
                 ListRow("Move up", glyph = Glyphs.Up, onClick = { run { scope.container.scope.launch { repository.shift(item.id, -1) } } })
                 ListRow("Move down", glyph = Glyphs.Down, onClick = { run { scope.container.scope.launch { repository.shift(item.id, 1) } } })
             }
+            GroupBreak(12.dp)
             ListRow(
-                "Delete", glyph = Glyphs.Trash, titleColor = Evo.colors.danger,
+                "Delete", glyph = Glyphs.Trash, glyphTint = Evo.colors.danger, titleColor = Evo.colors.danger,
                 subtitle = if (item.isFolder) "Also deletes everything inside" else null,
                 onClick = {
                     run {
@@ -251,7 +266,7 @@ fun BookmarksScreen() {
             }
             ListRow("Bookmarks", glyph = Glyphs.Bookmark, onClick = { move(BOOKMARK_ROOT) })
             folderTree(all, BOOKMARK_ROOT, 1).filter { (f, _) -> f.id !in excluded }.forEach { (target, depth) ->
-                ListRow(target.title, Modifier.padding(start = (depth * 16).dp), glyph = Glyphs.Folder, onClick = { move(target.id) })
+                ListRow("\u2003".repeat(depth - 1) + target.title, glyph = Glyphs.Folder, onClick = { move(target.id) })
             }
         }
     }
