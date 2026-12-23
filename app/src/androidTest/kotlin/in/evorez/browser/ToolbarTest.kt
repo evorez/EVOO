@@ -23,6 +23,7 @@ import `in`.evorez.browser.model.ToolbarStyle
 import `in`.evorez.browser.ui.browser.TOOLBAR_DOT_TAG
 import java.io.File
 import kotlin.math.roundToInt
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -37,6 +38,7 @@ class ToolbarTest : BrowserTest() {
         assumeTrue("Blur needs Android 12", Build.VERSION.SDK_INT >= 31)
         load("/stripes", "Stripes")
         waitFor("the page to reach under the pill") { pageBottom() >= pillBounds().second }
+        waitFor("the stripes to be drawn") { pageIsDrawn() }
         screenshot("22-glass-over-page")
 
         // A row inside the pill's top padding, clear of its icons, and one in the page above it.
@@ -55,6 +57,38 @@ class ToolbarTest : BrowserTest() {
             "The blurred page should show through: ${Integer.toHexString(pixel)}",
             Color.red(pixel) > Color.green(pixel) + 20 && Color.blue(pixel) > Color.green(pixel) + 20,
         )
+    }
+
+    /** The glass draws the page a second time to blur it, which must never blank the page itself. */
+    @Test
+    fun thePageStaysDrawnBehindTheGlass() {
+        load("/article", "The quiet science of tides")
+        waitFor("the page to be drawn") { pageIsDrawn() }
+        val still = blankCaptures()
+        val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+        device.swipe(device.displayWidth / 2, device.displayHeight * 2 / 3, device.displayWidth / 2, device.displayHeight / 2, 40)
+        val scrolled = blankCaptures()
+        screenshot("33-article-scrolled")
+        InstrumentationRegistry.getArguments().getString("additionalTestOutputDir")?.let {
+            File(it, "device-info-blank-api${Build.VERSION.SDK_INT}.txt")
+                .writeText("Blank page captures: $still still, $scrolled after scrolling, of $CAPTURES each\n")
+        }
+        assertEquals("Blank captures of a still page and after scrolling", 0 to 0, still to scrolled)
+    }
+
+    /** How many of [CAPTURES] screenshots, each after the page has changed a little, show no page. */
+    private fun blankCaptures(): Int = (1..CAPTURES).count { step ->
+        evaluate("document.body.style.color = 'rgb(0,0,$step)'")
+        compose.waitForIdle()
+        Thread.sleep(80)
+        !pageIsDrawn()
+    }
+
+    /** Whether the middle of the screen has any dark text on it. */
+    private fun pageIsDrawn(): Boolean {
+        val bitmap = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot() ?: return false
+        val rows = bitmap.height * 3 / 10..bitmap.height * 6 / 10 step 3
+        return rows.any { y -> (bitmap.width / 10..bitmap.width * 9 / 10 step 3).any { x -> Color.red(bitmap.getPixel(x, y)) < 90 } }
     }
 
     @Test
@@ -256,5 +290,9 @@ class ToolbarTest : BrowserTest() {
             if (page != null) bottom = IntArray(2).also(page::getLocationInWindow)[1] + page.height
         }
         return bottom
+    }
+
+    private companion object {
+        const val CAPTURES = 20
     }
 }

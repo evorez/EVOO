@@ -39,6 +39,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.layer.CompositingStrategy
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.nativeCanvas
@@ -66,7 +67,9 @@ class Backdrop(internal val layer: GraphicsLayer) {
 @Composable
 fun rememberBackdrop(): Backdrop {
     val layer = rememberGraphicsLayer()
-    return remember(layer) { Backdrop(layer) }
+    // Kept as a texture that every pane samples. Otherwise each pane draws the page again, and
+    // a WebView drawn several times a frame at different sizes can come out blank.
+    return remember(layer) { Backdrop(layer.apply { compositingStrategy = CompositingStrategy.Offscreen }) }
 }
 
 fun Modifier.backdropSource(backdrop: Backdrop): Modifier = this
