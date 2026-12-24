@@ -7,6 +7,7 @@ import android.graphics.RenderEffect
 import android.graphics.RuntimeShader
 import android.graphics.Shader
 import android.os.Build
+import android.os.SystemClock
 import androidx.annotation.RequiresApi
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -58,6 +59,17 @@ import kotlin.math.min
 @Stable
 class Backdrop(internal val layer: GraphicsLayer) {
     internal var origin by mutableStateOf(Offset.Zero)
+
+    /**
+     * Minimum gap between captures, in milliseconds: 0 records on every frame the
+     * content draws. While a video plays the owner raises this (see BrowserScreen)
+     * so the frosted page still refreshes, just at a few frames per second, instead
+     * of copying a moving video surface into the layer sixty times a second.
+     */
+    internal var recordIntervalMs: Long = 0L
+
+    /** Clock time of the last capture; plain field, only ever touched on the main thread. */
+    internal var lastRecordUptime: Long = 0L
 }
 
 @Composable
@@ -73,7 +85,16 @@ fun Modifier.backdropSource(backdrop: Backdrop): Modifier = this
     .drawWithContent {
         // Keep the normal display path for platform views such as WebView. Drawing the
         // captured layer as the page itself can flicker on hardware-composited surfaces.
-        backdrop.layer.record { this@drawWithContent.drawContent() }
+        // Captures may be throttled (Backdrop.recordIntervalMs) while a video plays:
+        // the panes keep sampling the last capture, refreshed a few times a second,
+        // rather than the glass collapsing to an opaque slab for the whole video.
+        val now = SystemClock.uptimeMillis()
+        if (now - backdrop.lastRecordUptime >= backdrop.recordIntervalMs) {
+            backdrop.lastRecordUptime = now
+            backdrop.layer.record(
+                IntSize(size.width.toInt().coerceAtLeast(1), size.height.toInt().coerceAtLeast(1)),
+            ) { this@drawWithContent.drawContent() }
+        }
         drawContent()
     }
 
@@ -86,8 +107,17 @@ fun glassSamples(): Boolean = Build.VERSION.SDK_INT >= 31 && Evo.glass.samplesBa
  * bright, nor a light one dark, and its labels stay readable over any page.
  */
 internal object GlassTone {
-    fun gain(dark: Boolean) = if (dark) 0.62f else 0.6f
-    fun lift(dark: Boolean) = if (dark) 0.05f else 0.4f
+    /**
+     * [tone] scales the evening out (see [GlassStyle.tone]): at full transparency
+     * it is 0, so the blurred page passes through untouched instead of being
+     * lifted towards a white/grey wash behind the glass.
+     */
+    fun gain(dark: Boolean, tone: Float = 1f): Float {
+        val base = if (dark) 0.62f else 0.6f
+        return 1f + (base - 1f) * tone.coerceIn(0f, 1f)
+    }
+
+    fun lift(dark: Boolean, tone: Float = 1f): Float = (if (dark) 0.05f else 0.4f) * tone.coerceIn(0f, 1f)
 }
 
 /**
@@ -138,6 +168,18 @@ private const val UNBLURRED_FILL = 0.94f
 fun Modifier.glassBody(glass: GlassStyle, colors: EvoColors, body: Color, cornerRadius: Dp): Modifier = drawBehind {
     if (body.alpha > 0f) drawRect(body)
     drawRim(glass, colors.isDark, cornerRadius.toPx())
+    // A soft sheet of light along the top edge: the specular sheen that makes the
+    // pane read as glass rather than frosted plastic, fading out a third down.
+    if (glass.rim > 0f && size.height > 0f) {
+        val sheen = glass.rim * if (colors.isDark) 0.07f else 0.13f
+        drawRect(
+            Brush.verticalGradient(
+                0f to Color.White.copy(alpha = sheen),
+                1f to Color.Transparent,
+            ),
+            size = Size(size.width, size.height * 0.4f),
+        )
+    }
 }
 
 /** A hairline all around, and light caught at two opposite corners like on a polished edge. */
@@ -205,11 +247,11 @@ private fun DrawScope.drawBackdrop(
         translate(backdrop.origin.x - position.x, backdrop.origin.y - position.y) { drawLayer(backdrop.layer) }
     }
     record(layers.middle)
-    layers.middle.renderEffect = layers.effects.middle(glass.blur.toPx(), glass.saturation, dark)
+    layers.middle.renderEffect = layers.effects.middle(glass.blur.toPx(), glass.saturation, glass.tone, dark)
     val bends = Build.VERSION.SDK_INT >= 33 && glass.refraction > 0f
     if (bends) {
         record(layers.rim)
-        layers.rim.renderEffect = layers.effects.rim(size, cornerPx, RIM.toPx(), glass.refraction * 26.dp.toPx(), 1.5.dp.toPx(), glass.saturation, dark)
+        layers.rim.renderEffect = layers.effects.rim(size, cornerPx, RIM.toPx(), glass.refraction * 26.dp.toPx(), 1.5.dp.toPx(), glass.saturation, glass.tone, dark)
     }
     clipPath(outline) {
         drawLayer(layers.middle)
@@ -241,20 +283,21 @@ private class BackdropEffects {
     }
 
     @RequiresApi(31)
-    fun middle(blur: Float, saturation: Float, dark: Boolean) = middle.get(listOf(blur, saturation, dark)) { evened(blur, saturation, dark) }
+    fun middle(blur: Float, saturation: Float, tone: Float, dark: Boolean) =
+        middle.get(listOf(blur, saturation, tone, dark)) { evened(blur, saturation, tone, dark) }
 
     @RequiresApi(33)
-    fun rim(size: IntSize, corner: Float, width: Float, bend: Float, blur: Float, saturation: Float, dark: Boolean) =
-        rim.get(listOf(size, corner, width, bend, blur, saturation, dark)) {
+    fun rim(size: IntSize, corner: Float, width: Float, bend: Float, blur: Float, saturation: Float, tone: Float, dark: Boolean) =
+        rim.get(listOf(size, corner, width, bend, blur, saturation, tone, dark)) {
             val shader = lens as? Lens ?: Lens().also { lens = it }
-            RenderEffect.createChainEffect(shader.effect(size, corner, width, bend), evened(blur, saturation, dark))
+            RenderEffect.createChainEffect(shader.effect(size, corner, width, bend), evened(blur, saturation, tone, dark))
         }
 
     @RequiresApi(31)
-    private fun evened(blur: Float, saturation: Float, dark: Boolean): RenderEffect {
+    private fun evened(blur: Float, saturation: Float, tone: Float, dark: Boolean): RenderEffect {
         val colors = ColorMatrix().apply { setSaturation(saturation) }
-        val gain = GlassTone.gain(dark)
-        val lift = GlassTone.lift(dark) * 255f
+        val gain = GlassTone.gain(dark, tone)
+        val lift = GlassTone.lift(dark, tone) * 255f
         colors.postConcat(ColorMatrix(floatArrayOf(gain, 0f, 0f, 0f, lift, 0f, gain, 0f, 0f, lift, 0f, 0f, gain, 0f, lift, 0f, 0f, 0f, 1f, 0f)))
         val filter = ColorMatrixColorFilter(colors)
         return if (blur < 0.5f) RenderEffect.createColorFilterEffect(filter)

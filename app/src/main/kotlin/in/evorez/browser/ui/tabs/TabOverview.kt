@@ -71,6 +71,7 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -114,10 +115,6 @@ import kotlin.math.abs
 import kotlin.math.min
 import kotlin.math.sign
 
-private val GroupColors = listOf(Color(0xFF4F7DF3), Color(0xFF9B6BE8), Color(0xFFE05C6E), Color(0xFF2FAE7A), Color(0xFFD59A2A), Color(0xFF2BA7B8), Color(0xFFE07A3F), Color(0xFF7C8494))
-
-private val GroupColorNames = listOf("Blue", "Violet", "Red", "Green", "Amber", "Teal", "Orange", "Grey")
-
 private val BAR_HEIGHT = 50.dp
 
 /** The bar lies over pictures of pages, which would show through the words on it. */
@@ -128,14 +125,18 @@ private sealed interface Entry {
     data class Item(val tab: Tab) : Entry
 }
 
-/** Groups are kept contiguous by the reducer, so a header goes before each group's first tab. */
-private fun entries(tabs: List<Tab>, state: TabsState): List<Entry> = buildList {
+/**
+ * Groups are kept contiguous by the reducer, so a header goes before each group's first tab.
+ * A collapsed group shows only its header, unless [foldCollapsed] is off (while searching,
+ * when the matches inside a folded group must stay reachable).
+ */
+private fun entries(tabs: List<Tab>, state: TabsState, foldCollapsed: Boolean = true): List<Entry> = buildList {
     var lastGroup: String? = null
     for (tab in tabs) {
         val group = state.groups.firstOrNull { it.id == tab.groupId }
         if (group != null && group.id != lastGroup) add(Entry.Header(group, tabs.count { it.groupId == group.id }))
         lastGroup = group?.id
-        add(Entry.Item(tab))
+        if (!(foldCollapsed && group?.isCollapsed == true)) add(Entry.Item(tab))
     }
 }
 
@@ -186,7 +187,7 @@ fun TabOverview() {
                         Modifier.align(Alignment.Center).padding(bottom = below),
                     )
                 } else {
-                    val list = entries(visible, tabs)
+                    val list = entries(visible, tabs, foldCollapsed = query.isBlank())
                     when (settings.tabOverviewStyle) {
                         TabOverviewStyle.GRID -> {
                             val selectedIndex = list.indexOfFirst { it is Entry.Item && it.tab.id == tabs.selectedId }
@@ -204,7 +205,10 @@ fun TabOverview() {
                                     span = { i -> if (list[i] is Entry.Header) GridItemSpan(maxLineSpan) else GridItemSpan(1) },
                                 ) { i ->
                                     when (val entry = list[i]) {
-                                        is Entry.Header -> GroupHeader(entry) { editingGroup = entry.group }
+                                        is Entry.Header -> GroupHeader(
+                                            entry, onEdit = { editingGroup = entry.group },
+                                            onToggle = { vm.setGroupCollapsed(entry.group.id, !entry.group.isCollapsed) },
+                                        )
                                         is Entry.Item -> TabCard(
                                             entry.tab, entry.tab.id == tabs.selectedId, vm.thumbnails[entry.tab.id],
                                             groupColor(tabs, entry.tab),
@@ -221,7 +225,11 @@ fun TabOverview() {
                             LazyColumn(state = state, contentPadding = PaddingValues(top = 8.dp, bottom = below)) {
                                 items(list.size, key = { i -> list[i].let { if (it is Entry.Header) "g" + it.group.id else (it as Entry.Item).tab.id } }) { i ->
                                     when (val entry = list[i]) {
-                                        is Entry.Header -> GroupHeader(entry, Modifier.padding(horizontal = 16.dp).padding(top = 8.dp)) { editingGroup = entry.group }
+                                        is Entry.Header -> GroupHeader(
+                                            entry, Modifier.padding(horizontal = 16.dp).padding(top = 8.dp),
+                                            onEdit = { editingGroup = entry.group },
+                                            onToggle = { vm.setGroupCollapsed(entry.group.id, !entry.group.isCollapsed) },
+                                        )
                                         is Entry.Item -> TabRow(
                                             // A header starts another card.
                                             first = i == 0 || list[i - 1] is Entry.Header,
@@ -278,6 +286,7 @@ fun TabOverview() {
                     tabs.privateMode, vm::setPrivateMode, Modifier.padding(4.dp), height = BAR_HEIGHT - 8.dp,
                     // White on glass over white pages would not show which one is chosen.
                     track = Color.Transparent, pane = Evo.colors.fill,
+                    haptics = settings.haptics,
                 )
             }
             GlassSurface(cornerRadius = 28.dp, backdrop = background, minFill = BAR_FILL) {
@@ -300,18 +309,28 @@ fun TabOverview() {
 }
 
 private fun groupColor(state: TabsState, tab: Tab): Color? =
-    state.groups.firstOrNull { it.id == tab.groupId }?.let { GroupColors[it.colorIndex.mod(GroupColors.size)] }
+    state.groups.firstOrNull { it.id == tab.groupId }?.let { TabGroupColors[it.colorIndex.mod(TabGroupColors.size)] }
 
 @Composable
-private fun GroupHeader(entry: Entry.Header, modifier: Modifier = Modifier, onEdit: () -> Unit) {
-    Row(modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(10.dp).clip(CircleShape).background(GroupColors[entry.group.colorIndex.mod(GroupColors.size)]))
+private fun GroupHeader(entry: Entry.Header, modifier: Modifier = Modifier, onEdit: () -> Unit, onToggle: () -> Unit) {
+    val group = entry.group
+    Row(
+        modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+            .clickable(role = Role.Button, onClickLabel = if (group.isCollapsed) "Expand group" else "Collapse group") { onToggle() }
+            .padding(horizontal = 4.dp, vertical = 2.dp)
+            .semantics { stateDescription = if (group.isCollapsed) "Collapsed" else "Expanded" },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(10.dp).clip(CircleShape).background(tabGroupColor(group.colorIndex)))
         Spacer(Modifier.width(8.dp))
         Text(
-            "${entry.group.name} · ${entry.count}", style = Evo.type.headline, color = Evo.colors.text,
+            "${group.name} · ${entry.count}", style = Evo.type.headline, color = Evo.colors.text,
             modifier = Modifier.weight(1f).semantics { heading() },
         )
-        EvoIconButton(Glyphs.Edit, "Edit group ${entry.group.name}", onEdit, iconSize = 16.dp)
+        Box(Modifier.graphicsLayer { rotationZ = if (group.isCollapsed) 0f else 90f }) {
+            EvoIcon(Glyphs.Forward, null, tint = Evo.colors.textMuted, size = 16.dp)
+        }
+        EvoIconButton(Glyphs.Edit, "Edit group ${group.name}", onEdit, iconSize = 16.dp)
     }
 }
 
@@ -554,7 +573,7 @@ private fun OverflowSheet(state: TabsState, onRecentlyClosed: () -> Unit, onDism
         SegmentedControl(
             TabOverviewStyle.entries.map { style -> style to style.name.lowercase().replaceFirstChar { it.uppercase() } },
             settings.tabOverviewStyle, { style -> scope.container.updateSettings { it.copy(tabOverviewStyle = style) } },
-            Modifier.padding(horizontal = 16.dp),
+            Modifier.padding(horizontal = 16.dp), haptics = settings.haptics,
         )
         GroupBreak(16.dp)
         ListRow("Recently closed", glyph = Glyphs.History, enabled = state.recentlyClosed.isNotEmpty(), onClick = {
@@ -609,7 +628,7 @@ private fun RecentlyClosedSheet(state: TabsState, onDismiss: () -> Unit) {
 private fun GroupDialog(group: TabGroup, onDismiss: () -> Unit) {
     val vm = app.vm
     var name by remember(group.id) { mutableStateOf(group.name) }
-    var color by remember(group.id) { mutableIntStateOf(group.colorIndex.mod(GroupColors.size)) }
+    var color by remember(group.id) { mutableIntStateOf(group.colorIndex.mod(TabGroupColors.size)) }
     EvoDialog(
         title = "Edit group",
         onDismiss = onDismiss,
@@ -623,14 +642,14 @@ private fun GroupDialog(group: TabGroup, onDismiss: () -> Unit) {
         EvoTextField(name, { name = it }, "Group name")
         Spacer(Modifier.height(14.dp))
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            GroupColors.forEachIndexed { index, shade ->
+            TabGroupColors.forEachIndexed { index, shade ->
                 Box(
                     Modifier.size(38.dp).clip(CircleShape)
                         .border(2.dp, if (index == color) Evo.colors.text else Color.Transparent, CircleShape)
                         .padding(5.dp).clip(CircleShape).background(shade)
                         .clickable(role = Role.RadioButton) { color = index }
                         .semantics {
-                            contentDescription = "${GroupColorNames[index]} group"
+                            contentDescription = "${TabGroupColorNames[index]} group"
                             this.selected = index == color
                         },
                 )

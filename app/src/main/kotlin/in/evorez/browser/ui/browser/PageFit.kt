@@ -13,9 +13,23 @@ import androidx.lifecycle.repeatOnLifecycle
 import `in`.evorez.browser.engine.EngineSession
 import kotlinx.coroutines.delay
 
-/** Avoid sampling video frames into the glass effect while the WebView is actively playing. */
-internal fun shouldCaptureBrowserBackdrop(floating: Boolean, glassCanSample: Boolean, videoPlaying: Boolean): Boolean =
-    floating && glassCanSample && !videoPlaying
+/**
+ * Whether the page is captured for the glass behind the floating toolbar.
+ *
+ * A playing video used to switch capture off altogether, which left the panes
+ * with nothing to blur and dropped them back to a near-opaque body — a bright
+ * slab exactly when the user had asked for clear glass. Capture now stays on
+ * during video; [backdropRecordIntervalMs] merely slows its refresh rate.
+ */
+internal fun shouldCaptureBrowserBackdrop(floating: Boolean, glassCanSample: Boolean): Boolean =
+    floating && glassCanSample
+
+/** How often the backdrop capture refreshes; every frame unless a video is playing. */
+internal fun backdropRecordIntervalMs(videoPlaying: Boolean): Long =
+    if (videoPlaying) VIDEO_CAPTURE_INTERVAL_MS else 0L
+
+/** About ten captures a second: frosted motion stays smooth, the copy cost drops sixfold. */
+private const val VIDEO_CAPTURE_INTERVAL_MS = 100L
 
 /**
  * Fits the page to the toolbar floating over its end, without anything drawn behind the

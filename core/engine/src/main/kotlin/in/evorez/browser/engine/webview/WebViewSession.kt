@@ -102,6 +102,10 @@ internal class WebViewSession(
     private var mediaFrame: String? = null
     private var videoOnly = false
 
+    /** The zoom the user asked for, and the one set aside while only a video is showing. */
+    private var configuredTextZoom = 100
+    private var zoomBeforeVideoOnly: Int? = null
+
     /** Whether the colours in [state] are this page's, and not still those of the one before. */
     private var colorsRead = false
     private var desktopSite = false
@@ -176,7 +180,10 @@ internal class WebViewSession(
     override fun configure(config: SessionConfig) {
         val settings = webView.settings
         settings.javaScriptEnabled = config.javaScript
-        settings.textZoom = config.textZoom
+        configuredTextZoom = config.textZoom
+        // While the page shows nothing but its video (picture-in-picture), the
+        // user's text zoom must not shrink the video with the text: see setVideoOnly.
+        settings.textZoom = if (videoOnly) 100 else config.textZoom
         settings.safeBrowsingEnabled = config.safeBrowsing
         val userAgent = config.userAgentOverride
             ?: if (config.desktopMode) UserAgents.desktop(engine.baseUserAgent) else UserAgents.mobile(engine.baseUserAgent)
@@ -289,6 +296,18 @@ internal class WebViewSession(
     override fun setVideoOnly(on: Boolean) {
         if (videoOnly == on || destroyed) return
         videoOnly = on
+        // Decouple the video from the text zoom: at, say, 50% site zoom the
+        // stretched <video> would otherwise render at half size inside the
+        // small window, with great black bars around it. The page's own zoom
+        // comes back when the small window closes.
+        if (on) {
+            if (zoomBeforeVideoOnly == null) zoomBeforeVideoOnly = configuredTextZoom
+            webView.settings.textZoom = 100
+        } else {
+            webView.settings.textZoom = configuredTextZoom
+            zoomBeforeVideoOnly = null
+        }
+        webView.requestLayout()
         sendMediaCommand(if (on) "only:1" else "only:0")
         val frame = mediaFrame
         if (!on) evaluate(Scripts.FRAME_BACK) else if (frame != null) evaluate(Scripts.frameOnly(frame))
@@ -545,6 +564,11 @@ internal class WebViewSession(
         override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
             mediaReply = null
             mediaFrame = null
+            // A new page is a page again: give it its zoom back.
+            if (videoOnly) {
+                view.settings.textZoom = configuredTextZoom
+                zoomBeforeVideoOnly = null
+            }
             videoOnly = false
             colorsRead = false
             if (unreachable?.let { sameDocument(it.url, url) } == false) unreachable = null

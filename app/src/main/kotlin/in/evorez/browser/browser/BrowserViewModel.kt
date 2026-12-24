@@ -466,9 +466,9 @@ class BrowserViewModel @Inject constructor(
 
     fun moveTab(id: String, toIndex: Int) = mutableTabs.update { TabReducer.move(it, id, toIndex) }
 
-    fun createGroup(name: String, tabId: String) {
+    fun createGroup(name: String, tabId: String, colorIndex: Int = mutableTabs.value.groups.size % 5) {
         val tab = mutableTabs.value.tab(tabId) ?: return
-        val group = TabGroup(newId(), name, mutableTabs.value.groups.size % 5, tab.isPrivate)
+        val group = TabGroup(newId(), name, colorIndex, tab.isPrivate)
         mutableTabs.update { TabReducer.createGroup(it, group, listOf(tabId)) }
     }
 
@@ -476,6 +476,8 @@ class BrowserViewModel @Inject constructor(
     fun renameGroup(groupId: String, name: String) = mutableTabs.update { TabReducer.renameGroup(it, groupId, name) }
     fun recolorGroup(groupId: String, colorIndex: Int) = mutableTabs.update { TabReducer.recolorGroup(it, groupId, colorIndex) }
     fun ungroup(groupId: String) = mutableTabs.update { TabReducer.ungroup(it, groupId) }
+    fun setGroupCollapsed(groupId: String, collapsed: Boolean) =
+        mutableTabs.update { TabReducer.setGroupCollapsed(it, groupId, collapsed) }
 
     fun clearRecentlyClosed() = mutableTabs.update { TabReducer.clearRecentlyClosed(it) }
 

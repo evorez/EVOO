@@ -31,7 +31,7 @@ internal object Scripts {
               }));
             } catch (_) {}
           }
-          ['play','playing','pause','ended','emptied','volumechange','resize','loadedmetadata']
+          ['play','playing','pause','ended','emptied','volumechange','resize','loadedmetadata','loadeddata','canplay']
             .forEach(function(n){ document.addEventListener(n, report, true); });
           var changed = [];
           function style(e, properties) {
@@ -44,6 +44,16 @@ internal object Scripts {
               if (past[1] === null) past[0].removeAttribute('style'); else past[0].setAttribute('style', past[1]);
             }
             var v = current && current.tagName === 'VIDEO' && current.isConnected ? current : null;
+            if (on && (!v || v.paused)) {
+              // The tracked element went away or paused: fall back to the largest video on show.
+              var best = null, area = 0;
+              document.querySelectorAll('video').forEach(function(x) {
+                if (!x.isConnected) return;
+                var r = x.getBoundingClientRect(), a = r.width * r.height * (x.paused ? 0.5 : 1);
+                if (a > area) { area = a; best = x; }
+              });
+              if (best) v = best;
+            }
             if (!on || !v) return;
             // Ancestors that move or clip their contents would hold the video in place.
             for (var e = v.parentElement; e; e = e.parentElement) {

@@ -17,7 +17,14 @@ data class Tab(
 )
 
 @Serializable
-data class TabGroup(val id: String, val name: String, val colorIndex: Int = 0, val isPrivate: Boolean = false)
+data class TabGroup(
+    val id: String,
+    val name: String,
+    val colorIndex: Int = 0,
+    val isPrivate: Boolean = false,
+    /** Folded away in the tab overview; its tabs are still there when the group is opened directly. */
+    val isCollapsed: Boolean = false,
+)
 
 @Serializable
 data class ClosedTab(val tab: Tab, val index: Int, val closedAt: Long)
@@ -46,6 +53,16 @@ data class TabsState(
     fun tab(id: String?): Tab? = if (id == null) null else tabs.firstOrNull { it.id == id }
 
     fun tabsOf(isPrivate: Boolean): List<Tab> = tabs.filter { it.isPrivate == isPrivate }
+
+    /** Tabs in [groupId], in list order. */
+    fun tabsInGroup(groupId: String): List<Tab> = tabs.filter { it.groupId == groupId }
+
+    /** The group's most recently used tab: where "open this group" lands. */
+    fun mostRecentInGroup(groupId: String): Tab? = tabsInGroup(groupId).maxByOrNull { it.lastActiveAt }
+
+    /** Groups that still hold tabs of [isPrivate] mode, in group order. */
+    fun groupsInMode(isPrivate: Boolean): List<TabGroup> =
+        groups.filter { group -> group.isPrivate == isPrivate && tabs.any { it.groupId == group.id && it.isPrivate == isPrivate } }
 
     /** Neighbour of the selected tab within the current mode, for swipe switching. */
     fun neighbour(offset: Int): Tab? {

@@ -85,6 +85,29 @@ class TabReducerTest {
         assertTrue(s.groups.isEmpty())
     }
 
+    @Test fun collapsedGroupsFoldAndUnfold() {
+        var s = state("a", "b", "c")
+        s = TabReducer.createGroup(s, TabGroup("g", "Work"), listOf("a", "b"))
+        assertFalse(s.groups.single().isCollapsed)
+        s = TabReducer.setGroupCollapsed(s, "g", true)
+        assertTrue(s.groups.single().isCollapsed)
+        // Folding changes nothing about the tabs themselves.
+        assertEquals(listOf("a", "b", "c"), s.ids())
+        s = TabReducer.setGroupCollapsed(s, "g", false)
+        assertFalse(s.groups.single().isCollapsed)
+    }
+
+    @Test fun groupHelpersFindTheTabToLandOn() {
+        var s = state("a", "b", "c")
+        s = TabReducer.createGroup(s, TabGroup("g", "Work"), listOf("a", "b"))
+        s = TabReducer.select(s, "a", ++clock)
+        assertEquals(listOf("a", "b"), s.tabsInGroup("g").map { it.id })
+        assertEquals("a", s.mostRecentInGroup("g")?.id)
+        assertEquals(listOf("g"), s.groupsInMode(false).map { it.id })
+        assertTrue(s.groupsInMode(true).isEmpty())
+        assertNull(s.mostRecentInGroup("missing"))
+    }
+
     @Test fun tabLimitClosesLeastRecentlyUsed() {
         var s = state("a", "b", "c", "d")
         s = TabReducer.select(s, "a", ++clock)
