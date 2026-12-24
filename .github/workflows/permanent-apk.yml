@@ -1,0 +1,62 @@
+name: Permanent APK
+
+# Builds the release variant (package in.evorez.evo, signed with the shared
+# preview test key) and updates the one permanent download,
+# EVO-0.2.0-preview.1.apk on the v0.2.0-preview.1 release. Dispatch this
+# after merging changes to main whenever the permanent APK should move
+# forward: the download URL never changes, only the file behind it.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: permanent-apk
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Build and publish the permanent APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+      - name: Check filter list URLs
+        run: .github/scripts/check-list-urls.sh "$RUNNER_TEMP/filter-lists"
+      - name: Build the signed release variant
+        env:
+          EVO_FILTER_LISTS: ${{ runner.temp }}/filter-lists
+          EVO_KEYSTORE_PATH: ${{ runner.temp }}/evo-preview.p12
+          EVO_KEYSTORE_PASSWORD: evo-preview-test
+          EVO_KEY_ALIAS: evo-preview
+          EVO_KEY_PASSWORD: evo-preview-test
+        run: |
+          cp gradle/evo-preview.p12 "$EVO_KEYSTORE_PATH"
+          ./gradlew --no-configuration-cache assembleRelease
+      - name: Stage and verify
+        run: |
+          mkdir dist
+          cp app/build/outputs/apk/release/app-release.apk dist/EVO-0.2.0-preview.1.apk
+          (cd dist && sha256sum -- *.apk > SHA256SUMS)
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$tools/apksigner" verify --print-certs dist/EVO-0.2.0-preview.1.apk | head -n 3
+          "$tools/aapt2" dump packagename dist/EVO-0.2.0-preview.1.apk || true
+      - name: Publish to the permanent release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload v0.2.0-preview.1 dist/EVO-0.2.0-preview.1.apk dist/SHA256SUMS --clobber
+          {
+            echo "**Evo** — the permanent build. Package \`in.evorez.evo\`."
+            echo
+            echo "New changes always land here: this same download carries the latest permanent build, signed with the shared preview test key so each update installs over the previous permanent APK."
+            echo
+            echo "Author: Evorez · Contact: https://t.me/evorezlabs"
+          } > notes.md
+          gh release edit v0.2.0-preview.1 --title "Evo" --notes-file notes.md
