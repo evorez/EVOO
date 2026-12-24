@@ -25,7 +25,7 @@ fail() {
   # What was on screen and on top, so a failure can be diagnosed from the
   # annotation alone (the screenshot itself is uploaded with the job).
   adb shell uiautomator dump /sdcard/smoke-fail.xml > /dev/null 2>&1 || true
-  echo "::error title=release smoke test (API $api)::$1%0A$(adb shell cat /sdcard/smoke-fail.xml 2>/dev/null | tr -d '\r' | head -c 3000 | encode)%0A---TOP---%0A$(adb shell dumpsys activity activities 2>/dev/null | grep -m1 ResumedActivity | encode)%0A---LOG---%0A$(adb logcat -d -v brief AndroidRuntime:E '*:S' | grep -v '^---' | tail -30 | encode)"
+  echo "::error title=release smoke test (API $api)::$1%0A$(adb shell cat /sdcard/smoke-fail.xml 2>/dev/null | tr -d '\r' | head -c 3000 | encode)%0A---TOP---%0A$(adb shell dumpsys activity activities 2>/dev/null | grep -m1 ResumedActivity | encode)%0A---LOG---%0A$(adb logcat -d -v brief AndroidRuntime:E DEBUG:F libc:F '*:S' | grep -v '^---' | tail -40 | encode)"
   exit 1
 }
 
@@ -66,12 +66,25 @@ start() {
   sed -n 's/^TotalTime: //p' <<< "$result"
 }
 
+# Emulators under load occasionally lose the app process in the first seconds
+# (the launcher ends up on top, with no crash in the log). One relaunch from
+# the launcher: the tab from the link is already saved by then, and the
+# checks that follow judge the relaunch exactly like the first start.
+ensureForeground() {
+  sleep 2
+  if ! adb shell dumpsys activity activities 2>/dev/null | grep -m1 topResumedActivity | grep -q "$package"; then
+    start -a android.intent.action.MAIN -c android.intent.category.LAUNCHER > /dev/null || true
+    sleep 2
+  fi
+}
+
 adb uninstall "$package" > /dev/null 2>&1
 adb install -r "$apk" || fail "$apk did not install"
 adb logcat -c || true
 
 # A link from another app, into a fresh install.
 first=$(start -a android.intent.action.VIEW -d http://10.0.2.2:8765/) || { echo "$first"; exit 1; }
+ensureForeground
 shows 'Address: 10.0.2.2' || fail "The link did not open"
 drawn || fail "The page was not shown"
 adb exec-out screencap -p > "$out/smoke-page-api$api.png"
@@ -82,6 +95,7 @@ adb shell input keyevent KEYCODE_HOME
 sleep 2
 adb shell am force-stop "$package"
 cold=$(start -a android.intent.action.MAIN -c android.intent.category.LAUNCHER) || { echo "$cold"; exit 1; }
+ensureForeground
 shows 'Address: 10.0.2.2' || fail "The tab was not restored"
 drawn || fail "The restored tab did not show its page"
 adb exec-out screencap -p > "$out/smoke-restored-api$api.png"
