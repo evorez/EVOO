@@ -95,6 +95,16 @@ jobs:
           name: release-smoke-${{ github.ref_name }}
           path: app/build/outputs/connected_android_test_additional_output/smoke
           if-no-files-found: ignore
+      # The same screenshots as git blobs, fetchable through api.github.com
+      # where artifact hosts are not (see scripts/publish-blob.sh).
+      - name: Publish the smoke screenshots as blobs
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          shopt -s nullglob
+          files=(app/build/outputs/connected_android_test_additional_output/smoke/*.png)
+          if [ ${#files[@]} -gt 0 ]; then .github/scripts/publish-blob.sh "${files[@]}"; fi
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
