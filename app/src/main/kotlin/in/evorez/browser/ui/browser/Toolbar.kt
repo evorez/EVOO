@@ -182,7 +182,8 @@ internal fun toolbarHeight(small: Boolean, short: Boolean, style: ToolbarStyle =
 
 /**
  * The toolbar. In the island style, in the manner of Apple Music's: three pieces of glass floating
- * over the page. The address lies above a capsule of labelled buttons with a round ••• beside it.
+ * over the page. The address lies above a floating capsule of icon-only buttons (Home, Tabs, Share —
+ * Brave-style, no captions; Back and Forward live in the ••• menu) with a round ••• beside it.
  * As [collapse] goes from 0 to 1 they gather into a single row, the capsule shrinking to a circle
  * that brings it back and the address sinking in between.
  *
@@ -234,7 +235,7 @@ fun Toolbar(
                     if (whole) {
                         // Keeps its full width and is cut off by the shrinking glass.
                         Buttons(
-                            state, actions, labels = !short,
+                            state, actions, labels = false,
                             Modifier.fillMaxHeight().wrapContentWidth(Alignment.Start, unbounded = true).width(buttons)
                                 .graphicsLayer { alpha = (1f - current() * 2.5f).coerceIn(0f, 1f) },
                         )
@@ -328,7 +329,7 @@ private fun Buttons(state: ToolbarState, actions: ToolbarActions, labels: Boolea
     Row(
         modifier.padding(4.dp).drawBehind {
             if (selectedIndex < 0) return@drawBehind
-            val cell = size.width / 5f
+            val cell = size.width / 3f
             val inset = 1.dp.toPx()
             val stretch = 1f + min(0.4f, abs(place - selectedIndex) * 0.32f)
             val bubbleWidth = ((cell - inset * 2) * stretch).coerceAtMost(size.width - inset * 2)
@@ -358,9 +359,7 @@ private fun Buttons(state: ToolbarState, actions: ToolbarActions, labels: Boolea
         },
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        BarItem("Home", "Home", labels, actions.home, selected = state.onNewTabPage && !state.menuOpen) { EvoIcon(Glyphs.Home, null, tint = it) }
-        BarItem("Back", "Back", labels, actions.back, enabled = state.canGoBack, onLongClick = actions.history) { EvoIcon(Glyphs.Back, null, tint = it) }
-        BarItem("Forward", "Forward", labels, actions.forward, enabled = state.canGoForward) { EvoIcon(Glyphs.Forward, null, tint = it) }
+        BarItem("Home", "Home", labels, actions.home, selected = state.onNewTabPage) { EvoIcon(Glyphs.Home, null, tint = it) }
         BarItem("Tabs", "Tabs: ${state.tabCount} open. Long press for a new tab", labels, actions.tabs, onLongClick = actions.newTab) {
             TabCount(state, if (state.private) Evo.colors.privateAccent else it)
         }

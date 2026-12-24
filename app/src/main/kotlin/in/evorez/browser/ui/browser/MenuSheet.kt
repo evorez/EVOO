@@ -129,6 +129,15 @@ fun MenuSheet(onDismiss: () -> Unit, onFind: () -> Unit, onSite: () -> Unit) {
         )
         if (onPage) {
             GroupBreak(12.dp)
+            // Back and Forward live here now, not on the toolbar's floating bar.
+            ListRow(
+                "Back", glyph = Glyphs.Back, glyphTint = Evo.colors.text, enabled = page.canGoBack,
+                onClick = { run { vm.goBack() } },
+            )
+            ListRow(
+                "Forward", glyph = Glyphs.Forward, glyphTint = Evo.colors.text, enabled = page.canGoForward,
+                onClick = { run(vm::goForward) },
+            )
             ListRow(
                 "Desktop site", glyph = Glyphs.Desktop, glyphTint = Evo.colors.text, onClick = { run(vm::toggleDesktopMode) },
                 trailing = { EvoSwitch(tab?.desktopMode == true, null, label = "Desktop site") },

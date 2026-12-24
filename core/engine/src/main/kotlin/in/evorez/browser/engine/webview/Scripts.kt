@@ -33,6 +33,34 @@ internal object Scripts {
           }
           ['play','playing','pause','ended','emptied','volumechange','resize','loadedmetadata','loadeddata','canplay']
             .forEach(function(n){ document.addEventListener(n, report, true); });
+          // Scroll reporting for the toolbar's shrink-on-scroll: the WebView's own
+          // scroll events only fire for the outer scroller, so pages that scroll a
+          // nested container (feeds, app-like pages) would never tuck the toolbar
+          // away. Capture phase hears those too; the native side prefers this when
+          // it is flowing and falls back to its own listener when it is not.
+          var lastScroll = new Map();
+          var scrollQueued = false;
+          var scrollTarget = null;
+          window.addEventListener('scroll', function(e){
+            scrollTarget = e.target;
+            if (scrollQueued) return;
+            scrollQueued = true;
+            requestAnimationFrame(function(){
+              scrollQueued = false;
+              var t = scrollTarget;
+              var y = (t === document || t === window) ? window.scrollY : t.scrollTop;
+              if (typeof y !== 'number') return;
+              var last = lastScroll.get(t);
+              if (last === undefined) last = y;
+              lastScroll.set(t, y);
+              var d = Math.round(y - last);
+              if (d !== 0) {
+                try {
+                  $MEDIA_BRIDGE.postMessage(JSON.stringify({scrollY: Math.round(y), scrollDelta: d}));
+                } catch (_) {}
+              }
+            });
+          }, true);
           var changed = [];
           function style(e, properties) {
             changed.push([e, e.getAttribute('style')]);
