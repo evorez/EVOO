@@ -1,0 +1,25 @@
+# Gradle / Android build outputs
+.gradle/
+build/
+local.properties
+captures/
+recordings/
+*.apk
+*.aab
+*.ap_
+*.dex
+
+# IDE
+.idea/
+*.iml
+
+# Secrets: signing material must never be committed
+*.jks
+*.keystore
+keystore.properties
+
+# OS
+.DS_Store
+
+# Python caches from the CI helper scripts
+__pycache__/

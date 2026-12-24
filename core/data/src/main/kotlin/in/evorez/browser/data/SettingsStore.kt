@@ -1,0 +1,50 @@
+package `in`.evorez.browser.data
+
+import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import `in`.evorez.browser.model.BrowserSettings
+import java.io.IOException
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.serialization.json.Json
+
+private val Context.settingsDataStore: DataStore<Preferences> by preferencesDataStore(name = "evo_settings")
+
+/** Settings persisted as one versionable JSON document in Preferences DataStore. */
+class SettingsStore(context: Context) {
+    private val store = context.applicationContext.settingsDataStore
+    private val key = stringPreferencesKey("settings_json")
+
+    val settings: Flow<BrowserSettings> = store.data
+        .catch { if (it is IOException) emit(androidx.datastore.preferences.core.emptyPreferences()) else throw it }
+        .map { decode(it[key]) }
+        .distinctUntilChanged()
+
+    suspend fun current(): BrowserSettings = settings.first()
+
+    suspend fun update(transform: (BrowserSettings) -> BrowserSettings) {
+        store.edit { preferences ->
+            val updated = transform(decode(preferences[key]))
+            preferences[key] = json.encodeToString(BrowserSettings.serializer(), updated)
+        }
+    }
+
+    companion object {
+        /** Unknown keys and removed enum values fall back to defaults instead of failing. */
+        val json = Json {
+            ignoreUnknownKeys = true
+            coerceInputValues = true
+            encodeDefaults = true
+        }
+
+        fun decode(text: String?): BrowserSettings =
+            text?.let { runCatching { json.decodeFromString(BrowserSettings.serializer(), it) }.getOrNull() } ?: BrowserSettings()
+    }
+}
