@@ -5,7 +5,7 @@
 set -uo pipefail
 
 apk=${SMOKE_APK:-app/build/outputs/apk/preview/app-preview.apk}
-package=${SMOKE_PACKAGE:-in.evorez.browser.preview}
+package=${SMOKE_PACKAGE:-in.evorez.evo.preview}
 activity=$package/in.evorez.browser.MainActivity
 api=$(adb shell getprop ro.build.version.sdk | tr -d '\r')
 # Next to the instrumentation screenshots, so they are published with them.

@@ -12,9 +12,9 @@
 
 | Type | Package | Signing | Use |
 |---|---|---|---|
-| `debug` | `in.evorez.browser.debug` | debug key | development; WebView inspection enabled |
-| `preview` | `in.evorez.browser.preview` | debug key | release code (R8) for testing; published only as a marked test pre-release |
-| `release` | `in.evorez.browser` | your key | distribution |
+| `debug` | `in.evorez.evo.debug` | debug key | development; WebView inspection enabled |
+| `preview` | `in.evorez.evo.preview` | shared preview test key (`gradle/evo-preview.p12`) | release code (R8) for testing; published only as a marked test pre-release |
+| `release` | `in.evorez.evo` | your key (for the `v0.2.1-legacy.1` legacy restoration tag, the shared preview test key via the environment, so it updates the permanent build) | distribution |
 
 ```sh
 ./gradlew :app:assembleDebug
@@ -53,6 +53,7 @@ then publishes it on the Releases page with its checksum and R8 mapping.
 | `v0.1.0` | set | the signed `release` APK, as a release |
 | `v0.1.0-beta.1` | set | the signed `release` APK, as a pre-release |
 | `v0.1.0-preview.1` | not set | the `preview` APK, as a marked test pre-release |
+| `v0.2.1-legacy.1` | either | the `release` APK (package `in.evorez.evo`) signed with the shared preview test key, as a pre-release; the workflow asserts the package and the preserved certificate SHA-256 before publishing |
 
 Any other combination fails without publishing. The tag must match `versionName`.
 
@@ -72,7 +73,7 @@ variables › Actions**, add:
 Keep a copy of the keystore file and password somewhere safe and private. Without
 them, no update can be installed over the app, and GitHub cannot give a secret
 back. Google plans to require developer verification for apps installed from
-outside its stores during 2027; register `in.evorez.browser` and this key then.
+outside its stores during 2027; register `in.evorez.evo` and this key then.
 
 ### Checklist
 

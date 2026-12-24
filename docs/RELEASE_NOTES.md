@@ -1,20 +1,20 @@
-EVO has a new iOS-style interface.
+EVO 0.2.1-legacy.1 is the legacy restoration build: the original legacy
+browser, brought back under the current Evo identity.
 
-* **Toolbar:** a back button, the address, and tabs with the menu, each its own
-  piece of glass over the page. The other four toolbar styles are in Settings.
-* **Start page:** shortcuts, favourites and recent tabs on a painted background,
-  with bookmarks, reading list and history one tap away.
-* **Tabs:** larger previews, and one floating bar for new, private and normal tabs.
-* **Everywhere else:** grouped cards, large titles, coloured icons and new menus
-  in settings, bookmarks, history, downloads and the privacy dashboard.
-* **Under it:** hold the address to move the toolbar anywhere, or double tap it to
-  shrink it to a dot.
+* **Package:** `in.evorez.evo` — the permanent build's package, so this file
+  installs as an update over it and keeps your bookmarks, history and settings.
+  No destructive database migration is involved.
+* **Name and icon:** restored to **Evo** with the current winged-emblem
+  launcher icon.
+* **Version:** `0.2.1-legacy.1` (versionCode 11), above the currently
+  distributed build, signed with the same compatible preview certificate, so
+  Android accepts it as an update.
+* **Unchanged:** the original legacy UI, animations, navigation, settings and
+  browser engine. No Workshop code was imported and nothing was redesigned.
 
-[All features](https://github.com/evorez/EVOO/blob/{TAG}/README.md#features)
-
-**Install:** on your phone (Android 8.0 or later), download the `.apk` file below
-and open it. Android will ask you to let your browser install unknown apps.
-**If you have an earlier EVO test build, uninstall it first.**
+**Install:** on your phone (Android 8.0 or later), download the `.apk` file
+below and open it. If you already have the permanent Evo build, install over
+it — do not uninstall first, or your data will be deleted.
 
 **Tested** on Android emulators, not yet on a physical phone. See the
 [known limitations](https://github.com/evorez/EVOO/blob/{TAG}/docs/LIMITATIONS.md),

@@ -2,7 +2,10 @@ name: Release
 
 # Publishes a GitHub release for a version tag such as v0.1.0. With the signing
 # secrets set (docs/BUILDING.md) the APK is signed with the release key. Without
-# them only a test pre-release can be published, using the preview build.
+# them only a test pre-release can be published. For the legacy restoration
+# (v0.2.1-legacy.1) the test build is the release variant (package in.evorez.evo)
+# signed with the committed preview test key (gradle/evo-preview.p12), so it
+# installs as an update over the permanent build and keeps its data.
 
 on:
   push:
@@ -41,7 +44,7 @@ jobs:
             exit 1
           fi
       - name: Build the signed release
-        if: env.SIGNED == 'true'
+        if: env.SIGNED == 'true' && github.ref_name != 'v0.2.1-legacy.1'
         env:
           KEYSTORE_BASE64: ${{ secrets.EVO_KEYSTORE_BASE64 }}
           EVO_KEYSTORE_PASSWORD: ${{ secrets.EVO_KEYSTORE_PASSWORD }}
@@ -52,16 +55,24 @@ jobs:
           base64 -d <<< "$KEYSTORE_BASE64" > "$EVO_KEYSTORE_PATH"
           ./gradlew --no-configuration-cache testDebugUnitTest test assembleRelease
           rm "$EVO_KEYSTORE_PATH"
-      - name: Build the test release
-        if: env.SIGNED != 'true'
+      - name: Build the legacy permanent test release
+        if: env.SIGNED != 'true' || github.ref_name == 'v0.2.1-legacy.1'
+        env:
+          EVO_KEYSTORE_PATH: ${{ runner.temp }}/evo-preview.p12
+          EVO_KEYSTORE_PASSWORD: evo-preview-test
+          EVO_KEY_ALIAS: evo-preview
+          EVO_KEY_PASSWORD: evo-preview-test
+        # The release variant (package in.evorez.evo) signed with the committed
+        # preview test key (gradle/evo-preview.p12), so the legacy restoration
+        # installs as an update over the permanent build and keeps its data.
         run: |
-          rm -f ~/.android/debug.keystore # a new throwaway key every time
-          ./gradlew --no-configuration-cache testDebugUnitTest test assemblePreview
+          cp gradle/evo-preview.p12 "$EVO_KEYSTORE_PATH"
+          ./gradlew --no-configuration-cache testDebugUnitTest test assembleRelease
+          rm "$EVO_KEYSTORE_PATH"
       - name: Stage the files
         run: |
           set -o pipefail
-          variant=preview package=in.evorez.browser.preview
-          if [ "$SIGNED" = true ]; then variant=release package=in.evorez.browser; fi
+          variant=release package=in.evorez.evo
           apk="dist/EVO-${GITHUB_REF_NAME#v}.apk"
           mkdir dist
           cp "app/build/outputs/apk/$variant/app-$variant.apk" "$apk"
@@ -69,6 +80,23 @@ jobs:
           (cd dist && sha256sum -- *.apk > SHA256SUMS)
           tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
           "$tools/apksigner" verify --print-certs "$apk" | tee certificate.txt
+          "$tools/aapt2" dump packagename "$apk" | tee package.txt
+          "$tools/aapt2" dump badging "$apk" | grep -m1 '^package:'
+          if [[ "$GITHUB_REF_NAME" == "v0.2.1-legacy.1" ]]; then
+            actual_package=$(cat package.txt)
+            if [[ "$actual_package" != "in.evorez.evo" ]]; then
+              echo "::error::Expected package in.evorez.evo, got $actual_package"
+              exit 1
+            fi
+            expected="15:8E:6A:7C:E9:5A:0F:85:B5:0A:12:6E:A8:E5:54:3E:34:A2:BB:FF:5A:07:82:13:BB:69:F4:91:FE:31:0B:F0"
+            actual=$(grep -m1 'certificate SHA-256 digest' certificate.txt | awk '{ print $NF }')
+            actual_norm=$(printf '%s' "$actual" | tr -d ':' | tr '[:lower:]' '[:upper:]')
+            expected_norm=$(printf '%s' "$expected" | tr -d ':' | tr '[:lower:]' '[:upper:]')
+            if [[ "$actual_norm" != "$expected_norm" ]]; then
+              echo "::error::Expected signing certificate SHA-256 $expected, got $actual"
+              exit 1
+            fi
+          fi
           echo "SMOKE_APK=$apk" >> "$GITHUB_ENV"
           echo "SMOKE_PACKAGE=$package" >> "$GITHUB_ENV"
       - name: Enable KVM
@@ -96,11 +124,13 @@ jobs:
           if [[ "$GITHUB_REF_NAME" == *-* ]]; then flags+=(--prerelease); fi
           fingerprint=$(grep -m1 'certificate SHA-256 digest' certificate.txt | awk '{ print $NF }')
           {
-            if [ "$SIGNED" != true ]; then
-              echo "> **Test build, not the final release.** It installs as a separate app and is signed with a"
-              echo "> one-off key, so a later build will not install over it: uninstall this one first, which"
-              echo "> deletes its data. To keep bookmarks and settings, export a backup before that"
-              echo "> (Settings › Backup and restore)."
+            if [ "$SIGNED" != true ] || [ "$GITHUB_REF_NAME" = "v0.2.1-legacy.1" ]; then
+              echo "> **Legacy restoration build.** Package \`in.evorez.evo\`, signed with the shared"
+              echo "> preview test key (certificate below), so it installs as an update over the"
+              echo "> permanent build and keeps your bookmarks, history and settings. This is the"
+              echo "> original legacy UI, animations, navigation, settings and browser engine,"
+              echo "> restored under the current Evo identity only — no Workshop code and no new"
+              echo "> features."
               echo
             fi
             sed "s/{TAG}/$GITHUB_REF_NAME/g" docs/RELEASE_NOTES.md

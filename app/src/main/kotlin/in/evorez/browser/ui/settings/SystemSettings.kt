@@ -518,7 +518,7 @@ internal fun AboutSettings(settings: BrowserSettings, update: Update) {
     Column(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         AppMark(84.dp)
         Spacer(Modifier.height(12.dp))
-        Text("EVO Browser", style = Evo.type.title, color = Evo.colors.text)
+        Text("Evo", style = Evo.type.title, color = Evo.colors.text)
         Text("Browse Evolved.", style = Evo.type.label, color = Evo.colors.textMuted)
     }
     ListRow("Version", value = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
