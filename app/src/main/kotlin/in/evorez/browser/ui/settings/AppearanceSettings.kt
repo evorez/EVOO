@@ -87,6 +87,7 @@ import `in`.evorez.browser.model.GlassSettings
 import `in`.evorez.browser.model.HexColor
 import `in`.evorez.browser.model.HomeBackdrop
 import `in`.evorez.browser.model.HomeSection
+import `in`.evorez.browser.model.TabBarPosition
 import `in`.evorez.browser.model.IconStyle
 import `in`.evorez.browser.model.MAX_TABS
 import `in`.evorez.browser.model.MotionRanges
@@ -176,6 +177,10 @@ private fun ToolbarSection(settings: BrowserSettings, update: Update, preview: P
     ChoiceRow("Style", ToolbarStyle.entries, settings.toolbarStyle, { it.label() }) { style ->
         update { it.copy(toolbarStyle = style) }
     }
+    ChoiceRow("Tab bar", TabBarPosition.entries, settings.tabBarPosition, { it.label() }) { position ->
+        update { it.copy(tabBarPosition = position) }
+    }
+    Note("The tab pills follow the toolbar: same glass, and they hide when it shrinks. Long-press a pill and drag sideways (or up and down on a side bar) to reorder your tabs.")
     MaterialRow(settings, update)
     if (!glass.solid) {
         LiveSlider("Transparency", glass.transparency, GlassSettings.TRANSPARENCY, ::percentText, preview, update) { value ->

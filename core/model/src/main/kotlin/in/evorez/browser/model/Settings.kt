@@ -19,6 +19,9 @@ import kotlinx.serialization.Serializable
  */
 @Serializable enum class ToolbarStyle { DOCK, FLOATING, EXPANDED, ISLAND }
 
+/** Where the tab bar (the row of tab pills) sits; OFF hides it. */
+@Serializable enum class TabBarPosition { OFF, TOP, BOTTOM, LEFT, RIGHT }
+
 @Serializable enum class AnimationIntensity { FULL, SUBTLE, NONE }
 
 /** Which of the display's refresh rates EVO asks for. */
@@ -123,6 +126,8 @@ data class BrowserSettings(
     val minimizeToolbar: Boolean = true,
     /** Dock, floating, expanded or island shape of the bottom toolbar. */
     val toolbarStyle: ToolbarStyle = ToolbarStyle.ISLAND,
+    /** The tab bar of glass tab pills: off, or along one edge of the screen. */
+    val tabBarPosition: TabBarPosition = TabBarPosition.BOTTOM,
     val iconStyle: IconStyle = IconStyle.REGULAR,
     val typography: TypographyStyle = TypographyStyle.MODERN,
     val tabOverviewStyle: TabOverviewStyle = TabOverviewStyle.GRID,
