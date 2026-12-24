@@ -30,6 +30,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -144,6 +145,7 @@ fun BrowserScreen() {
         bookmarked = bookmarked,
         video = video && page.media.playing && activity.hasPip,
         menuOpen = menuOpen,
+        haptics = settings.haptics,
     )
 
     fun openTabs() {
@@ -220,10 +222,15 @@ fun BrowserScreen() {
     val keyboard = WindowInsets.isImeVisible
     val shown = !findOpen && !keyboard && !smallWindow
     val docked = settings.toolbarStyle == ToolbarStyle.DOCK
+    // The group strip rides above the whole toolbar, and goes away with it when
+    // the toolbar shrinks to a row or a sheet takes its place.
+    val showGroupStrip = shown && !collapsed && !menuOpen && !siteOpen && !addressMenu &&
+        tabs.groupsInMode(tabs.privateMode).isNotEmpty()
+    val groupStripSpace = if (showGroupStrip) GROUP_STRIP_HEIGHT + 8.dp else 0.dp
     // A docked toolbar sits flush on the navigation bar, so it needs no margin of its own.
     val belowToolbar = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() +
         if (docked) 0.dp else TOOLBAR_MARGIN * 2
-    val toolbarExtent = toolbarHeight(small = false, short, settings.toolbarStyle) + belowToolbar
+    val toolbarExtent = toolbarHeight(small = false, short, settings.toolbarStyle) + belowToolbar + groupStripSpace
     val coveredExtent = toolbarHeight(small = collapsed, short, settings.toolbarStyle) + belowToolbar
     var pageWidth by remember { mutableIntStateOf(0) }
     val needsRoom = rememberNeedsRoom(
@@ -238,9 +245,13 @@ fun BrowserScreen() {
     ) && shown && webPage
 
     val backdrop = rememberBackdrop()
-    // Keep the WebView's video surface out of the live glass capture while it is playing.
+    // The page is captured for the glass even while a video plays; the capture
+    // just refreshes at a few frames per second then, instead of every frame.
     val blurred = backdrop.takeIf {
-        shouldCaptureBrowserBackdrop((shown || findOpen) && !smallWindow, glassSamples(), page.media.isVideo && page.media.playing)
+        shouldCaptureBrowserBackdrop((shown || findOpen) && !smallWindow, glassSamples())
+    }
+    SideEffect {
+        backdrop.recordIntervalMs = backdropRecordIntervalMs(page.media.isVideo && page.media.playing)
     }
     val collapse = animateFloatAsState(if (collapsed) 1f else 0f, Evo.motion.spatial(0.001f), label = "toolbar")
     // Sheets take the toolbar's place, rather than lying over it.
@@ -289,9 +300,8 @@ fun BrowserScreen() {
                 }
             }
             if (shown) {
-                Toolbar(
-                    state, actions, collapse = { collapse.value }, dark = darkBottom,
-                    modifier = Modifier.align(Alignment.BottomCenter)
+                Column(
+                    Modifier.align(Alignment.BottomCenter)
                         .graphicsLayer {
                             alpha = presence
                             translationY = (1f - presence) * 24.dp.toPx()
@@ -300,10 +310,22 @@ fun BrowserScreen() {
                         }
                         .navigationBarsPadding()
                         .padding(vertical = if (docked) 0.dp else TOOLBAR_MARGIN),
-                    backdrop = blurred,
-                    short = short,
-                    style = settings.toolbarStyle,
-                )
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    if (showGroupStrip) {
+                        TabGroupStrip(tabs, settings.haptics) { group ->
+                            // Sessions live per tab, so jumping groups only changes the selection.
+                            tabs.mostRecentInGroup(group.id)?.let { vm.select(it.id) }
+                        }
+                        Spacer(Modifier.height(8.dp))
+                    }
+                    Toolbar(
+                        state, actions, collapse = { collapse.value }, dark = darkBottom,
+                        backdrop = blurred,
+                        short = short,
+                        style = settings.toolbarStyle,
+                    )
+                }
             }
         }
     }

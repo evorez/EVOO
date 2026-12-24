@@ -90,10 +90,14 @@ internal fun oldContentFitting(width: Dp): OldContent = when {
     else -> OldContent.MINIMAL
 }
 
-/** Over a page the glass keeps a low floor while it blurs it, and a high one when it cannot. */
+/**
+ * Over a page the glass keeps a low floor while it blurs it, and a high one when
+ * it cannot. The floor never exceeds the style's own fill, so the transparency
+ * slider reaching 100% really does clear the pill instead of leaving a patch.
+ */
 @Composable
 private fun oldFloatingFill(backdrop: Backdrop?): Float = when {
-    backdrop != null && Evo.glass.blur > 0.dp -> 0.15f
+    backdrop != null && Evo.glass.blur > 0.dp -> minOf(0.15f, Evo.glass.fill)
     else -> 0.95f
 }
 

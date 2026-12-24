@@ -126,7 +126,7 @@ internal fun <T> ChoiceRow(title: String?, options: List<T>, selected: T, label:
             Column(Modifier.cell().fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
                 Text(title, style = Evo.type.body, color = Evo.colors.text)
                 Spacer(Modifier.height(10.dp))
-                SegmentedControl(options.zip(names), selected, onSelect)
+                SegmentedControl(options.zip(names), selected, onSelect, haptics = settingsState().haptics)
             }
         else -> MenuRow(title, options, selected, label, onSelect)
     }

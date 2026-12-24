@@ -70,12 +70,15 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -96,6 +99,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import kotlin.math.abs
+import kotlin.math.min
 import kotlin.math.roundToInt
 
 /** Icon button with a 44dp target and a spoken label. */
@@ -461,6 +466,11 @@ fun Chip(text: String, selected: Boolean, onClick: () -> Unit, modifier: Modifie
 /**
  * A few choices of equal weight in one capsule, with a pane that slides under the chosen one.
  * Give each option a [glyphs] entry to show symbols instead of words; the words are then spoken.
+ *
+ * The pane is a liquid bubble: it stretches sideways while it travels between
+ * choices, carries a specular highlight along its top edge, and settles with a
+ * soft overshoot. [haptics] adds a tick as the choice changes; callers pass the
+ * user's haptic setting, which the design system itself does not read.
  */
 @Composable
 fun <T> SegmentedControl(
@@ -472,8 +482,10 @@ fun <T> SegmentedControl(
     height: Dp = 36.dp,
     track: Color = Evo.colors.fill,
     pane: Color = if (Evo.colors.isDark) Color(0xFF636366) else Color.White,
+    haptics: Boolean = false,
 ) {
     val colors = Evo.colors
+    val hapticFeedback = LocalHapticFeedback.current
     val index = options.indexOfFirst { it.first == selected }
     val place by animateFloatAsState(index.coerceAtLeast(0).toFloat(), Evo.motion.spatial(0.001f), label = "segment")
     Row(
@@ -486,11 +498,35 @@ fun <T> SegmentedControl(
                 if (index < 0) return@drawBehind
                 val inset = 2.dp.toPx()
                 val width = size.width / options.size
-                val left = place * width
-                val x = if (layoutDirection == LayoutDirection.Ltr) left else size.width - left - width
+                // Stretched by how far it still has to travel, so the pane leans
+                // into the move and relaxes as it lands, like a blob of water.
+                val stretch = 1f + min(0.38f, abs(place - index) * 0.32f)
+                val paneWidth = ((width - inset * 2) * stretch).coerceAtMost(size.width - inset * 2)
+                val center = (place + 0.5f) * width
+                val x = if (layoutDirection == LayoutDirection.Ltr) center - paneWidth / 2 else size.width - center - paneWidth / 2
+                val paneSize = Size(paneWidth, size.height - inset * 2)
+                val radius = CornerRadius(size.height / 2)
                 drawRoundRect(
-                    pane, Offset(x + inset, inset), Size(width - inset * 2, size.height - inset * 2),
-                    CornerRadius(size.height / 2),
+                    Brush.verticalGradient(
+                        0f to lerp(pane, Color.White, 0.28f),
+                        0.45f to pane,
+                        1f to lerp(pane, Color.Black, 0.1f),
+                    ),
+                    Offset(x, inset), paneSize, radius,
+                )
+                // Specular line along the top of the bubble, fading to the right.
+                drawRoundRect(
+                    Brush.linearGradient(
+                        0f to Color.White.copy(alpha = 0.5f),
+                        0.55f to Color.White.copy(alpha = 0.16f),
+                        1f to Color.White.copy(alpha = 0.3f),
+                        start = Offset(x, inset),
+                        end = Offset(x + paneWidth, inset),
+                    ),
+                    Offset(x + 1.dp.toPx(), inset + 0.75.dp.toPx()),
+                    Size((paneWidth - 2.dp.toPx()).coerceAtLeast(0f), (size.height - inset * 2 - 1.5.dp.toPx()).coerceAtLeast(0f)),
+                    CornerRadius(radius.y),
+                    style = Stroke(0.75.dp.toPx()),
                 )
             }
             .selectableGroup(),
@@ -501,7 +537,10 @@ fun <T> SegmentedControl(
                     .weight(1f)
                     .fillMaxHeight()
                     .clip(CircleShape)
-                    .selectable(i == index, role = Role.Tab, onClick = { onSelect(option) })
+                    .selectable(i == index, role = Role.Tab, onClick = {
+                        if (haptics && i != index) hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onSelect(option)
+                    })
                     .then(if (glyphs != null) Modifier.semantics { contentDescription = name } else Modifier),
                 contentAlignment = Alignment.Center,
             ) {

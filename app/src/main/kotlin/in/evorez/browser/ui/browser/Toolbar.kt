@@ -1,7 +1,7 @@
 package `in`.evorez.browser.ui.browser
 
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -23,19 +23,29 @@ import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -49,6 +59,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
 import androidx.compose.ui.unit.sp
@@ -62,6 +73,8 @@ import `in`.evorez.browser.design.Glyph
 import `in`.evorez.browser.design.Glyphs
 import `in`.evorez.browser.engine.SecurityLevel
 import `in`.evorez.browser.model.ToolbarStyle
+import kotlin.math.abs
+import kotlin.math.min
 import kotlin.math.roundToInt
 
 /** Test tag of the toolbar. */
@@ -86,6 +99,8 @@ data class ToolbarState(
     /** A video on the page can move into its own small window. */
     val video: Boolean = false,
     val menuOpen: Boolean = false,
+    /** A small tick when the highlighted button changes. */
+    val haptics: Boolean = false,
 )
 
 class ToolbarActions(
@@ -277,7 +292,60 @@ private fun Round(
 
 @Composable
 private fun Buttons(state: ToolbarState, actions: ToolbarActions, labels: Boolean, modifier: Modifier) {
-    Row(modifier.padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
+    // The highlighted button (Home on the start page, Menu while its sheet is
+    // open) carries a fluid bubble behind it: it stretches towards its next
+    // button while travelling, with a specular line along its top edge, and
+    // clicks a small tick into the finger as it lands.
+    val selectedIndex = when {
+        state.menuOpen -> 4
+        state.onNewTabPage -> 0
+        else -> -1
+    }
+    val place by animateFloatAsState(
+        selectedIndex.coerceAtLeast(0).toFloat(), Evo.motion.spatial(0.001f), label = "bar bubble",
+    )
+    val hapticsFeedback = LocalHapticFeedback.current
+    var announced by remember { mutableStateOf(selectedIndex) }
+    LaunchedEffect(selectedIndex) {
+        if (state.haptics && selectedIndex >= 0 && selectedIndex != announced) {
+            hapticsFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        }
+        announced = selectedIndex
+    }
+    val bubbleBase = Evo.colors.text
+    Row(
+        modifier.padding(4.dp).drawBehind {
+            if (selectedIndex < 0) return@drawBehind
+            val cell = size.width / 5f
+            val inset = 1.dp.toPx()
+            val stretch = 1f + min(0.4f, abs(place - selectedIndex) * 0.32f)
+            val bubbleWidth = ((cell - inset * 2) * stretch).coerceAtMost(size.width - inset * 2)
+            val center = (place + 0.5f) * cell
+            val x = if (layoutDirection == LayoutDirection.Ltr) center - bubbleWidth / 2 else size.width - center - bubbleWidth / 2
+            val radius = CornerRadius(size.height / 2)
+            drawRoundRect(
+                Brush.verticalGradient(
+                    0f to bubbleBase.copy(alpha = 0.16f),
+                    1f to bubbleBase.copy(alpha = 0.07f),
+                ),
+                Offset(x, inset), Size(bubbleWidth, size.height - inset * 2), radius,
+            )
+            drawRoundRect(
+                Brush.linearGradient(
+                    0f to Color.White.copy(alpha = 0.5f),
+                    0.55f to Color.White.copy(alpha = 0.16f),
+                    1f to Color.White.copy(alpha = 0.3f),
+                    start = Offset(x, inset),
+                    end = Offset(x + bubbleWidth, inset),
+                ),
+                Offset(x + 1.dp.toPx(), inset + 0.75.dp.toPx()),
+                Size((bubbleWidth - 2.dp.toPx()).coerceAtLeast(0f), (size.height - inset * 2 - 1.5.dp.toPx()).coerceAtLeast(0f)),
+                CornerRadius(radius.y),
+                style = Stroke(0.75.dp.toPx()),
+            )
+        },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         BarItem("Home", "Home", labels, actions.home, selected = state.onNewTabPage && !state.menuOpen) { EvoIcon(Glyphs.Home, null, tint = it) }
         BarItem("Back", "Back", labels, actions.back, enabled = state.canGoBack, onLongClick = actions.history) { EvoIcon(Glyphs.Back, null, tint = it) }
         BarItem("Forward", "Forward", labels, actions.forward, enabled = state.canGoForward) { EvoIcon(Glyphs.Forward, null, tint = it) }
@@ -288,7 +356,7 @@ private fun Buttons(state: ToolbarState, actions: ToolbarActions, labels: Boolea
     }
 }
 
-/** A symbol over its name; the chosen one is lit in the accent colour on a capsule of its own. */
+/** A symbol over its name; the chosen one is lit in the accent colour, over the bubble drawn by [Buttons]. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun RowScope.BarItem(
@@ -305,7 +373,6 @@ private fun RowScope.BarItem(
     val tint = if (selected) colors.accent else if (enabled) colors.text else colors.text.copy(alpha = 0.3f)
     Column(
         Modifier.weight(1f).fillMaxHeight().clip(CircleShape)
-            .then(if (selected) Modifier.background(colors.text.copy(alpha = 0.1f)) else Modifier)
             .combinedClickable(enabled = enabled, role = Role.Button, onClick = onClick, onLongClick = onLongClick)
             .semantics {
                 contentDescription = description

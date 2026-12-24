@@ -97,8 +97,9 @@ app, which has limits:
 * Glass picks light or dark from the page's colour at its lower edge, not from
   pictures passing under it. It evens out what shows through so labels stay
   readable.
-* The browser keeps WebView's normal display path and pauses blur while video is
-  playing, to avoid flicker on hardware-composited surfaces.
+* The browser keeps WebView's normal display path and refreshes the blur behind
+  the toolbar only a few times a second while video is playing, to avoid
+  flicker on hardware-composited surfaces.
 * Menus and sheets are nearly opaque: some phones report that they blur behind
   windows, and don't.
 

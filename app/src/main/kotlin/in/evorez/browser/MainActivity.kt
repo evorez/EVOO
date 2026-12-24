@@ -287,6 +287,10 @@ class MainActivity : FragmentActivity(), ActivityBridge {
         // A video in full screen has the window to itself already; one in a page has to be given it.
         videoPage = if (isInPictureInPictureMode && viewModel.fullscreen == null) pageOnScreen else null
         videoPage?.setVideoOnly(true)
+        // Entering or leaving the small window is when its shape matters most:
+        // refresh it from the video's real dimensions (setAspectRatio in
+        // pipParams), which the media bridge may only have just reported.
+        updatePip()
     }
 
     private fun holds(permission: String) = ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED

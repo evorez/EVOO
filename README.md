@@ -27,8 +27,10 @@ Taken on an Android 16 emulator by the automated tests.
 **Browsing**
 * One address and search bar with DuckDuckGo by default, custom search engines
   and keywords, voice search and optional suggestions.
-* Tab overview as a grid, list or carousel, with named and coloured groups,
-  previews, pinned and recently closed tabs, and session restore. Tabs left alone
+* Tab overview as a grid, list or carousel, with named and coloured groups
+  that fold away, previews, pinned and recently closed tabs, and session
+  restore. A bar above the toolbar jumps straight to a group, and long-pressing
+  a link can open it in the current group, a picked group, or a new one. Tabs left alone
   for five minutes (adjustable) give up their memory. Up to 99 tabs.
 * Bookmarks with folders, tags and search; history by date or most visited; both
   export to JSON, and bookmarks to and from HTML. A reading list with offline

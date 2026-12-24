@@ -30,6 +30,22 @@ class GlassStyleTest {
         }
     }
 
+    /** At the top of the slider there is no body and no evening left: clear glass, rim only. */
+    @Test
+    fun fullyTransparentGlassIsClear() {
+        val glass = style(GlassSettings(transparency = 100))
+        assertEquals(0f, glass.fill, 1e-6f)
+        assertEquals(0f, glass.tone, 1e-6f)
+        assertEquals(1.2f, glass.saturation, 1e-6f)
+        assertEquals(12.dp, glass.blur)
+        assertTrue(glass.borderAlpha > style().borderAlpha)
+        // The default keeps the full evening the labels were tuned for.
+        assertEquals(1f, style().tone, 1e-6f)
+        assertTrue(style().fill > 0.4f)
+        assertTrue(style(GlassSettings(transparency = 80)).tone < 1f)
+        assertTrue(style(GlassSettings(transparency = 80)).fill < style().fill)
+    }
+
     @Test
     fun solidIsNeitherBlurredNorSeeThrough() {
         for (glass in listOf(style(GlassSettings(solid = true, transparency = 100)), style(GlassSettings(transparency = 100), highContrast = true))) {
@@ -75,11 +91,12 @@ class GlassStyleTest {
     /** The darkest and the lightest page behind the default glass, after its tone is evened out. */
     @Test
     fun labelsStayReadableOverAnyPage() {
-        val fill = style().fill
+        val glass = style()
+        val fill = glass.fill
         for (dark in listOf(true, false)) {
             val colors = EvoPalette.colors(ThemeId.LIQUID_GLASS, AccentColor.SAPPHIRE, dark, highContrast = false)
             for (page in listOf(0f, 1f)) {
-                val behind = page * GlassTone.gain(dark) + GlassTone.lift(dark)
+                val behind = page * GlassTone.gain(dark, glass.tone) + GlassTone.lift(dark, glass.tone)
                 val shown = colors.glassTint.red * fill + behind * (1f - fill)
                 val contrast = EvoPalette.contrast(colors.text, Color(shown, shown, shown))
                 assertTrue("$contrast to one, dark glass $dark over $page", contrast >= 4.5f)
