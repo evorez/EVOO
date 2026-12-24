@@ -41,7 +41,8 @@ class AppearanceTest {
     @Test
     fun valuesOutOfRangeAreClamped() {
         val settings = BrowserSettings().withGlass { it.copy(transparency = 300) }.withMotion { it.copy(damping = 0) }
-        assertEquals(100, settings.glass.transparency)
+        // The slider tops out at 200% (Ghost Mode), so 300 clamps there.
+        assertEquals(200, settings.glass.transparency)
         assertEquals(MotionRanges.damping.first, settings.motion.damping)
     }
 }

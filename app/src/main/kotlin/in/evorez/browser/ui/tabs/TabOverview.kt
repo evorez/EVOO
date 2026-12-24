@@ -183,8 +183,8 @@ fun TabOverview() {
                 if (visible.isEmpty()) {
                     EmptyState(
                         if (tabs.privateMode) Glyphs.Private else Glyphs.TabSquare,
-                        if (query.isNotBlank()) "No matching tabs" else if (tabs.privateMode) "No private tabs" else "No tabs",
-                        if (query.isNotBlank()) "Try another search." else if (tabs.privateMode) "What you do in private tabs isn't kept." else "Open one with the plus button.",
+                        if (query.isNotBlank()) "No matching tabs" else if (tabs.privateMode) "No stealth tabs" else "No tabs",
+                        if (query.isNotBlank()) "Try another search." else if (tabs.privateMode) "Stealth keeps its own cookies and storage, apart from Personal." else "Open one with the plus button.",
                         Modifier.align(Alignment.Center).padding(bottom = below),
                     )
                 } else {
@@ -278,12 +278,13 @@ fun TabOverview() {
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             GlassSurface(cornerRadius = 28.dp, backdrop = background, minFill = BAR_FILL) {
-                EvoIconButton(Glyphs.Plus, if (tabs.privateMode) "New private tab" else "New tab", ::newTab, size = BAR_HEIGHT)
+                EvoIconButton(Glyphs.Plus, if (tabs.privateMode) "New stealth tab" else "New tab", ::newTab, size = BAR_HEIGHT)
             }
             GlassSurface(Modifier.weight(1f), cornerRadius = 28.dp, backdrop = background, minFill = BAR_FILL) {
                 val count = tabs.normalTabs.size
                 SegmentedControl(
-                    listOf(true to "Private", false to if (count == 1) "1 tab" else "$count tabs"),
+                    // Both profiles side by side: Personal (with its tab count) and Stealth.
+                    listOf(true to "Stealth", false to if (count == 1) "Personal · 1" else "Personal · $count"),
                     tabs.privateMode, vm::setPrivateMode, Modifier.padding(4.dp), height = BAR_HEIGHT - 8.dp,
                     // White on glass over white pages would not show which one is chosen.
                     track = Color.Transparent, pane = Evo.colors.fill,
@@ -587,7 +588,7 @@ private fun OverflowSheet(state: TabsState, onRecentlyClosed: () -> Unit, onDism
             onRecentlyClosed()
         })
         ListRow(
-            if (state.privateMode) "Close all private tabs" else "Close all tabs",
+            if (state.privateMode) "Close all stealth tabs" else "Close all tabs",
             subtitle = if (state.privateMode) null else "Pinned tabs stay open",
             glyph = Glyphs.Trash,
             glyphTint = Evo.colors.danger,

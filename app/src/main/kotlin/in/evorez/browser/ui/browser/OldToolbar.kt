@@ -57,9 +57,10 @@ import kotlin.math.roundToInt
 
 /**
  * The old toolbar styles from before the island, restored from the 0.2 design: Dock is a solid
- * bar on the bottom edge, Floating is one row of glass ([Back · Shield · Address · Tabs · Menu]),
- * and Expanded puts a navigation row under a filled address. While reading, each morphs down to
- * just the site name ([OldCompactLabel]) instead of gathering into a row.
+ * bar on the bottom edge, Floating is one row of glass ([Home · Shield · Address · Tabs · Menu],
+ * sideways swipes walk the page's history instead of arrows), and Expanded puts a navigation
+ * row under a filled address. While reading, each morphs down to just the site name
+ * ([OldCompactLabel]) instead of gathering into a row.
  *
  * The old navigation row had a round + for a new tab; it is gone, as on the island — the menu
  * (•••) has New tab, and long-pressing Tabs makes one too.
@@ -182,7 +183,12 @@ internal fun OldExpandedToolbar(
     }
 }
 
-/** One row: back, protection, the address, tabs and the menu. */
+/**
+ * One row. The Floating pill leads with a single Home button in the slot the
+ * Back arrow used to hold (centred in the pill's height, like every button
+ * here); Back and Forward are a sideways swipe away — right goes back, left
+ * goes forward (see TabSwipe's history swipe). Every other style keeps arrows.
+ */
 @Composable
 private fun OldPillRow(state: ToolbarState, actions: ToolbarActions, width: Dp, filledAddress: Boolean) {
     Row(
@@ -190,7 +196,7 @@ private fun OldPillRow(state: ToolbarState, actions: ToolbarActions, width: Dp, 
         horizontalArrangement = Arrangement.spacedBy(OLD_SPACING),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        OldPillControls(state, actions, oldContentFitting(width), filledAddress)
+        OldPillControls(state, actions, oldContentFitting(width), filledAddress, floating = true)
     }
 }
 
@@ -200,8 +206,11 @@ private fun RowScope.OldPillControls(
     actions: ToolbarActions,
     content: OldContent,
     filledAddress: Boolean,
+    floating: Boolean = false,
 ) {
-    if (content != OldContent.MINIMAL) OldBackButton(state, actions)
+    if (content != OldContent.MINIMAL) {
+        if (floating) OldHomeButton(actions) else OldBackButton(state, actions)
+    }
     if (content == OldContent.FULL) OldShieldButton(state, actions)
     OldAddressField(state, actions, Modifier.weight(1f), filled = filledAddress)
     if (content != OldContent.MINIMAL) OldTabsButton(state, actions)
@@ -328,6 +337,15 @@ private fun OldAddressRow(
 private fun OldBackButton(state: ToolbarState, actions: ToolbarActions) {
     EvoIconButton(
         Glyphs.Back, "Back", actions.back, enabled = state.canGoBack, onLongClick = actions.history,
+        size = OLD_BUTTON, iconSize = OLD_ICON,
+    )
+}
+
+/** The Floating pill's single centred button: Home, where Back and Forward used to be. */
+@Composable
+private fun OldHomeButton(actions: ToolbarActions) {
+    EvoIconButton(
+        Glyphs.Home, "Home", actions.home, onLongClick = actions.history,
         size = OLD_BUTTON, iconSize = OLD_ICON,
     )
 }

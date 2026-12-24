@@ -197,10 +197,11 @@ class WebViewEngine(context: Context) : BrowserEngine {
     }
 
     internal companion object {
+        /** Ephemeral stealth profiles of older versions, deleted on startup. */
         const val PRIVATE_PREFIX = "evo-private-"
-        private var counter = 0
 
-        fun newPrivateName() = PRIVATE_PREFIX + System.currentTimeMillis() + "-" + (counter++)
+        /** The one persistent stealth profile, next to WebView's default profile. */
+        const val STEALTH_PROFILE_NAME = "evo-stealth"
 
         /**
          * Stands in for a blocked request. A frame gets an empty page, where an error would show

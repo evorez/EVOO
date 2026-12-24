@@ -39,6 +39,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -54,6 +55,7 @@ import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -122,10 +124,23 @@ class ToolbarActions(
     val hold: () -> Unit = {},
     val bookmark: () -> Unit = {},
     val pictureInPicture: () -> Unit = {},
+    /** Shares the current page; the island's trailing button. */
+    val share: () -> Unit = {},
 )
 
 /** "840 ms", or "2.4 s" once a second has passed. */
 fun formatLoadTime(millis: Long): String = if (millis < 1_000) "$millis ms" else "%.1f s".format(millis / 1000f)
+
+/**
+ * In Ghost Mode the pane is gone and only the icons and labels float over the
+ * page, so labels get a soft shadow to stay readable whatever is behind them.
+ */
+internal fun TextStyle.withGhostShadow(): TextStyle =
+    if (Evo.glass.needsTextShadow) {
+        copy(shadow = Shadow(Color.Black.copy(alpha = 0.65f), Offset(0f, 2f), 6f))
+    } else {
+        this
+    }
 
 /** Swipes follow the finger: tabs sideways, all tabs upwards, and the small toolbar downwards. */
 internal fun Modifier.toolbarGestures(swipe: ToolbarSwipe): Modifier = pointerInput(swipe) {
@@ -348,7 +363,9 @@ private fun Buttons(state: ToolbarState, actions: ToolbarActions, labels: Boolea
         BarItem("Tabs", "Tabs: ${state.tabCount} open. Long press for a new tab", labels, actions.tabs, onLongClick = actions.newTab) {
             TabCount(state, if (state.private) Evo.colors.privateAccent else it)
         }
-        BarItem("Menu", "Menu", labels, actions.menu, selected = state.menuOpen) { EvoIcon(Glyphs.Menu, null, tint = it) }
+        // The capsule's trailing slot shares the page; the round ••• bubble
+        // beside the capsule remains the main menu.
+        BarItem("Share", "Share", labels, actions.share, enabled = !state.onNewTabPage) { EvoIcon(Glyphs.Share, null, tint = it) }
     }
 }
 
