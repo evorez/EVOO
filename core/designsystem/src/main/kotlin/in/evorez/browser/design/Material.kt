@@ -61,14 +61,14 @@ fun glassStyle(glass: GlassSettings, canBlur: Boolean, highContrast: Boolean = f
             else -> 1f - transparency * 0.06f
         },
         blur = if (blurs) lerp(30.dp, 12.dp, transparency) else 0.dp,
-        saturation = if (blurs) lerp(1.8f, 1.2f, transparency) else 1f,
+        saturation = if (blurs) 1.8f + (1.2f - 1.8f) * transparency else 1f,
         tone = if (blurs) 1f - smoothstep(0.6f, 1f, transparency) else 0f,
         refraction = if (blurs) 1f else 0f,
         rim = if (solid) 0f else if (batterySaver) 0.4f else 1f,
         borderAlpha = when {
             highContrast -> 0.5f
             // As the body clears, the outline has to carry the pane's definition.
-            blurs -> lerp(0.12f, 0.3f, smoothstep(0.6f, 1f, transparency))
+            blurs -> 0.12f + (0.3f - 0.12f) * smoothstep(0.6f, 1f, transparency)
             else -> 0.12f
         },
         shadowAlpha = if (glass.shadow) 0.22f else 0f,
