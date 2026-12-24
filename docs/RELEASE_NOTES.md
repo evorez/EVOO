@@ -27,7 +27,8 @@ sites, and the built-in ad list grew.
 
 **Install:** on your phone (Android 8.0 or later), download the `.apk` file below
 and open it. Android will ask you to let your browser install unknown apps.
-**If you have an earlier EVO test build, uninstall it first.**
+If you have an earlier EVO test build, this one installs over it as an update
+and keeps your bookmarks and settings.
 
 **Tested** on Android emulators, not yet on a physical phone. See the
 [known limitations](https://github.com/evorez/EVOO/blob/{TAG}/docs/LIMITATIONS.md),

@@ -54,9 +54,9 @@ jobs:
           rm "$EVO_KEYSTORE_PATH"
       - name: Build the test release
         if: env.SIGNED != 'true'
-        run: |
-          rm -f ~/.android/debug.keystore # a new throwaway key every time
-          ./gradlew --no-configuration-cache testDebugUnitTest test assemblePreview
+        # The preview build type signs with the committed preview test key
+        # (gradle/evo-preview.p12), so test builds update over earlier test builds.
+        run: ./gradlew --no-configuration-cache testDebugUnitTest test assemblePreview
       - name: Stage the files
         run: |
           set -o pipefail
@@ -97,10 +97,9 @@ jobs:
           fingerprint=$(grep -m1 'certificate SHA-256 digest' certificate.txt | awk '{ print $NF }')
           {
             if [ "$SIGNED" != true ]; then
-              echo "> **Test build, not the final release.** It installs as a separate app and is signed with a"
-              echo "> one-off key, so a later build will not install over it: uninstall this one first, which"
-              echo "> deletes its data. To keep bookmarks and settings, export a backup before that"
-              echo "> (Settings › Backup and restore)."
+              echo "> **Test build, not the final release.** It installs as a separate app, signed with the"
+              echo "> shared preview test key, so later test builds install over it as updates and keep"
+              echo "> your bookmarks and settings."
               echo
             fi
             sed "s/{TAG}/$GITHUB_REF_NAME/g" docs/RELEASE_NOTES.md
