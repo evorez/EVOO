@@ -168,7 +168,7 @@ private fun LiveSlider(
 
 private fun percentText(value: Int) = "$value%"
 
-/** What the toolbar is made of, and which of the dock, floating and island cards it is. */
+/** What the toolbar is made of, and which shape it is: the old dock, floating and expanded, or the island. */
 @Composable
 private fun ToolbarSection(settings: BrowserSettings, update: Update, preview: Preview) {
     val glass = settings.glass
@@ -185,7 +185,7 @@ private fun ToolbarSection(settings: BrowserSettings, update: Update, preview: P
     SwitchRow("Shadow", glass.shadow, { on -> update { it.withGlass { g -> g.copy(shadow = on) } } })
     SwitchRow(
         "Minimise while scrolling", settings.minimizeToolbar, { on -> update { it.copy(minimizeToolbar = on) } },
-        subtitle = "Shrinks to one row as you scroll down, and comes back as you scroll up",
+        subtitle = "Shrinks as you scroll down, and comes back as you scroll up",
     )
     Note(
         when {
