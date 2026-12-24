@@ -22,14 +22,18 @@ encode() { sed -e 's/%/%25/g' -e 's/\r//g' | awk '{ printf "%s%%0A", $0 }'; }
 
 fail() {
   adb exec-out screencap -p > "$out/smoke-failed-api$api.png" || true
-  echo "::error title=release smoke test (API $api)::$1%0A$(adb logcat -d -v brief AndroidRuntime:E '*:S' | grep -v '^---' | tail -30 | encode)"
+  # What was on screen and on top, so a failure can be diagnosed from the
+  # annotation alone (the screenshot itself is uploaded with the job).
+  adb shell uiautomator dump /sdcard/smoke-fail.xml > /dev/null 2>&1 || true
+  echo "::error title=release smoke test (API $api)::$1%0A$(adb shell cat /sdcard/smoke-fail.xml 2>/dev/null | tr -d '\r' | head -c 3000 | encode)%0A---TOP---%0A$(adb shell dumpsys activity activities 2>/dev/null | grep -m1 ResumedActivity | encode)%0A---LOG---%0A$(adb logcat -d -v brief AndroidRuntime:E '*:S' | grep -v '^---' | tail -30 | encode)"
   exit 1
 }
 
 # Waits until the screen has [text], as the accessibility tree reports it.
 # Searches use here-strings: with pipefail, grep -q closing a pipe early would fail it.
+# Generous: shared runners boot and start apps at very varying speeds.
 shows() {
-  for _ in $(seq 1 40); do
+  for _ in $(seq 1 75); do
     adb shell uiautomator dump /sdcard/smoke.xml > /dev/null 2>&1
     grep -qF "$1" <<< "$(adb shell cat /sdcard/smoke.xml 2> /dev/null)" && return 0
     sleep 1
@@ -39,7 +43,7 @@ shows() {
 
 # Waits until the middle of the screen has the page's background colour.
 drawn() {
-  for _ in $(seq 1 20); do
+  for _ in $(seq 1 40); do
     adb exec-out screencap > "$site/screen.raw"
     python3 - "$site/screen.raw" <<'PY' && return 0
 import struct, sys

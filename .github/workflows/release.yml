@@ -88,6 +88,13 @@ jobs:
           script: |
             adb shell settings put global hide_error_dialogs 1
             bash .github/scripts/smoke.sh
+      - name: Keep the smoke screenshots
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-smoke-${{ github.ref_name }}
+          path: app/build/outputs/connected_android_test_additional_output/smoke
+          if-no-files-found: ignore
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
