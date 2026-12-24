@@ -102,6 +102,13 @@ internal class WebViewSession(
     private var mediaFrame: String? = null
     private var videoOnly = false
 
+    /**
+     * The page's JS has reported a scroll (see Scripts): from then on it is the
+     * scroll source, since it also hears nested scrollers the WebView's own
+     * scroll events miss. Reset per page, so a bridge-less page falls back.
+     */
+    private var jsScrollReported = false
+
     /** The zoom the user asked for, and the one set aside while only a video is showing. */
     private var configuredTextZoom = 100
     private var zoomBeforeVideoOnly: Int? = null
@@ -146,7 +153,9 @@ internal class WebViewSession(
         }
         webView.setOnLongClickListener { handleLongPress() }
         webView.scrollListener = { y, delta ->
-            delegate.onScroll(this, y, delta)
+            // Once the page's own scroll reporting flows it covers this too;
+            // counting both would double every delta.
+            if (!jsScrollReported) delegate.onScroll(this, y, delta)
             handler.removeCallbacks(readColors)
             handler.postDelayed(readColors, SETTLE_MILLIS)
         }
@@ -487,6 +496,16 @@ internal class WebViewSession(
             val data = message.data ?: return@addWebMessageListener
             if (data.length > 2_000) return@addWebMessageListener
             val json = runCatching { JSONObject(data) }.getOrNull() ?: return@addWebMessageListener
+            // Scroll reports ride the same bridge but are not media state; only the
+            // main frame's scrolling drives the toolbar.
+            if (json.has("scrollDelta")) {
+                if (mainFrame) {
+                    jsScrollReported = true
+                    val delta = json.optInt("scrollDelta")
+                    if (delta != 0) delegate.onScroll(this@WebViewSession, json.optInt("scrollY").coerceAtLeast(0), delta)
+                }
+                return@addWebMessageListener
+            }
             val media = MediaState(
                 playing = json.optBoolean("playing"),
                 isVideo = json.optBoolean("video"),
@@ -570,6 +589,7 @@ internal class WebViewSession(
         override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
             mediaReply = null
             mediaFrame = null
+            jsScrollReported = false
             // A new page is a page again: give it its zoom back.
             if (videoOnly) {
                 view.settings.textZoom = configuredTextZoom

@@ -1,6 +1,10 @@
 The old toolbar styles are back, sign-in with Google and Apple works on more
 sites, and the built-in ad list grew.
 
+* **Leaner island bar:** the floating capsule is icon-only now (Home, Tabs, Share)
+  with no captions under the buttons, Brave-style; Back and Forward moved into
+  the ••• menu. And shrink-on-scroll now also hears pages that scroll inside a
+  nested container (feeds and app-like pages), not just the page itself.
 * **Ghost Mode:** the Transparency slider now runs to 200%. At 100% the toolbar
   bodies are fully clear; past that the glass itself fades — blur, rim, border
   and shadow go — until at 200% only the icons and labels (with a soft shadow)
