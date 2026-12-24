@@ -13,7 +13,7 @@
 | Type | Package | Signing | Use |
 |---|---|---|---|
 | `debug` | `in.evorez.browser.debug` | debug key | development; WebView inspection enabled |
-| `preview` | `in.evorez.browser.preview` | debug key | release code (R8) for testing; published only as a marked test pre-release |
+| `preview` | `in.evorez.browser.preview` | preview test key (`gradle/evo-preview.p12`) | release code (R8) for testing; published only as a marked test pre-release; each build installs over the last |
 | `release` | `in.evorez.browser` | your key | distribution |
 
 ```sh

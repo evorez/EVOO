@@ -6,7 +6,8 @@ plugins {
     alias(libs.plugins.hilt)
 }
 
-// Release signing is read from the environment only; nothing secret lives in the repo.
+// Release signing is read from the environment only; no release secret lives in the repo.
+// The preview signing config below uses a committed, public test key on purpose.
 val releaseKeystore: String? = System.getenv("EVO_KEYSTORE_PATH")
 
 android {
@@ -18,12 +19,24 @@ android {
         applicationId = "in.evorez.browser"
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.targetSdk.get().toInt()
-        versionCode = 4
+        versionCode = 5
         versionName = "0.4.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     signingConfigs {
+        // Preview (test) builds: one permanent, public test key, so every preview APK
+        // installs as an update over the previous one instead of failing with a signing
+        // mismatch. This key signs ONLY the ".preview" application id — a separate app
+        // from the signed release — so being public costs nothing: it can never sign an
+        // update to the real app. Never use it for the release build type.
+        create("preview") {
+            storeFile = rootProject.file("gradle/evo-preview.p12")
+            storeType = "PKCS12"
+            storePassword = "evo-preview-test"
+            keyAlias = "evo-preview"
+            keyPassword = "evo-preview-test"
+        }
         if (releaseKeystore != null) {
             create("release") {
                 storeFile = file(releaseKeystore)
@@ -45,14 +58,15 @@ android {
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = signingConfigs.findByName("release")
         }
-        // Release code path (R8 + resource shrinking) signed with the debug key so it
-        // can be installed for size, startup and smoke testing. It is only ever
-        // published as a marked test pre-release (.github/workflows/release.yml).
+        // Release code path (R8 + resource shrinking) signed with the permanent preview
+        // test key so it can be installed for size, startup and smoke testing, and so
+        // each published test build updates over the last. It is only ever published as
+        // a marked test pre-release (.github/workflows/release.yml).
         create("preview") {
             initWith(getByName("release"))
             applicationIdSuffix = ".preview"
             versionNameSuffix = "-preview"
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("preview")
             matchingFallbacks += "release"
         }
     }

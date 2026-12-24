@@ -72,6 +72,8 @@ you have chosen in Android.
 ## Releases
 
 Release builds are shrunk with R8 and signed only from environment variables
-(see [BUILDING.md](BUILDING.md)); no keys are stored in the repository. The
-`preview` build type is signed with the debug key and must never be
-distributed.
+(see [BUILDING.md](BUILDING.md)); no release key is stored in the repository.
+The one exception is the `preview` build type, which signs with a committed,
+public test key (`gradle/evo-preview.p12`) so published test builds install as
+updates over earlier ones. That key only ever signs the separate `.preview`
+app id, so it can never sign an update to the real app.
