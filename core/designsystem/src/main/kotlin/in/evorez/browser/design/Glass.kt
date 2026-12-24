@@ -66,7 +66,7 @@ class Backdrop(internal val layer: GraphicsLayer) {
      * so the frosted page still refreshes, just at a few frames per second, instead
      * of copying a moving video surface into the layer sixty times a second.
      */
-    internal var recordIntervalMs: Long = 0L
+    var recordIntervalMs: Long = 0L
 
     /** Clock time of the last capture; plain field, only ever touched on the main thread. */
     internal var lastRecordUptime: Long = 0L
