@@ -2,6 +2,8 @@
 
 *Browse Evolved.*
 
+**Author:** Evorez · **Contact:** [t.me/evorezlabs](https://t.me/evorezlabs)
+
 A private Android web browser with an iOS-style glass interface, built on
 Android System WebView with Jetpack Compose.
 
