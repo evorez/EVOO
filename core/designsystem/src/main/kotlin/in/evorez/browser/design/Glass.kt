@@ -143,7 +143,10 @@ fun GlassSurface(
     val layers = if (samples) GlassLayers(rememberGraphicsLayer(), rememberGraphicsLayer(), remember { BackdropEffects() }) else null
     var position by remember { mutableStateOf(Offset.Zero) }
     // Labels over a page that isn't blurred need nearly all of the body behind them.
-    val fill = glass.fill.coerceAtLeast(if (samples) minFill else maxOf(minFill, UNBLURRED_FILL))
+    // Ghost Mode at 200% is the exception: the pane is gone on purpose, icons and
+    // all, so no floor may bring an opaque body back.
+    val fill = if (glass.fadedOut) 0f
+    else glass.fill.coerceAtLeast(if (samples) minFill else maxOf(minFill, UNBLURRED_FILL))
 
     Box(
         modifier

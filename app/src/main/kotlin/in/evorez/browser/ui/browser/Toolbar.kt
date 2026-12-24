@@ -39,6 +39,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -54,6 +55,7 @@ import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -122,10 +124,24 @@ class ToolbarActions(
     val hold: () -> Unit = {},
     val bookmark: () -> Unit = {},
     val pictureInPicture: () -> Unit = {},
+    /** Shares the current page; the island's trailing button. */
+    val share: () -> Unit = {},
 )
 
 /** "840 ms", or "2.4 s" once a second has passed. */
 fun formatLoadTime(millis: Long): String = if (millis < 1_000) "$millis ms" else "%.1f s".format(millis / 1000f)
+
+/**
+ * In Ghost Mode the pane is gone and only the icons and labels float over the
+ * page, so labels get a soft shadow to stay readable whatever is behind them.
+ */
+@Composable
+internal fun TextStyle.withGhostShadow(): TextStyle =
+    if (Evo.glass.needsTextShadow) {
+        copy(shadow = Shadow(Color.Black.copy(alpha = 0.65f), Offset(0f, 2f), 6f))
+    } else {
+        this
+    }
 
 /** Swipes follow the finger: tabs sideways, all tabs upwards, and the small toolbar downwards. */
 internal fun Modifier.toolbarGestures(swipe: ToolbarSwipe): Modifier = pointerInput(swipe) {
@@ -292,15 +308,11 @@ private fun Round(
 
 @Composable
 private fun Buttons(state: ToolbarState, actions: ToolbarActions, labels: Boolean, modifier: Modifier) {
-    // The highlighted button (Home on the start page, Menu while its sheet is
-    // open) carries a fluid bubble behind it: it stretches towards its next
-    // button while travelling, with a specular line along its top edge, and
-    // clicks a small tick into the finger as it lands.
-    val selectedIndex = when {
-        state.menuOpen -> 4
-        state.onNewTabPage -> 0
-        else -> -1
-    }
+    // The highlighted button (Home on the start page) carries a fluid bubble
+    // behind it: it stretches towards its next button while travelling, with a
+    // specular line along its top edge, and clicks a small tick into the finger
+    // as it lands.
+    val selectedIndex = if (state.onNewTabPage) 0 else -1
     val place by animateFloatAsState(
         selectedIndex.coerceAtLeast(0).toFloat(), Evo.motion.spatial(0.001f), label = "bar bubble",
     )
@@ -352,7 +364,9 @@ private fun Buttons(state: ToolbarState, actions: ToolbarActions, labels: Boolea
         BarItem("Tabs", "Tabs: ${state.tabCount} open. Long press for a new tab", labels, actions.tabs, onLongClick = actions.newTab) {
             TabCount(state, if (state.private) Evo.colors.privateAccent else it)
         }
-        BarItem("Menu", "Menu", labels, actions.menu, selected = state.menuOpen) { EvoIcon(Glyphs.Menu, null, tint = it) }
+        // The capsule's trailing slot shares the page; the round ••• bubble
+        // beside the capsule remains the main menu.
+        BarItem("Share", "Share", labels, actions.share, enabled = !state.onNewTabPage) { EvoIcon(Glyphs.Share, null, tint = it) }
     }
 }
 
@@ -385,7 +399,7 @@ private fun RowScope.BarItem(
         if (labels) {
             Spacer(Modifier.height(2.dp))
             Text(
-                label, style = Evo.type.caption.copy(fontSize = 10.sp, lineHeight = 13.sp, fontWeight = FontWeight.Medium), color = tint,
+                label, style = Evo.type.caption.copy(fontSize = 10.sp, lineHeight = 13.sp, fontWeight = FontWeight.Medium).withGhostShadow(), color = tint,
                 maxLines = 1, softWrap = false, modifier = Modifier.clearAndSetSemantics {},
             )
         }
@@ -450,7 +464,7 @@ private fun Address(state: ToolbarState, actions: ToolbarActions, roomy: Boolean
         ) {
             Text(
                 state.label.ifEmpty { if (state.private) "Search privately" else "Search or address" },
-                style = Evo.type.headline.copy(fontSize = 15.5.sp, lineHeight = 19.sp),
+                style = Evo.type.headline.copy(fontSize = 15.5.sp, lineHeight = 19.sp).withGhostShadow(),
                 color = if (state.label.isEmpty()) colors.textMuted else colors.text,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,

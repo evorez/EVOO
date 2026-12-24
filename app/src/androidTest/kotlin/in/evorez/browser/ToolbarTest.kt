@@ -170,7 +170,7 @@ class ToolbarTest : BrowserTest() {
         screenshot("27-reading")
         device.swipe(x, high, x, low, 40)
         waitFor("the toolbar to come back") {
-            compose.onAllNodesWithContentDescription("Menu").fetchSemanticsNodes().isNotEmpty()
+            compose.onAllNodesWithContentDescription("Share").fetchSemanticsNodes().isNotEmpty()
         }
     }
 
@@ -249,7 +249,9 @@ class ToolbarTest : BrowserTest() {
                 ui { container.updateSettings { it.copy(glass = look) } }
                 waitFor("the $name toolbar") { container.settings.glass == look }
                 compose.onNodeWithContentDescription("Address:", substring = true).assertExists()
-                compose.onNodeWithContentDescription("Menu").assertExists()
+                // The island capsule ends in Share; the round ••• beside it is the menu.
+                compose.onNodeWithContentDescription("Share").assertExists()
+                compose.onNodeWithContentDescription("Menu", substring = true).assertExists()
                 screenshot("29-material-$name")
             }
             // Solid shows nothing of what is behind it.
@@ -287,7 +289,10 @@ class ToolbarTest : BrowserTest() {
         waitFor("the empty star") { compose.onAllNodesWithContentDescription("Add bookmark").fetchSemanticsNodes().isNotEmpty() }
     }
 
-    private fun menuIsGone() = compose.onAllNodesWithContentDescription("Menu").fetchSemanticsNodes().isEmpty()
+    /** The shrunk toolbar has neither the old styles' Menu button nor the island's Share. */
+    private fun menuIsGone() =
+        compose.onAllNodesWithContentDescription("Menu").fetchSemanticsNodes().isEmpty() &&
+            compose.onAllNodesWithContentDescription("Share").fetchSemanticsNodes().isEmpty()
 
     private fun address() = compose.onNodeWithContentDescription("Address:", substring = true)
 

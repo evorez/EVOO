@@ -138,6 +138,42 @@ class TabReducerTest {
         assertNull(SessionCodec.decode("{not json"))
     }
 
+    @Test fun movingTabToOtherProfileBridgesAndSelects() {
+        var s = state("a", "b", "c")
+        s = TabReducer.select(s, "b", ++clock)
+        s = TabReducer.moveToOtherProfile(s, "b", ++clock)
+        val moved = s.tab("b")!!
+        assertTrue(moved.isPrivate)
+        assertNull(moved.groupId)
+        // It lands selected in the profile it moved to, and that profile is showing.
+        assertTrue(s.privateMode)
+        assertEquals("b", s.selectedPrivateId)
+        // The profile it left falls back to its most recent remaining tab.
+        assertEquals("c", s.selectedNormalId)
+        assertEquals(listOf("a", "c"), s.normalTabs.map { it.id })
+        // And back again, still the same tab, same address.
+        s = TabReducer.moveToOtherProfile(s, "b", ++clock)
+        assertFalse(s.tab("b")!!.isPrivate)
+        assertEquals("https://b.com", s.tab("b")!!.url)
+        assertFalse(s.privateMode)
+        assertEquals("b", s.selectedNormalId)
+        assertNull(s.selectedPrivateId)
+    }
+
+    @Test fun movingTabLeavesItsGroupAndForeignOpenerBehind() {
+        var s = state("a", "b")
+        s = TabReducer.open(s, tab("kid", opener = "a"))
+        val group = TabGroup("g1", "Work", 0, isPrivate = false)
+        s = TabReducer.createGroup(s, group, listOf("kid"))
+        assertEquals("g1", s.tab("kid")!!.groupId)
+        s = TabReducer.moveToOtherProfile(s, "kid", ++clock)
+        val moved = s.tab("kid")!!
+        assertTrue(moved.isPrivate)
+        assertNull(moved.groupId)
+        assertNull(moved.openerId)
+        assertTrue(s.groups.isEmpty())
+    }
+
     @Test fun suspensionKeepsSelectedAndMediaAlive() {
         val live = listOf(
             LiveSession("old", 1, selected = false),

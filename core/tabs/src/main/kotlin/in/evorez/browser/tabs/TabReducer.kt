@@ -192,6 +192,38 @@ object TabReducer {
         state.copy(tabs = state.tabs.map { if (it.id == id) it.copy(desktopMode = desktop) else it })
 
     /**
+     * Bridges a tab into the other profile. Groups belong to one profile, so the
+     * tab leaves its group behind; an opener in the old profile can't stay its
+     * opener either. The tab becomes the selected tab of the profile it lands in,
+     * and that profile becomes the visible mode.
+     */
+    fun moveToOtherProfile(state: TabsState, id: String, now: Long): TabsState {
+        val tab = state.tab(id) ?: return state
+        val targetPrivate = !tab.isPrivate
+        val openerLeavesBehind = tab.openerId != null && state.tab(tab.openerId)?.isPrivate != targetPrivate
+        val moved = tab.copy(
+            isPrivate = targetPrivate,
+            groupId = null,
+            openerId = if (openerLeavesBehind) null else tab.openerId,
+            lastActiveAt = now,
+        )
+        val tabs = sortPinnedFirst(state.tabs.map { if (it.id == id) moved else it })
+        var next = state.copy(tabs = tabs)
+        val sourceSelected = if (tab.isPrivate) next.selectedPrivateId else next.selectedNormalId
+        if (sourceSelected == id) {
+            // The moved tab counts as the other profile's now; fall back within the old one.
+            val fallback = next.tabsOf(tab.isPrivate).maxByOrNull { it.lastActiveAt }?.id
+            next = if (tab.isPrivate) next.copy(selectedPrivateId = fallback) else next.copy(selectedNormalId = fallback)
+        }
+        next = if (targetPrivate) {
+            next.copy(selectedPrivateId = id, privateMode = true)
+        } else {
+            next.copy(selectedNormalId = id, privateMode = false)
+        }
+        return pruneGroups(next)
+    }
+
+    /**
      * Enforces the configured tab limit by closing the least recently used unpinned,
      * unselected tabs of the same mode. Closed tabs remain in "recently closed".
      */

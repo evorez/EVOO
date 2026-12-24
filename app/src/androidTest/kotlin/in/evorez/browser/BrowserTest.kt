@@ -11,6 +11,7 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
@@ -209,7 +210,11 @@ abstract class BrowserTest {
     }
 
     protected fun openMenu() {
-        tapIcon("Menu")
+        // Old styles keep a plain "Menu" button; the island's menu is the round
+        // ••• bubble described "Menu. Long press for a new tab".
+        val plain = compose.onAllNodesWithContentDescription("Menu")
+        if (plain.fetchSemanticsNodes(atLeastOneRootRequired = false).isNotEmpty()) tapIcon("Menu")
+        else compose.onNodeWithContentDescription("Menu", substring = true).performClick().also { compose.waitForIdle() }
         waitForText("Privacy dashboard")
     }
 

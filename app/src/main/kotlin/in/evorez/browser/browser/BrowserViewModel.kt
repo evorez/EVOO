@@ -466,6 +466,29 @@ class BrowserViewModel @Inject constructor(
 
     fun moveTab(id: String, toIndex: Int) = mutableTabs.update { TabReducer.move(it, id, toIndex) }
 
+    /**
+     * Bridges a tab into the other profile (Personal ↔ Stealth) without loading
+     * its address from scratch: the page's saved history state is carried into a
+     * session of the new profile and restored there (back/forward list, scroll),
+     * falling back to loading the same URL if the state won't cross. Cookies,
+     * storage and cache do not cross — they belong to the profile left behind.
+     */
+    fun moveTabToOtherProfile(tabId: String) {
+        val tab = mutableTabs.value.tab(tabId) ?: return
+        val toStealth = !tab.isPrivate
+        if (toStealth && !engine.capabilities.privateProfiles) {
+            message = UiMessage("Stealth profiles aren't supported by this device's WebView")
+            return
+        }
+        val carriedState = sessions[tabId]?.saveState()
+        mutableTabs.update { TabReducer.moveToOtherProfile(it, tabId, System.currentTimeMillis()) }
+        if (carriedState != null) savedStates[tabId] = tab.url to carriedState
+        // The old session runs in the other profile's storage; it cannot stay.
+        release(tabId, keepState = false)
+        activate()
+        message = UiMessage("Moved to the ${ProfileManager.label(toStealth)} profile")
+    }
+
     fun createGroup(name: String, tabId: String, colorIndex: Int = mutableTabs.value.groups.size % 5) {
         val tab = mutableTabs.value.tab(tabId) ?: return
         val group = TabGroup(newId(), name, colorIndex, tab.isPrivate)
@@ -524,7 +547,7 @@ class BrowserViewModel @Inject constructor(
     private fun createSessionFor(tab: Tab): EngineSession? {
         if (tab.isPrivate && !engine.capabilities.privateProfiles) return null
         val policy = policyFor(tab.url)
-        val profile = if (tab.isPrivate) ProfileKind.PRIVATE else ProfileKind.NORMAL
+        val profile = ProfileManager.kind(tab.isPrivate)
         val created = engine.createSession(hostContext, profile, configFor(tab, policy), this)
         sessions[tab.id] = created
         tabIds[created] = tab.id
@@ -1248,7 +1271,7 @@ class BrowserViewModel @Inject constructor(
         val select = !settings.openLinksInBackground && session === mutableSession.value
         if (select) captureThumbnail()
         val tab = newTabModel("", opener.isPrivate, opener.id)
-        val profile = if (opener.isPrivate) ProfileKind.PRIVATE else ProfileKind.NORMAL
+        val profile = ProfileManager.kind(opener.isPrivate)
         val created = engine.createSession(hostContext, profile, configFor(tab, policy), this)
         sessions[tab.id] = created
         tabIds[created] = tab.id

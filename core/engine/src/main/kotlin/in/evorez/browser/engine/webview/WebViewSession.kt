@@ -302,13 +302,19 @@ internal class WebViewSession(
         // comes back when the small window closes.
         if (on) {
             if (zoomBeforeVideoOnly == null) zoomBeforeVideoOnly = configuredTextZoom
+            // Entering the small window: the page's text zoom must not shrink
+            // the video with the text, so pin it to 100 for the duration.
             webView.settings.textZoom = 100
         } else {
+            // Leaving restores the zoom the page was configured with.
             webView.settings.textZoom = configuredTextZoom
             zoomBeforeVideoOnly = null
         }
         webView.requestLayout()
         sendMediaCommand(if (on) "only:1" else "only:0")
+        // Stretch every video to the small window on entry (and put the page
+        // back on exit); a video inside a frame gets its frame stretched too.
+        evaluate(if (on) Scripts.PIP_ALL_ON else Scripts.PIP_ALL_OFF)
         val frame = mediaFrame
         if (!on) evaluate(Scripts.FRAME_BACK) else if (frame != null) evaluate(Scripts.frameOnly(frame))
     }

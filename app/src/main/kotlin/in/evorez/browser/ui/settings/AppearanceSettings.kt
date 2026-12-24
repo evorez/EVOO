@@ -181,6 +181,9 @@ private fun ToolbarSection(settings: BrowserSettings, update: Update, preview: P
         LiveSlider("Transparency", glass.transparency, GlassSettings.TRANSPARENCY, ::percentText, preview, update) { value ->
             withGlass { it.copy(transparency = value) }
         }
+        if (glass.ghost) {
+            Note("Ghost Mode: past 100% the glass itself fades — blur, rim, border and shadow go until only the icons remain, at 200%.")
+        }
     }
     SwitchRow("Shadow", glass.shadow, { on -> update { it.withGlass { g -> g.copy(shadow = on) } } })
     SwitchRow(

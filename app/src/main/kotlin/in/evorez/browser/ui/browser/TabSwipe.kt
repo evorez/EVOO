@@ -71,6 +71,14 @@ internal class SwipeConfig(
     val openOverview: () -> Unit,
     val collapse: () -> Unit,
     val thumbnail: (String) -> Bitmap?,
+    /**
+     * The Floating toolbar has a Home button instead of Back/Forward arrows, so
+     * a sideways swipe on it walks the page's history: right goes back, left
+     * goes forward, instead of switching tabs.
+     */
+    val historySwipe: Boolean = false,
+    val goBack: () -> Unit = {},
+    val goForward: () -> Unit = {},
 )
 
 /**
@@ -120,6 +128,9 @@ internal class TabSwipe(
         // With motion off the page stays put, but the gesture still counts and still clicks.
         val animated = motion?.enabled == true
         if (horizontal == true) {
+            // Floating style: sideways is history, decided on release. The page
+            // stays put while deciding, unlike a tab switch's preview.
+            if (config.historySwipe) return
             if (!config.swipeTabs) return
             val neighbour = neighbourFor(x)
             // Past the last tab the page resists, so the end can be felt.
@@ -147,6 +158,15 @@ internal class TabSwipe(
         if (wasHorizontal) {
             val far = abs(x) > width * COMMIT_FRACTION / config.sensitivity
             val flung = abs(velocityX) > fling && sign(velocityX) == sign(x) && abs(x) > minimum
+            if (config.historySwipe) {
+                // Right is back, left is forward — the Floating pill's arrows,
+                // moved into the swipe. A short drag does nothing.
+                if ((far || flung) && x != 0f) {
+                    if (x > 0) config.goBack() else config.goForward()
+                }
+                settleHorizontal(0f, velocityX)
+                return
+            }
             val commit = config.swipeTabs && (far || flung) && neighbourFor(x) != null
             settleHorizontal(if (commit) x else 0f, velocityX)
             return

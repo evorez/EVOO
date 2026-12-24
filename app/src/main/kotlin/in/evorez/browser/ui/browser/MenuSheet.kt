@@ -32,6 +32,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -49,9 +51,11 @@ import `in`.evorez.browser.design.GroupBreak
 import `in`.evorez.browser.design.ListRow
 import `in`.evorez.browser.design.LocalCardColor
 import `in`.evorez.browser.navigation.UrlDisplay
+import `in`.evorez.browser.dns.DnsProfiles
 import `in`.evorez.browser.ui.Screen
 import `in`.evorez.browser.ui.SiteBadge
 import `in`.evorez.browser.ui.app
+import `in`.evorez.browser.ui.settingsState
 import `in`.evorez.browser.ui.shareText
 
 @Composable
@@ -109,7 +113,7 @@ fun MenuSheet(onDismiss: () -> Unit, onFind: () -> Unit, onSite: () -> Unit) {
             ListRow(title, glyph = glyph, glyphTint = Evo.colors.text, value = value, onClick = onClick)
         }
         item("New tab", Glyphs.Plus) { run { vm.newTab(private = false) } }
-        item("New private tab", Glyphs.Private) { run { vm.newTab(private = true) } }
+        item("New stealth tab", Glyphs.Private) { run { vm.newTab(private = true) } }
         item("All tabs", Glyphs.Tabs, value = tabs.visibleTabs.size.toString()) {
             vm.captureThumbnail()
             open(Screen.Tabs)
@@ -117,6 +121,12 @@ fun MenuSheet(onDismiss: () -> Unit, onFind: () -> Unit, onSite: () -> Unit) {
         GroupBreak(12.dp)
         item("Privacy dashboard", Glyphs.ShieldCheck, value = vm.blockedOnPage().takeIf { onPage && it > 0 }?.let { "$it blocked" }) { open(Screen.Privacy) }
         item("Settings", Glyphs.Settings) { open(Screen.Settings()) }
+        // One-tap shortcuts: encrypted DNS and dark/light websites, without
+        // opening Settings. Tapping applies the choice and closes the menu.
+        ShortcutChips(
+            onDns = { id -> run { scope.container.updateSettings { it.copy(encryptedDnsProfileId = id) } } },
+            onDarkToggle = { run { scope.container.updateSettings { it.copy(websiteDarkMode = !it.websiteDarkMode) } } },
+        )
         if (onPage) {
             GroupBreak(12.dp)
             ListRow(
@@ -145,6 +155,91 @@ fun MenuSheet(onDismiss: () -> Unit, onFind: () -> Unit, onSite: () -> Unit) {
             item("Show QR code", Glyphs.QrCode) { qr = true }
         }
         if (qr) QrDialog(url) { qr = false }
+    }
+}
+
+/**
+ * One-tap shortcuts at the foot of the menu: the encrypted-DNS resolver and
+ * dark websites. Both write the same settings the Settings screens use, so
+ * live sessions reconfigure immediately (darkening) and the next loads use
+ * the new resolver.
+ */
+@Composable
+private fun ShortcutChips(onDns: (String?) -> Unit, onDarkToggle: () -> Unit) {
+    val settings = settingsState()
+    val dnsOptions = listOf(null to "Off") + listOf("cloudflare", "google", "adguard")
+        .mapNotNull { id -> DnsProfiles.builtIn.firstOrNull { it.id == id } }
+        .map { it.id to it.name }
+    Text(
+        "DNS", style = Evo.type.caption, color = Evo.colors.textMuted,
+        modifier = Modifier.padding(start = 20.dp, top = 4.dp, bottom = 8.dp),
+    )
+    Row(
+        Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        val chipWeight = Modifier.weight(1f)
+        dnsOptions.forEach { (id, name) ->
+            val chosen = settings.encryptedDnsProfileId == id
+            ShortcutChip(
+                name, chosen,
+                description = if (id == null) "DNS off" else "DNS via $name",
+                modifier = chipWeight,
+            ) { onDns(id) }
+        }
+    }
+    Text(
+        "Websites", style = Evo.type.caption, color = Evo.colors.textMuted,
+        modifier = Modifier.padding(start = 20.dp, bottom = 8.dp),
+    )
+    Row(
+        Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        val dark = settings.websiteDarkMode
+        ShortcutChip(
+            if (dark) "Dark sites" else "Light sites", dark,
+            glyph = if (dark) Glyphs.Moon else Glyphs.Sun,
+            description = if (dark) "Dark websites on. Tap for light websites" else "Light websites. Tap for dark websites",
+            modifier = Modifier.weight(1f),
+        ) { onDarkToggle() }
+    }
+}
+
+/** A tappable pill in [ShortcutChips]; the chosen one is filled with the accent. */
+@Composable
+private fun ShortcutChip(
+    label: String,
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    glyph: Glyph? = null,
+    description: String = label,
+    onClick: () -> Unit,
+) {
+    val colors = Evo.colors
+    val tint = if (selected) colors.onAccent else colors.text
+    Box(
+        modifier.clip(CircleShape)
+            .background(if (selected) colors.accent else colors.fill)
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics {
+                contentDescription = description
+                this.selected = selected
+            }
+            .padding(horizontal = 10.dp, vertical = 10.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (glyph != null) {
+                EvoIcon(glyph, null, tint = tint, size = 16.dp)
+                Spacer(Modifier.width(6.dp))
+            }
+            Text(
+                label, style = Evo.type.caption.copy(fontSize = 13.sp, lineHeight = 16.sp),
+                color = tint, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.clearAndSetSemantics {},
+            )
+        }
     }
 }
 

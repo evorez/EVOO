@@ -120,6 +120,38 @@ internal object Scripts {
     const val FRAME_BACK = "window.__evoFrame && window.__evoFrame()"
 
     /**
+     * Entering picture-in-picture: stretch every video to fill the small window.
+     * Previous inline styles are kept on [window.__evoPipAll] so leaving the
+     * small window can put the page back exactly as it was.
+     */
+    const val PIP_ALL_ON = """
+        (function(){
+          if (window.__evoPipAll) return;
+          var changed = [];
+          document.querySelectorAll('video').forEach(function(v){
+            changed.push([v, v.getAttribute('style')]);
+            v.style.setProperty('width', '100vw', 'important');
+            v.style.setProperty('height', '100vh', 'important');
+            v.style.setProperty('object-fit', 'contain', 'important');
+          });
+          if (changed.length) window.__evoPipAll = changed;
+        })()
+    """
+
+    /** Leaving picture-in-picture: undo [PIP_ALL_ON]. */
+    const val PIP_ALL_OFF = """
+        (function(){
+          var changed = window.__evoPipAll;
+          if (!changed) return;
+          while (changed.length) {
+            var past = changed.pop();
+            if (past[1] === null) past[0].removeAttribute('style'); else past[0].setAttribute('style', past[1]);
+          }
+          delete window.__evoPipAll;
+        })()
+    """
+
+    /**
      * The colours the page shows along its top and bottom edges, as "top|bottom". An edge that
      * shows a picture is left empty, except that the top then falls back on the page's theme-color.
      */

@@ -194,7 +194,14 @@ class MainActivity : FragmentActivity(), ActivityBridge {
         if (!hasPip) return
         val media = videoSession?.state?.value?.media ?: return
         val entered = runCatching { enterPictureInPictureMode(pipParams(media.width, media.height, media.playing).build()) }
-        if (entered.getOrDefault(false) != true) viewModel.message = UiMessage("Allow picture-in-picture for EVO in Android's settings")
+        if (entered.getOrDefault(false) != true) {
+            viewModel.message = UiMessage("Allow picture-in-picture for EVO in Android's settings")
+            return
+        }
+        // The small window is entered: pin the page zoom to 100 and stretch the
+        // video to fill it. onPictureInPictureModeChanged(false) restores both.
+        // A video already in full screen has the window to itself and needs none.
+        if (viewModel.fullscreen == null) videoSession?.setVideoOnly(true)
     }
 
     private fun pipParams(width: Int, height: Int, playing: Boolean): PictureInPictureParams.Builder {

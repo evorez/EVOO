@@ -57,9 +57,10 @@ import kotlin.math.roundToInt
 
 /**
  * The old toolbar styles from before the island, restored from the 0.2 design: Dock is a solid
- * bar on the bottom edge, Floating is one row of glass ([Back · Shield · Address · Tabs · Menu]),
- * and Expanded puts a navigation row under a filled address. While reading, each morphs down to
- * just the site name ([OldCompactLabel]) instead of gathering into a row.
+ * bar on the bottom edge, Floating is one row of glass ([Home · Shield · Address · Tabs · Menu],
+ * sideways swipes walk the page's history instead of arrows), and Expanded puts a navigation
+ * row under a filled address. While reading, each morphs down to just the site name
+ * ([OldCompactLabel]) instead of gathering into a row.
  *
  * The old navigation row had a round + for a new tab; it is gone, as on the island — the menu
  * (•••) has New tab, and long-pressing Tabs makes one too.
@@ -182,7 +183,12 @@ internal fun OldExpandedToolbar(
     }
 }
 
-/** One row: back, protection, the address, tabs and the menu. */
+/**
+ * One row. The Floating pill leads with a single Home button in the slot the
+ * Back arrow used to hold (centred in the pill's height, like every button
+ * here); Back and Forward are a sideways swipe away — right goes back, left
+ * goes forward (see TabSwipe's history swipe). Every other style keeps arrows.
+ */
 @Composable
 private fun OldPillRow(state: ToolbarState, actions: ToolbarActions, width: Dp, filledAddress: Boolean) {
     Row(
@@ -190,7 +196,7 @@ private fun OldPillRow(state: ToolbarState, actions: ToolbarActions, width: Dp, 
         horizontalArrangement = Arrangement.spacedBy(OLD_SPACING),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        OldPillControls(state, actions, oldContentFitting(width), filledAddress)
+        OldPillControls(state, actions, oldContentFitting(width), filledAddress, floating = true)
     }
 }
 
@@ -200,8 +206,11 @@ private fun RowScope.OldPillControls(
     actions: ToolbarActions,
     content: OldContent,
     filledAddress: Boolean,
+    floating: Boolean = false,
 ) {
-    if (content != OldContent.MINIMAL) OldBackButton(state, actions)
+    if (content != OldContent.MINIMAL) {
+        if (floating) OldHomeButton(actions) else OldBackButton(state, actions)
+    }
     if (content == OldContent.FULL) OldShieldButton(state, actions)
     OldAddressField(state, actions, Modifier.weight(1f), filled = filledAddress)
     if (content != OldContent.MINIMAL) OldTabsButton(state, actions)
@@ -257,7 +266,9 @@ private fun OldAddressRow(
     val button = min(40.dp, minHeight)
     Row(
         Modifier.fillMaxWidth().clip(CircleShape)
-            .then(if (filled) Modifier.background(colors.fill) else Modifier)
+            // The filled address is a tint over the glass; at full transparency
+            // and in Ghost Mode it must vanish with the rest of the pane.
+            .then(if (filled && Evo.glass.fill > 0.02f) Modifier.background(colors.fill) else Modifier)
             .then(if (state.private) Modifier.border(1.dp, colors.privateAccent.copy(alpha = 0.55f), CircleShape) else Modifier)
             .defaultMinSize(minHeight = minHeight),
         verticalAlignment = Alignment.CenterVertically,
@@ -330,6 +341,15 @@ private fun OldBackButton(state: ToolbarState, actions: ToolbarActions) {
     )
 }
 
+/** The Floating pill's single centred button: Home, where Back and Forward used to be. */
+@Composable
+private fun OldHomeButton(actions: ToolbarActions) {
+    EvoIconButton(
+        Glyphs.Home, "Home", actions.home, onLongClick = actions.history,
+        size = OLD_BUTTON, iconSize = OLD_ICON,
+    )
+}
+
 @Composable
 private fun OldMenuButton(actions: ToolbarActions) {
     // Glyphs.Menu is the horizontal •••.
@@ -393,7 +413,7 @@ private fun OldCompactLabel(state: ToolbarState, onExpand: () -> Unit) {
         }
         Text(
             state.label,
-            style = Evo.type.caption, color = Evo.colors.text, maxLines = 1,
+            style = Evo.type.caption.withGhostShadow(), color = Evo.colors.text, maxLines = 1,
             overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 220.dp),
         )
     }

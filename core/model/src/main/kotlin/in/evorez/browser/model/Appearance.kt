@@ -10,14 +10,21 @@ import kotlinx.serialization.Serializable
 data class GlassSettings(
     /** Neither blurred nor see-through; [transparency] then has no effect. */
     val solid: Boolean = false,
-    /** How much of the page shows through the glass, in percent. */
+    /**
+     * How much of the page shows through the glass, in percent. 0–100 goes from
+     * solid to clear glass; past 100% is Ghost Mode, where the glass itself
+     * (blur, rim, border, shadow) fades away until only the icons remain.
+     */
     val transparency: Int = 60,
     val shadow: Boolean = true,
 ) {
+    /** Ghost Mode: beyond fully transparent, the pane itself disappears. */
+    val ghost: Boolean get() = transparency > 100
+
     fun sanitized() = copy(transparency = transparency.coerceIn(TRANSPARENCY))
 
     companion object {
-        val TRANSPARENCY = 0..100
+        val TRANSPARENCY = 0..200
     }
 }
 
