@@ -25,7 +25,7 @@ fail() {
   # What was on screen and on top, so a failure can be diagnosed from the
   # annotation alone (the screenshot itself is uploaded with the job).
   adb shell uiautomator dump /sdcard/smoke-fail.xml > /dev/null 2>&1 || true
-  echo "::error title=release smoke test (API $api)::$1%0A$(adb shell cat /sdcard/smoke-fail.xml 2>/dev/null | tr -d '\r' | head -c 3000 | encode)%0A---TOP---%0A$(adb shell dumpsys activity activities 2>/dev/null | grep -m1 ResumedActivity | encode)%0A---LOG---%0A$(adb logcat -d -v brief AndroidRuntime:E DEBUG:F libc:F '*:S' | grep -v '^---' | tail -40 | encode)"
+  echo "::error title=release smoke test (API $api)::$1%0A$(adb shell cat /sdcard/smoke-fail.xml 2>/dev/null | tr -d '\r' | head -c 2500 | encode)%0A---TOP---%0A$(adb shell dumpsys activity activities 2>/dev/null | grep -m1 ResumedActivity | encode)%0A---EXIT---%0A$(adb shell dumpsys activity exit-info "$package" 2>/dev/null | head -30 | encode)%0A---LOG---%0A$(adb logcat -d -v brief AndroidRuntime:E ActivityManager:E lowmemorykiller:E libc:E DEBUG:E '*:S' | grep -v '^---' | tail -40 | encode)"
   exit 1
 }
 
