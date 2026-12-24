@@ -1,0 +1,658 @@
+package `in`.evorez.browser.ui.tabs
+
+import android.graphics.Bitmap
+import androidx.compose.animation.core.animate
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import `in`.evorez.browser.design.BarButton
+import `in`.evorez.browser.design.ButtonEmphasis
+import `in`.evorez.browser.design.EmptyState
+import `in`.evorez.browser.design.Evo
+import `in`.evorez.browser.design.EvoButton
+import `in`.evorez.browser.design.EvoDialog
+import `in`.evorez.browser.design.EvoIcon
+import `in`.evorez.browser.design.EvoIconButton
+import `in`.evorez.browser.design.EvoSheet
+import `in`.evorez.browser.design.EvoTextField
+import `in`.evorez.browser.design.GlassSurface
+import `in`.evorez.browser.design.Glyphs
+import `in`.evorez.browser.design.GroupBreak
+import `in`.evorez.browser.design.GroupedItem
+import `in`.evorez.browser.design.LEADING_INSET
+import `in`.evorez.browser.design.LEADING_SIZE
+import `in`.evorez.browser.design.ListRow
+import `in`.evorez.browser.design.SectionHeader
+import `in`.evorez.browser.design.SegmentedControl
+import `in`.evorez.browser.design.backdropSource
+import `in`.evorez.browser.design.rememberBackdrop
+import `in`.evorez.browser.model.HomeBackdrop
+import `in`.evorez.browser.model.TabOverviewStyle
+import `in`.evorez.browser.navigation.UrlDisplay
+import `in`.evorez.browser.tabs.Tab
+import `in`.evorez.browser.tabs.TabGroup
+import `in`.evorez.browser.tabs.TabsState
+import `in`.evorez.browser.ui.AppMark
+import `in`.evorez.browser.ui.SiteBadge
+import `in`.evorez.browser.ui.app
+import `in`.evorez.browser.ui.browser.homeBackdrop
+import `in`.evorez.browser.ui.copyText
+import `in`.evorez.browser.ui.formatRelative
+import `in`.evorez.browser.ui.settingsState
+import `in`.evorez.browser.ui.shareText
+import kotlin.math.abs
+import kotlin.math.min
+import kotlin.math.sign
+
+private val GroupColors = listOf(Color(0xFF4F7DF3), Color(0xFF9B6BE8), Color(0xFFE05C6E), Color(0xFF2FAE7A), Color(0xFFD59A2A), Color(0xFF2BA7B8), Color(0xFFE07A3F), Color(0xFF7C8494))
+
+private val GroupColorNames = listOf("Blue", "Violet", "Red", "Green", "Amber", "Teal", "Orange", "Grey")
+
+private val BAR_HEIGHT = 50.dp
+
+/** The bar lies over pictures of pages, which would show through the words on it. */
+private const val BAR_FILL = 0.6f
+
+private sealed interface Entry {
+    data class Header(val group: TabGroup, val count: Int) : Entry
+    data class Item(val tab: Tab) : Entry
+}
+
+/** Groups are kept contiguous by the reducer, so a header goes before each group's first tab. */
+private fun entries(tabs: List<Tab>, state: TabsState): List<Entry> = buildList {
+    var lastGroup: String? = null
+    for (tab in tabs) {
+        val group = state.groups.firstOrNull { it.id == tab.groupId }
+        if (group != null && group.id != lastGroup) add(Entry.Header(group, tabs.count { it.groupId == group.id }))
+        lastGroup = group?.id
+        add(Entry.Item(tab))
+    }
+}
+
+@Composable
+fun TabOverview() {
+    val scope = app
+    val vm = scope.vm
+    val settings = settingsState()
+    val tabs by vm.tabs.collectAsStateWithLifecycle()
+    var query by rememberSaveable { mutableStateOf("") }
+    var actionsFor by remember { mutableStateOf<String?>(null) }
+    var overflow by remember { mutableStateOf(false) }
+    var recentlyClosed by remember { mutableStateOf(false) }
+    var editingGroup by remember { mutableStateOf<TabGroup?>(null) }
+
+    val visible = tabs.visibleTabs.filter {
+        query.isBlank() || it.title.contains(query.trim(), true) || it.url.contains(query.trim(), true)
+    }
+
+    fun open(tab: Tab) {
+        vm.select(tab.id)
+        scope.nav.back()
+    }
+
+    fun close(tab: Tab) = vm.closeTab(tab.id)
+
+    fun newTab() {
+        vm.newTab(private = tabs.privateMode)
+        scope.nav.back()
+    }
+
+    val background = rememberBackdrop()
+    // The last row of tabs can be scrolled clear of the bar that floats over them.
+    val below = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + BAR_HEIGHT + 32.dp
+    Box(Modifier.fillMaxSize().background(Evo.colors.background)) {
+        Column(Modifier.fillMaxSize().backdropSource(background).background(Evo.colors.background).statusBarsPadding()) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                EvoTextField(query, { query = it }, "Search tabs", Modifier.weight(1f), glyph = Glyphs.Search)
+                Spacer(Modifier.width(10.dp))
+                BarButton(Glyphs.More, "Tab options", { overflow = true })
+            }
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                if (visible.isEmpty()) {
+                    EmptyState(
+                        if (tabs.privateMode) Glyphs.Private else Glyphs.TabSquare,
+                        if (query.isNotBlank()) "No matching tabs" else if (tabs.privateMode) "No private tabs" else "No tabs",
+                        if (query.isNotBlank()) "Try another search." else if (tabs.privateMode) "What you do in private tabs isn't kept." else "Open one with the plus button.",
+                        Modifier.align(Alignment.Center).padding(bottom = below),
+                    )
+                } else {
+                    val list = entries(visible, tabs)
+                    when (settings.tabOverviewStyle) {
+                        TabOverviewStyle.GRID -> {
+                            val selectedIndex = list.indexOfFirst { it is Entry.Item && it.tab.id == tabs.selectedId }
+                            val grid = rememberLazyGridState(initialFirstVisibleItemIndex = (selectedIndex - 2).coerceAtLeast(0))
+                            LazyVerticalGrid(
+                                columns = GridCells.Adaptive(160.dp),
+                                state = grid,
+                                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = below),
+                                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(18.dp),
+                            ) {
+                                items(
+                                    list.size,
+                                    key = { i -> list[i].let { if (it is Entry.Header) "g" + it.group.id else (it as Entry.Item).tab.id } },
+                                    span = { i -> if (list[i] is Entry.Header) GridItemSpan(maxLineSpan) else GridItemSpan(1) },
+                                ) { i ->
+                                    when (val entry = list[i]) {
+                                        is Entry.Header -> GroupHeader(entry) { editingGroup = entry.group }
+                                        is Entry.Item -> TabCard(
+                                            entry.tab, entry.tab.id == tabs.selectedId, vm.thumbnails[entry.tab.id],
+                                            groupColor(tabs, entry.tab),
+                                            onOpen = { open(entry.tab) }, onClose = { close(entry.tab) },
+                                            onActions = { actionsFor = entry.tab.id },
+                                            modifier = Modifier.animateItem(),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        TabOverviewStyle.LIST -> {
+                            val state = rememberLazyListState()
+                            LazyColumn(state = state, contentPadding = PaddingValues(top = 8.dp, bottom = below)) {
+                                items(list.size, key = { i -> list[i].let { if (it is Entry.Header) "g" + it.group.id else (it as Entry.Item).tab.id } }) { i ->
+                                    when (val entry = list[i]) {
+                                        is Entry.Header -> GroupHeader(entry, Modifier.padding(horizontal = 16.dp).padding(top = 8.dp)) { editingGroup = entry.group }
+                                        is Entry.Item -> TabRow(
+                                            // A header starts another card.
+                                            first = i == 0 || list[i - 1] is Entry.Header,
+                                            last = i == list.lastIndex || list[i + 1] is Entry.Header,
+                                            entry.tab, entry.tab.id == tabs.selectedId, groupColor(tabs, entry.tab),
+                                            onOpen = { open(entry.tab) }, onClose = { close(entry.tab) },
+                                            onActions = { actionsFor = entry.tab.id },
+                                            modifier = Modifier.animateItem(),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        TabOverviewStyle.CAROUSEL -> {
+                            val pager = rememberPagerState(
+                                initialPage = visible.indexOfFirst { it.id == tabs.selectedId }.coerceAtLeast(0),
+                            ) { visible.size }
+                            HorizontalPager(
+                                pager,
+                                // Keyed by tab, so a card swiped away doesn't pass its offset to the next one.
+                                key = { visible.getOrNull(it)?.id ?: it },
+                                contentPadding = PaddingValues(horizontal = 56.dp),
+                                pageSpacing = 18.dp,
+                                modifier = Modifier.fillMaxSize().padding(bottom = below),
+                            ) { page ->
+                                val tab = visible.getOrNull(page) ?: return@HorizontalPager
+                                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                    TabCard(
+                                        tab, tab.id == tabs.selectedId, vm.thumbnails[tab.id], groupColor(tabs, tab),
+                                        onOpen = { open(tab) }, onClose = { close(tab) }, onActions = { actionsFor = tab.id },
+                                        swipeVertically = true,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        Row(
+            Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(horizontal = 16.dp, vertical = 10.dp)
+                .widthIn(max = 520.dp).fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            GlassSurface(cornerRadius = 28.dp, backdrop = background, minFill = BAR_FILL) {
+                EvoIconButton(Glyphs.Plus, if (tabs.privateMode) "New private tab" else "New tab", ::newTab, size = BAR_HEIGHT)
+            }
+            GlassSurface(Modifier.weight(1f), cornerRadius = 28.dp, backdrop = background, minFill = BAR_FILL) {
+                val count = tabs.normalTabs.size
+                SegmentedControl(
+                    listOf(true to "Private", false to if (count == 1) "1 tab" else "$count tabs"),
+                    tabs.privateMode, vm::setPrivateMode, Modifier.padding(4.dp), height = BAR_HEIGHT - 8.dp,
+                    // White on glass over white pages would not show which one is chosen.
+                    track = Color.Transparent, pane = Evo.colors.fill,
+                )
+            }
+            GlassSurface(cornerRadius = 28.dp, backdrop = background, minFill = BAR_FILL) {
+                Box(
+                    Modifier.height(BAR_HEIGHT).clickable(role = Role.Button) { scope.nav.back() }.padding(horizontal = 18.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text("Done", style = Evo.type.headline, color = if (tabs.privateMode) Evo.colors.privateAccent else Evo.colors.accent)
+                }
+            }
+        }
+    }
+
+    actionsFor?.let { id -> TabActions(tabs, id, onDismiss = { actionsFor = null }) }
+    if (overflow) {
+        OverflowSheet(tabs, onRecentlyClosed = { recentlyClosed = true }, onDismiss = { overflow = false })
+    }
+    if (recentlyClosed) RecentlyClosedSheet(tabs) { recentlyClosed = false }
+    editingGroup?.let { group -> GroupDialog(group) { editingGroup = null } }
+}
+
+private fun groupColor(state: TabsState, tab: Tab): Color? =
+    state.groups.firstOrNull { it.id == tab.groupId }?.let { GroupColors[it.colorIndex.mod(GroupColors.size)] }
+
+@Composable
+private fun GroupHeader(entry: Entry.Header, modifier: Modifier = Modifier, onEdit: () -> Unit) {
+    Row(modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(10.dp).clip(CircleShape).background(GroupColors[entry.group.colorIndex.mod(GroupColors.size)]))
+        Spacer(Modifier.width(8.dp))
+        Text(
+            "${entry.group.name} · ${entry.count}", style = Evo.type.headline, color = Evo.colors.text,
+            modifier = Modifier.weight(1f).semantics { heading() },
+        )
+        EvoIconButton(Glyphs.Edit, "Edit group ${entry.group.name}", onEdit, iconSize = 16.dp)
+    }
+}
+
+/** Swipe a card sideways (or up, in the carousel) to close it. */
+@Composable
+private fun Swipeable(vertical: Boolean, onClose: () -> Unit, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    var offset by remember { mutableFloatStateOf(0f) }
+    var size by remember { mutableIntStateOf(1) }
+    val motion = Evo.motion
+    val haptics = LocalHapticFeedback.current
+    val enabled = settingsState().haptics
+    val density = LocalDensity.current
+    val state = rememberDraggableState { delta ->
+        offset = if (vertical) (offset + delta).coerceAtMost(0f) else offset + delta
+    }
+    Box(
+        modifier
+            .onSizeChanged { size = if (vertical) it.height else it.width }
+            .draggable(
+                state,
+                if (vertical) Orientation.Vertical else Orientation.Horizontal,
+                onDragStopped = { velocity ->
+                    // Far enough, or flung the same way (not back towards the start).
+                    val (far, fling) = with(density) {
+                        min(size * 0.45f, 140.dp.toPx()) / motion.sensitivity to 800.dp.toPx() / motion.sensitivity
+                    }
+                    if (abs(offset) > far || abs(velocity) > fling && velocity * offset > 0) {
+                        if (enabled) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        animate(offset, sign(offset) * size * 1.5f, velocity, motion.effects()) { value, _ -> offset = value }
+                        onClose()
+                    } else {
+                        animate(offset, 0f, velocity, motion.spatial(0.5f)) { value, _ -> offset = value }
+                    }
+                },
+            )
+            .graphicsLayer {
+                if (vertical) translationY = offset else translationX = offset
+                alpha = 1f - (abs(offset) / size).coerceIn(0f, 0.7f)
+            },
+    ) {
+        content()
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun TabCard(
+    tab: Tab,
+    selected: Boolean,
+    thumbnail: Bitmap?,
+    groupColor: Color?,
+    onOpen: () -> Unit,
+    onClose: () -> Unit,
+    onActions: () -> Unit,
+    modifier: Modifier = Modifier,
+    swipeVertically: Boolean = false,
+) {
+    val title = UrlDisplay.titleOr(tab.title, tab.url)
+    val newTab = UrlDisplay.isNewTab(tab.url)
+    val shape = RoundedCornerShape(24.dp)
+    val colors = Evo.colors
+    val ring = if (selected) (if (tab.isPrivate) colors.privateAccent else colors.accent) else groupColor
+    Swipeable(swipeVertically, onClose, modifier) {
+        Column(
+            Modifier
+                .combinedClickable(
+                    interactionSource = null, indication = null,
+                    role = Role.Button, onClick = onOpen, onLongClick = onActions, onLongClickLabel = "Tab actions",
+                )
+                .semantics {
+                    this.selected = selected
+                    contentDescription = title
+                    customActions = listOf(CustomAccessibilityAction("Close tab") { onClose(); true })
+                },
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Box(
+                Modifier
+                    .then(if (ring != null) Modifier.border(2.5.dp, ring, RoundedCornerShape(28.dp)) else Modifier)
+                    .padding(4.dp)
+                    .shadow(if (colors.isDark) 0.dp else 6.dp, shape, ambientColor = Color.Black.copy(alpha = 0.3f), spotColor = Color.Black.copy(alpha = 0.3f))
+                    .clip(shape)
+                    .background(colors.surface)
+                    .fillMaxWidth()
+                    .aspectRatio(0.76f),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (thumbnail != null) {
+                    Image(
+                        thumbnail.asImageBitmap(), contentDescription = null, contentScale = ContentScale.Crop,
+                        alignment = Alignment.TopCenter, modifier = Modifier.fillMaxSize(),
+                    )
+                } else if (newTab) {
+                    val backdrop = if (tab.isPrivate) HomeBackdrop.PLAIN else settingsState().homeBackdrop
+                    Box(Modifier.fillMaxSize().homeBackdrop(backdrop, colors), contentAlignment = Alignment.Center) { AppMark(52.dp) }
+                } else {
+                    SiteBadge(tab.url, title, size = 56.dp)
+                }
+                Box(
+                    Modifier.align(Alignment.TopEnd).size(44.dp).clip(CircleShape)
+                        .clickable(role = Role.Button, onClick = onClose).semantics { contentDescription = "Close $title" },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(Modifier.size(26.dp).background(Color.Black.copy(alpha = 0.42f), CircleShape), contentAlignment = Alignment.Center) {
+                        EvoIcon(Glyphs.Close, null, tint = Color.White, size = 13.dp)
+                    }
+                }
+            }
+            Spacer(Modifier.height(5.dp))
+            Row(Modifier.padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (tab.pinned) EvoIcon(Glyphs.Pin, "Pinned", tint = colors.accent, size = 14.dp)
+                else if (!newTab) SiteBadge(tab.url, title, size = 16.dp)
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    title, style = Evo.type.caption.copy(fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium),
+                    color = colors.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TabRow(
+    first: Boolean,
+    last: Boolean,
+    tab: Tab,
+    selected: Boolean,
+    groupColor: Color?,
+    onOpen: () -> Unit,
+    onClose: () -> Unit,
+    onActions: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val title = UrlDisplay.titleOr(tab.title, tab.url)
+    Swipeable(false, onClose, modifier) {
+        GroupedItem(if (first) 0 else 1, if (last) (if (first) 1 else 2) else 3, separatorInset = LEADING_INSET) {
+            ListRow(
+                title,
+                Modifier.semantics { this.selected = selected },
+                subtitle = UrlDisplay.hostLabel(tab.url),
+                titleColor = if (selected) (if (tab.isPrivate) Evo.colors.privateAccent else Evo.colors.accent) else Evo.colors.text,
+                leading = {
+                    if (UrlDisplay.isNewTab(tab.url)) AppMark(LEADING_SIZE) else SiteBadge(tab.url, title, size = LEADING_SIZE)
+                },
+                onClick = onOpen,
+                onLongClick = onActions,
+                trailing = {
+                    if (tab.pinned) EvoIcon(Glyphs.Pin, "Pinned", tint = Evo.colors.accent, size = 14.dp)
+                    if (groupColor != null) {
+                        Spacer(Modifier.width(8.dp))
+                        Box(Modifier.size(9.dp).clip(CircleShape).background(groupColor))
+                    }
+                    EvoIconButton(Glyphs.Close, "Close $title", onClose, iconSize = 15.dp, tint = Evo.colors.textMuted)
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun TabActions(state: TabsState, id: String, onDismiss: () -> Unit) {
+    val scope = app
+    val vm = scope.vm
+    val tab = state.tab(id) ?: return
+    val context = scope.activity
+    var naming by remember { mutableStateOf(false) }
+    val mode = state.tabsOf(tab.isPrivate)
+    val index = mode.indexOfFirst { it.id == id }
+    val web = !UrlDisplay.isNewTab(tab.url)
+    if (naming) {
+        NameDialog("New group", "", onDismiss = onDismiss) { name ->
+            vm.createGroup(name, id)
+            onDismiss()
+        }
+        return
+    }
+    EvoSheet(UrlDisplay.titleOr(tab.title, tab.url), onDismiss) { dismiss ->
+        fun run(action: () -> Unit) {
+            action()
+            dismiss()
+        }
+        TabPeek(tab, vm.thumbnails[id], suspended = vm.isSuspended(tab)) {
+            run {
+                vm.select(id)
+                scope.nav.back()
+            }
+        }
+        ListRow(if (tab.pinned) "Unpin tab" else "Pin tab", glyph = Glyphs.Pin, onClick = { run { vm.setPinned(id, !tab.pinned) } })
+        ListRow("Duplicate", glyph = Glyphs.Copy, onClick = { run { vm.duplicate(id) } })
+        if (index > 0) ListRow("Move earlier", glyph = Glyphs.Up, onClick = { run { vm.moveTab(id, index - 1) } })
+        if (index < mode.lastIndex) ListRow("Move later", glyph = Glyphs.Down, onClick = { run { vm.moveTab(id, index + 1) } })
+        GroupBreak(12.dp)
+        if (!tab.pinned) {
+            state.groups.filter { it.isPrivate == tab.isPrivate && it.id != tab.groupId }.forEach { group ->
+                ListRow("Add to ${group.name}", glyph = Glyphs.Grid, onClick = { run { vm.setGroup(id, group.id) } })
+            }
+            ListRow("Add to new group", glyph = Glyphs.Grid, onClick = { naming = true })
+            if (tab.groupId != null) ListRow("Remove from group", glyph = Glyphs.Close, onClick = { run { vm.setGroup(id, null) } })
+        }
+        if (web) {
+            GroupBreak(12.dp)
+            ListRow("Share", glyph = Glyphs.Share, onClick = { run { context.shareText(tab.url, tab.title) } })
+            ListRow("Copy address", glyph = Glyphs.Copy, onClick = { run { context.copyText("Link", tab.url, sensitive = tab.isPrivate) } })
+        }
+        GroupBreak(12.dp)
+        if (mode.size > 1) ListRow("Close other tabs", glyph = Glyphs.Trash, onClick = { run { vm.closeOthers(id) } })
+        ListRow("Close tab", glyph = Glyphs.Close, glyphTint = Evo.colors.danger, titleColor = Evo.colors.danger, onClick = { run { vm.closeTab(id) } })
+    }
+}
+
+/** A closer look at a tab without leaving the one that is open. */
+@Composable
+private fun TabPeek(tab: Tab, thumbnail: Bitmap?, suspended: Boolean, onOpen: () -> Unit) {
+    val title = UrlDisplay.titleOr(tab.title, tab.url)
+    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 10.dp)) {
+        Text(title, style = Evo.type.title, color = Evo.colors.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(
+            UrlDisplay.hostLabel(tab.url).ifEmpty { "New tab" } + if (suspended) "  ·  asleep, loads when opened" else "",
+            style = Evo.type.caption, color = Evo.colors.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
+        if (thumbnail != null) {
+            Spacer(Modifier.height(10.dp))
+            Image(
+                thumbnail.asImageBitmap(), contentDescription = "Preview of $title", contentScale = ContentScale.Crop, alignment = Alignment.TopCenter,
+                modifier = Modifier.fillMaxWidth().height(230.dp).clip(RoundedCornerShape(20.dp))
+                    .border(1.dp, Evo.colors.outline, RoundedCornerShape(20.dp))
+                    .clickable(role = Role.Button, onClickLabel = "Open tab", onClick = onOpen),
+            )
+        }
+    }
+}
+
+@Composable
+private fun OverflowSheet(state: TabsState, onRecentlyClosed: () -> Unit, onDismiss: () -> Unit) {
+    val scope = app
+    val vm = scope.vm
+    val settings = settingsState()
+    EvoSheet("Tabs", onDismiss) { dismiss ->
+        SegmentedControl(
+            TabOverviewStyle.entries.map { style -> style to style.name.lowercase().replaceFirstChar { it.uppercase() } },
+            settings.tabOverviewStyle, { style -> scope.container.updateSettings { it.copy(tabOverviewStyle = style) } },
+            Modifier.padding(horizontal = 16.dp),
+        )
+        GroupBreak(16.dp)
+        ListRow("Recently closed", glyph = Glyphs.History, enabled = state.recentlyClosed.isNotEmpty(), onClick = {
+            dismiss()
+            onRecentlyClosed()
+        })
+        ListRow(
+            if (state.privateMode) "Close all private tabs" else "Close all tabs",
+            subtitle = if (state.privateMode) null else "Pinned tabs stay open",
+            glyph = Glyphs.Trash,
+            glyphTint = Evo.colors.danger,
+            titleColor = Evo.colors.danger,
+            enabled = state.visibleTabs.isNotEmpty(),
+            onClick = {
+                vm.closeAll(state.privateMode)
+                dismiss()
+            },
+        )
+    }
+}
+
+@Composable
+private fun RecentlyClosedSheet(state: TabsState, onDismiss: () -> Unit) {
+    val scope = app
+    val vm = scope.vm
+    EvoSheet("Recently closed", onDismiss) { dismiss ->
+        SectionHeader("Recently closed")
+        val closed = state.recentlyClosed.filter { !it.tab.isPrivate }.take(30)
+        if (closed.isEmpty()) {
+            Text("Nothing here yet.", style = Evo.type.body, color = Evo.colors.textMuted, modifier = Modifier.padding(20.dp))
+        }
+        closed.forEach { item ->
+            ListRow(
+                UrlDisplay.titleOr(item.tab.title, item.tab.url),
+                subtitle = formatRelative(item.closedAt) + "  ·  " + UrlDisplay.hostLabel(item.tab.url),
+                onClick = {
+                    vm.reopenClosed(item.tab.id)
+                    dismiss()
+                    scope.nav.back()
+                },
+                leading = { SiteBadge(item.tab.url, item.tab.title, size = LEADING_SIZE) },
+            )
+        }
+        if (closed.isNotEmpty()) {
+            GroupBreak(12.dp)
+            ListRow("Clear list", titleColor = Evo.colors.danger, onClick = { vm.clearRecentlyClosed(); dismiss() })
+        }
+    }
+}
+
+@Composable
+private fun GroupDialog(group: TabGroup, onDismiss: () -> Unit) {
+    val vm = app.vm
+    var name by remember(group.id) { mutableStateOf(group.name) }
+    var color by remember(group.id) { mutableIntStateOf(group.colorIndex.mod(GroupColors.size)) }
+    EvoDialog(
+        title = "Edit group",
+        onDismiss = onDismiss,
+        confirmText = "Save",
+        onConfirm = {
+            if (name.isNotBlank()) vm.renameGroup(group.id, name.trim())
+            vm.recolorGroup(group.id, color)
+            onDismiss()
+        },
+    ) {
+        EvoTextField(name, { name = it }, "Group name")
+        Spacer(Modifier.height(14.dp))
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            GroupColors.forEachIndexed { index, shade ->
+                Box(
+                    Modifier.size(38.dp).clip(CircleShape)
+                        .border(2.dp, if (index == color) Evo.colors.text else Color.Transparent, CircleShape)
+                        .padding(5.dp).clip(CircleShape).background(shade)
+                        .clickable(role = Role.RadioButton) { color = index }
+                        .semantics {
+                            contentDescription = "${GroupColorNames[index]} group"
+                            this.selected = index == color
+                        },
+                )
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        EvoButton("Ungroup tabs", {
+            vm.ungroup(group.id)
+            onDismiss()
+        }, emphasis = ButtonEmphasis.PLAIN)
+    }
+}
+
+@Composable
+private fun NameDialog(title: String, initial: String, onDismiss: () -> Unit, onSave: (String) -> Unit) {
+    var name by remember { mutableStateOf(initial) }
+    EvoDialog(
+        title = title,
+        onDismiss = onDismiss,
+        confirmText = "Create",
+        onConfirm = { if (name.isNotBlank()) onSave(name.trim()) },
+    ) {
+        EvoTextField(name, { name = it }, "Group name")
+    }
+}
