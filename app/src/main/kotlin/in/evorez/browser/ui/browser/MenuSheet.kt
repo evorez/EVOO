@@ -33,6 +33,7 @@ import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -50,9 +51,11 @@ import `in`.evorez.browser.design.GroupBreak
 import `in`.evorez.browser.design.ListRow
 import `in`.evorez.browser.design.LocalCardColor
 import `in`.evorez.browser.navigation.UrlDisplay
+import `in`.evorez.browser.dns.DnsProfiles
 import `in`.evorez.browser.ui.Screen
 import `in`.evorez.browser.ui.SiteBadge
 import `in`.evorez.browser.ui.app
+import `in`.evorez.browser.ui.settingsState
 import `in`.evorez.browser.ui.shareText
 
 @Composable
@@ -175,12 +178,13 @@ private fun ShortcutChips(onDns: (String?) -> Unit, onDarkToggle: () -> Unit) {
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, bottom = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
+        val chipWeight = Modifier.weight(1f)
         dnsOptions.forEach { (id, name) ->
             val chosen = settings.encryptedDnsProfileId == id
             ShortcutChip(
                 name, chosen,
                 description = if (id == null) "DNS off" else "DNS via $name",
-                modifier = Modifier.weight(1f),
+                modifier = chipWeight,
             ) { onDns(id) }
         }
     }
