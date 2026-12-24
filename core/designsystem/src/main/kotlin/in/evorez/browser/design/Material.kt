@@ -29,9 +29,17 @@ data class GlassStyle(
     val shadowAlpha: Float,
     val shadowRadius: Dp,
     val shadowOffset: Dp,
+    /**
+     * Ghost Mode at its end (200%): there is nothing left to draw but the
+     * content, so panes must not fall back to an opaque body either.
+     */
+    val fadedOut: Boolean = false,
 ) {
     /** Whether the glass needs a copy of what is behind it at all. */
     val samplesBackdrop: Boolean get() = blur > 0.dp
+
+    /** Labels need a soft shadow to stay readable when nothing is behind them. */
+    val needsTextShadow: Boolean get() = fadedOut || (fill == 0f && !samplesBackdrop)
 
     /**
      * Sheets hold long lists of text. Some phones report that they blur what is behind a window
@@ -48,32 +56,49 @@ data class GlassStyle(
 fun glassStyle(glass: GlassSettings, canBlur: Boolean, highContrast: Boolean = false, batterySaver: Boolean = false): GlassStyle {
     val solid = glass.solid || highContrast
     val blurs = canBlur && !solid && !batterySaver
-    val transparency = glass.transparency / 100f
-    // The top of the slider is genuinely clear: the body reaches 0 alpha at 100%
+    // The slider runs 0–200%: 0–100% goes from solid to clear glass (0 fill),
+    // and 100–200% is Ghost Mode, where the glass itself fades out too.
+    val transparency = (glass.transparency / 100f).coerceIn(0f, 2f)
+    val solidBand = transparency.coerceAtMost(1f)
+    val ghost = smoothstep(1f, 2f, transparency)
+    // The top of the solid band is genuinely clear: the body reaches 0 alpha at 100%
     // (no leftover white/grey patch), and the page behind stops being evened out,
     // so only the blurred page, the specular rim and the hairline remain.
-    val clearOut = smoothstep(0.85f, 1f, transparency)
+    val clearOut = smoothstep(0.85f, 1f, solidBand)
+    // Ghost Mode across 100–200%: blur 12dp→0, border 30%→0, saturation 1.2→1.0,
+    // rim and refraction gone at the end, so at 200% only the icons are left.
+    val ghosting = 1f - ghost
     return GlassStyle(
         fill = when {
             solid -> 1f
-            blurs -> (1f - transparency * 0.92f) * (1f - clearOut)
+            blurs -> if (transparency >= 1f) 0f else (1f - transparency * 0.92f) * (1f - clearOut)
             // Without blur, sharp text behind would compete with the labels.
-            else -> 1f - transparency * 0.06f
+            else -> 1f - solidBand * 0.06f
         },
-        blur = if (blurs) lerp(30.dp, 12.dp, transparency) else 0.dp,
-        saturation = if (blurs) 1.8f + (1.2f - 1.8f) * transparency else 1f,
-        tone = if (blurs) 1f - smoothstep(0.6f, 1f, transparency) else 0f,
-        refraction = if (blurs) 1f else 0f,
-        rim = if (solid) 0f else if (batterySaver) 0.4f else 1f,
+        blur = if (blurs) lerp(30.dp, 12.dp, solidBand) * ghosting else 0.dp,
+        saturation = if (blurs) {
+            if (transparency <= 1f) 1.8f + (1.2f - 1.8f) * transparency else 1.2f + (1f - 1.2f) * ghost
+        } else 1f,
+        tone = if (blurs) 1f - smoothstep(0.6f, 1f, solidBand) else 0f,
+        refraction = if (blurs) ghosting else 0f,
+        rim = when {
+            solid -> 0f
+            batterySaver -> 0.4f * ghosting
+            else -> ghosting
+        },
         borderAlpha = when {
             highContrast -> 0.5f
-            // As the body clears, the outline has to carry the pane's definition.
-            blurs -> 0.12f + (0.3f - 0.12f) * smoothstep(0.6f, 1f, transparency)
-            else -> 0.12f
+            // As the body clears, the outline has to carry the pane's definition;
+            // in Ghost Mode the outline itself fades away with everything else.
+            blurs -> (0.12f + (0.3f - 0.12f) * smoothstep(0.6f, 1f, solidBand)) * ghosting
+            else -> 0.12f * ghosting
         },
-        shadowAlpha = if (glass.shadow) 0.22f else 0f,
+        // No shadow once the body is clear: a floating grey slab would give the
+        // pane away, which is exactly what 100% and Ghost Mode remove.
+        shadowAlpha = if (glass.shadow) 0.22f * (1f - clearOut) * ghosting else 0f,
         shadowRadius = 24.dp,
         shadowOffset = 6.dp,
+        fadedOut = blurs && ghost >= 1f,
     )
 }
 

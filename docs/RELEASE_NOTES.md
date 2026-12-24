@@ -1,6 +1,27 @@
 The old toolbar styles are back, sign-in with Google and Apple works on more
 sites, and the built-in ad list grew.
 
+* **Ghost Mode:** the Transparency slider now runs to 200%. At 100% the toolbar
+  bodies are fully clear; past that the glass itself fades — blur, rim, border
+  and shadow go — until at 200% only the icons and labels (with a soft shadow)
+  remain floating over the page. Every toolbar style follows the same scale,
+  with no white tint left behind. The Floating pill also traded its Back arrow
+  for a single Home button: swipe it sideways instead — right for Back, left
+  for Forward. On the Island, the capsule's last button is now Share; the round
+  ••• bubble beside it still opens the menu.
+* **Personal and Stealth profiles:** the two tab lists are now named profiles
+  with separate engines behind them — Stealth runs on its own WebView profile
+  with its own cookies, storage and cache, apart from Personal. A tab can be
+  bridged between them from its actions in the tab overview ("Move to Stealth
+  profile") without retyping or reloading its address. Stealth tabs themselves
+  still aren't restored after the app restarts, and clearing browsing data
+  clears both profiles.
+* **Quicker settings in the menu:** the ••• menu carries one-tap chips for the
+  encrypted-DNS resolver (Off, Cloudflare, Google, AdGuard) and for dark
+  websites, next to the Settings entry.
+* **Picture-in-picture, filled:** entering the small window now pins the page
+  zoom to 100% and stretches every video to fill it, restoring both on exit.
+
 * **Toolbar styles:** Settings, Appearance › Toolbar now has Style — Dock (one
   card flush with the bottom edge), Floating (one card with margins), Expanded
   (a filled address over a navigation row) and Island (the latest three-piece

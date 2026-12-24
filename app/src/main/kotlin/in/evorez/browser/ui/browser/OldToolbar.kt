@@ -257,7 +257,9 @@ private fun OldAddressRow(
     val button = min(40.dp, minHeight)
     Row(
         Modifier.fillMaxWidth().clip(CircleShape)
-            .then(if (filled) Modifier.background(colors.fill) else Modifier)
+            // The filled address is a tint over the glass; at full transparency
+            // and in Ghost Mode it must vanish with the rest of the pane.
+            .then(if (filled && Evo.glass.fill > 0.02f) Modifier.background(colors.fill) else Modifier)
             .then(if (state.private) Modifier.border(1.dp, colors.privateAccent.copy(alpha = 0.55f), CircleShape) else Modifier)
             .defaultMinSize(minHeight = minHeight),
         verticalAlignment = Alignment.CenterVertically,
@@ -393,7 +395,7 @@ private fun OldCompactLabel(state: ToolbarState, onExpand: () -> Unit) {
         }
         Text(
             state.label,
-            style = Evo.type.caption, color = Evo.colors.text, maxLines = 1,
+            style = Evo.type.caption.withGhostShadow(), color = Evo.colors.text, maxLines = 1,
             overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 220.dp),
         )
     }

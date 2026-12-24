@@ -179,7 +179,9 @@ class FeaturesTest : BrowserTest() {
             // The rule's clock drives the interface, and stands still between checks.
             poll("everything but the film to go") {
                 compose.mainClock.advanceTimeBy(100)
-                pageFillsTheWindow() && compose.onAllNodesWithContentDescription("Menu").fetchSemanticsNodes(atLeastOneRootRequired = false).isEmpty()
+                pageFillsTheWindow() &&
+                    compose.onAllNodesWithContentDescription("Menu").fetchSemanticsNodes(atLeastOneRootRequired = false).isEmpty() &&
+                    compose.onAllNodesWithContentDescription("Share").fetchSemanticsNodes(atLeastOneRootRequired = false).isEmpty()
             }
             Thread.sleep(1_000)
             capture("34-video-in-small-window")

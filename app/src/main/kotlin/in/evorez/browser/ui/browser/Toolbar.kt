@@ -292,15 +292,11 @@ private fun Round(
 
 @Composable
 private fun Buttons(state: ToolbarState, actions: ToolbarActions, labels: Boolean, modifier: Modifier) {
-    // The highlighted button (Home on the start page, Menu while its sheet is
-    // open) carries a fluid bubble behind it: it stretches towards its next
-    // button while travelling, with a specular line along its top edge, and
-    // clicks a small tick into the finger as it lands.
-    val selectedIndex = when {
-        state.menuOpen -> 4
-        state.onNewTabPage -> 0
-        else -> -1
-    }
+    // The highlighted button (Home on the start page) carries a fluid bubble
+    // behind it: it stretches towards its next button while travelling, with a
+    // specular line along its top edge, and clicks a small tick into the finger
+    // as it lands.
+    val selectedIndex = if (state.onNewTabPage) 0 else -1
     val place by animateFloatAsState(
         selectedIndex.coerceAtLeast(0).toFloat(), Evo.motion.spatial(0.001f), label = "bar bubble",
     )
@@ -385,7 +381,7 @@ private fun RowScope.BarItem(
         if (labels) {
             Spacer(Modifier.height(2.dp))
             Text(
-                label, style = Evo.type.caption.copy(fontSize = 10.sp, lineHeight = 13.sp, fontWeight = FontWeight.Medium), color = tint,
+                label, style = Evo.type.caption.copy(fontSize = 10.sp, lineHeight = 13.sp, fontWeight = FontWeight.Medium).withGhostShadow(), color = tint,
                 maxLines = 1, softWrap = false, modifier = Modifier.clearAndSetSemantics {},
             )
         }
@@ -450,7 +446,7 @@ private fun Address(state: ToolbarState, actions: ToolbarActions, roomy: Boolean
         ) {
             Text(
                 state.label.ifEmpty { if (state.private) "Search privately" else "Search or address" },
-                style = Evo.type.headline.copy(fontSize = 15.5.sp, lineHeight = 19.sp),
+                style = Evo.type.headline.copy(fontSize = 15.5.sp, lineHeight = 19.sp).withGhostShadow(),
                 color = if (state.label.isEmpty()) colors.textMuted else colors.text,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,

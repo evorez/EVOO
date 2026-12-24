@@ -67,6 +67,7 @@ import `in`.evorez.browser.engine.EngineSession
 import `in`.evorez.browser.model.ToolbarStyle
 import `in`.evorez.browser.navigation.UrlDisplay
 import `in`.evorez.browser.ui.Screen
+import `in`.evorez.browser.ui.shareText
 import `in`.evorez.browser.ui.app
 import `in`.evorez.browser.ui.applySystemBars
 import `in`.evorez.browser.ui.settingsState
@@ -170,6 +171,11 @@ fun BrowserScreen() {
             openOverview = ::openTabs,
             collapse = { vm.toolbarCollapsed = true },
             thumbnail = { vm.thumbnails[it] },
+            // The Floating pill carries Home instead of arrows: sideways there
+            // walks history (right back, left forward) rather than switching tabs.
+            historySwipe = settings.toolbarStyle == ToolbarStyle.FLOATING,
+            goBack = { vm.goBack() },
+            goForward = vm::goForward,
         ),
     )
     val actions = ToolbarActions(
@@ -189,6 +195,7 @@ fun BrowserScreen() {
         hold = { addressMenu = true },
         bookmark = vm::toggleBookmark,
         pictureInPicture = activity::enterPip,
+        share = { if (url.startsWith("http")) activity.shareText(url, page.title) },
     )
 
     // Back walks the tab's history, then returns to the opener; at the root it leaves the app.

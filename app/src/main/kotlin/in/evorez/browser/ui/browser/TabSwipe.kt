@@ -147,6 +147,15 @@ internal class TabSwipe(
         if (wasHorizontal) {
             val far = abs(x) > width * COMMIT_FRACTION / config.sensitivity
             val flung = abs(velocityX) > fling && sign(velocityX) == sign(x) && abs(x) > minimum
+            if (config.historySwipe) {
+                // Right is back, left is forward — the Floating pill's arrows,
+                // moved into the swipe. A short drag does nothing.
+                if ((far || flung) && x != 0f) {
+                    if (x > 0) config.goBack() else config.goForward()
+                }
+                settleHorizontal(0f, velocityX)
+                return
+            }
             val commit = config.swipeTabs && (far || flung) && neighbourFor(x) != null
             settleHorizontal(if (commit) x else 0f, velocityX)
             return

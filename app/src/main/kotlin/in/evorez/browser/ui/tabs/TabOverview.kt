@@ -79,6 +79,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import `in`.evorez.browser.design.BarButton
 import `in`.evorez.browser.design.ButtonEmphasis
 import `in`.evorez.browser.design.EmptyState
+import `in`.evorez.browser.browser.ProfileManager
 import `in`.evorez.browser.design.Evo
 import `in`.evorez.browser.design.EvoButton
 import `in`.evorez.browser.design.EvoDialog
@@ -521,6 +522,11 @@ private fun TabActions(state: TabsState, id: String, onDismiss: () -> Unit) {
         }
         ListRow(if (tab.pinned) "Unpin tab" else "Pin tab", glyph = Glyphs.Pin, onClick = { run { vm.setPinned(id, !tab.pinned) } })
         ListRow("Duplicate", glyph = Glyphs.Copy, onClick = { run { vm.duplicate(id) } })
+        ListRow(
+            "Move to ${ProfileManager.otherLabel(tab.isPrivate)} profile",
+            glyph = if (tab.isPrivate) Glyphs.TabSquare else Glyphs.Private,
+            onClick = { run { vm.moveTabToOtherProfile(id) } },
+        )
         if (index > 0) ListRow("Move earlier", glyph = Glyphs.Up, onClick = { run { vm.moveTab(id, index - 1) } })
         if (index < mode.lastIndex) ListRow("Move later", glyph = Glyphs.Down, onClick = { run { vm.moveTab(id, index + 1) } })
         GroupBreak(12.dp)

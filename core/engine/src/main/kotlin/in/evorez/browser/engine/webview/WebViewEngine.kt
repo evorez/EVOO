@@ -60,8 +60,9 @@ class WebViewEngine(context: Context) : BrowserEngine {
 
     internal val baseUserAgent: String by lazy { WebSettings.getDefaultUserAgent(app) }
 
-    private var privateProfileName = newPrivateName()
-    private var privateProfileUsed = false
+    /** The persistent Stealth profile; Personal stays on WebView's default profile. */
+    private val stealthProfileName = STEALTH_PROFILE_NAME
+    private var stealthProfileUsed = false
 
     init {
         deleteStalePrivateProfiles()
@@ -79,10 +80,10 @@ class WebViewEngine(context: Context) : BrowserEngine {
     // (see `capabilities.privateProfiles`), which lint can't follow.
     @SuppressLint("RequiresFeature")
     internal fun bindPrivateProfile(webView: WebView) {
-        WebViewCompat.setProfile(webView, privateProfileName)
-        if (!privateProfileUsed) {
-            privateProfileUsed = true
-            val profile = ProfileStore.getInstance().getOrCreateProfile(privateProfileName)
+        WebViewCompat.setProfile(webView, stealthProfileName)
+        if (!stealthProfileUsed) {
+            stealthProfileUsed = true
+            val profile = ProfileStore.getInstance().getOrCreateProfile(stealthProfileName)
             attachServiceWorkerClient(profile.serviceWorkerController)
         }
     }
@@ -90,26 +91,21 @@ class WebViewEngine(context: Context) : BrowserEngine {
     @SuppressLint("RequiresFeature")
     internal fun cookieManager(profile: ProfileKind): CookieManager = when (profile) {
         ProfileKind.NORMAL -> CookieManager.getInstance()
-        ProfileKind.PRIVATE -> ProfileStore.getInstance().getOrCreateProfile(privateProfileName).cookieManager
+        ProfileKind.PRIVATE -> ProfileStore.getInstance().getOrCreateProfile(stealthProfileName).cookieManager
     }
 
-    @SuppressLint("RequiresFeature")
     override fun endPrivateSession() {
-        if (!privateProfileUsed || !capabilities.privateProfiles) return
-        val profile = ProfileStore.getInstance().getOrCreateProfile(privateProfileName)
-        profile.cookieManager.removeAllCookies(null)
-        profile.webStorage.deleteAllData()
-        profile.geolocationPermissions.clearAll()
-        // A fresh name guarantees the next private session starts empty; the old
-        // profile is deleted from disk on the next process start.
-        privateProfileName = newPrivateName()
-        privateProfileUsed = false
+        // The stealth profile is persistent: ending its tabs never wipes its
+        // cookies, storage or cache. Those are cleared only when the user asks
+        // (Settings › clear browsing data also clears the stealth profile).
     }
 
     @SuppressLint("RequiresFeature")
     private fun deleteStalePrivateProfiles() {
         if (!capabilities.privateProfiles) return
         val store = ProfileStore.getInstance()
+        // Only the ephemeral profiles of older versions are stale; the named
+        // stealth profile beside them is the user's and stays.
         store.allProfileNames.filter { it.startsWith(PRIVATE_PREFIX) }.forEach { name ->
             runCatching { store.deleteProfile(name) }
         }
@@ -129,10 +125,20 @@ class WebViewEngine(context: Context) : BrowserEngine {
         }
     }
 
+    @SuppressLint("RequiresFeature")
     override fun clearBrowsingData(cookies: Boolean, cache: Boolean, storage: Boolean, context: Context) {
         if (cookies) {
             CookieManager.getInstance().removeAllCookies(null)
             CookieManager.getInstance().flush()
+        }
+        // The stealth profile's jar and storage are its own; clearing data clears both.
+        if (capabilities.privateProfiles) {
+            val stealth = ProfileStore.getInstance().getOrCreateProfile(stealthProfileName)
+            if (cookies) stealth.cookieManager.removeAllCookies(null)
+            if (storage) {
+                stealth.webStorage.deleteAllData()
+                stealth.geolocationPermissions.clearAll()
+            }
         }
         if (storage) {
             WebStorage.getInstance().deleteAllData()

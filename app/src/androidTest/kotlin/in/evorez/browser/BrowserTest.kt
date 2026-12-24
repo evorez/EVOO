@@ -209,7 +209,11 @@ abstract class BrowserTest {
     }
 
     protected fun openMenu() {
-        tapIcon("Menu")
+        // Old styles keep a plain "Menu" button; the island's menu is the round
+        // ••• bubble described "Menu. Long press for a new tab".
+        val plain = compose.onAllNodesWithContentDescription("Menu")
+        if (plain.fetchSemanticsNodes(atLeastOneRootRequired = false).isNotEmpty()) tapIcon("Menu")
+        else compose.onNodeWithContentDescription("Menu", substring = true).performClick().also { compose.waitForIdle() }
         waitForText("Privacy dashboard")
     }
 

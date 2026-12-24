@@ -7,8 +7,12 @@ What EVO can't do, or does only partially, and why.
 * Page rendering, JavaScript, media playback and DRM come from the WebView
   installed on the device, so behaviour and security patches depend on keeping it
   updated.
-* **Private tabs need multi-profile support**, which only recent WebViews have.
-  Older ones say private tabs are unavailable.
+* **Stealth tabs need multi-profile support**, which only recent WebViews have.
+  Older ones say stealth tabs are unavailable. Stealth cookies, storage and
+  cache live in their own WebView profile, separate from Personal, and persist
+  until browsing data is cleared; the stealth tabs themselves are not restored
+  after the app restarts. Moving a tab between profiles carries its history
+  across but not its sign-in: cookies belong to the profile left behind.
 * **No browser extensions.** WebView has no extension support.
 * **Tabs can share one renderer process.** If it crashes or Android kills it to
   free memory, the visible page offers to reload and other tabs reload when you

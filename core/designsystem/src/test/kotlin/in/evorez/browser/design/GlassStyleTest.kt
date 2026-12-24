@@ -46,6 +46,39 @@ class GlassStyleTest {
         assertTrue(style(GlassSettings(transparency = 80)).fill < style().fill)
     }
 
+    /** Past 100% the pane itself fades: blur, border, saturation and rim all go. */
+    @Test
+    fun ghostModeFadesThePaneItselfAway() {
+        val half = style(GlassSettings(transparency = 150))
+        assertEquals(0f, half.fill, 1e-6f)
+        assertEquals(1.1f, half.saturation, 1e-6f)
+        assertEquals(6.dp, half.blur)
+        assertEquals(0.15f, half.borderAlpha, 1e-6f)
+        assertEquals(0f, half.tone, 1e-6f)
+        assertEquals(0f, half.shadowAlpha, 1e-6f)
+        assertEquals(0.5f, half.rim, 1e-6f)
+        assertFalse(half.fadedOut)
+
+        val gone = style(GlassSettings(transparency = 200))
+        assertEquals(0f, gone.fill, 1e-6f)
+        assertEquals(0.dp, gone.blur)
+        assertEquals(1f, gone.saturation, 1e-6f)
+        assertEquals(0f, gone.borderAlpha, 1e-6f)
+        assertEquals(0f, gone.rim, 1e-6f)
+        assertEquals(0f, gone.refraction, 1e-6f)
+        assertEquals(0f, gone.shadowAlpha, 1e-6f)
+        assertTrue(gone.fadedOut)
+        assertTrue(gone.needsTextShadow)
+
+        // The slider's range is the whole 0–200 now, ghosts included.
+        assertEquals(0..200, GlassSettings.TRANSPARENCY)
+        // Without blur processing the body stays (labels over a sharp page),
+        // but the pane never calls itself faded out.
+        val unblurred = style(GlassSettings(transparency = 200), canBlur = false)
+        assertEquals(0.94f, unblurred.fill, 1e-6f)
+        assertFalse(unblurred.fadedOut)
+    }
+
     @Test
     fun solidIsNeitherBlurredNorSeeThrough() {
         for (glass in listOf(style(GlassSettings(solid = true, transparency = 100)), style(GlassSettings(transparency = 100), highContrast = true))) {
