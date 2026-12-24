@@ -60,8 +60,8 @@ jobs:
       - name: Stage the files
         run: |
           set -o pipefail
-          variant=preview package=in.evorez.browser.preview
-          if [ "$SIGNED" = true ]; then variant=release package=in.evorez.browser; fi
+          variant=preview package=in.evorez.evo.preview
+          if [ "$SIGNED" = true ]; then variant=release package=in.evorez.evo; fi
           apk="dist/EVO-${GITHUB_REF_NAME#v}.apk"
           mkdir dist
           cp "app/build/outputs/apk/$variant/app-$variant.apk" "$apk"
