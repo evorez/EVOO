@@ -135,6 +135,7 @@ fun formatLoadTime(millis: Long): String = if (millis < 1_000) "$millis ms" else
  * In Ghost Mode the pane is gone and only the icons and labels float over the
  * page, so labels get a soft shadow to stay readable whatever is behind them.
  */
+@Composable
 internal fun TextStyle.withGhostShadow(): TextStyle =
     if (Evo.glass.needsTextShadow) {
         copy(shadow = Shadow(Color.Black.copy(alpha = 0.65f), Offset(0f, 2f), 6f))

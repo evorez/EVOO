@@ -175,7 +175,7 @@ private fun ShortcutChips(onDns: (String?) -> Unit, onDarkToggle: () -> Unit) {
         modifier = Modifier.padding(start = 20.dp, top = 4.dp, bottom = 8.dp),
     )
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, bottom = 10.dp),
+        Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         val chipWeight = Modifier.weight(1f)
@@ -193,7 +193,7 @@ private fun ShortcutChips(onDns: (String?) -> Unit, onDarkToggle: () -> Unit) {
         modifier = Modifier.padding(start = 20.dp, bottom = 8.dp),
     )
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, bottom = 4.dp),
+        Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         val dark = settings.websiteDarkMode
