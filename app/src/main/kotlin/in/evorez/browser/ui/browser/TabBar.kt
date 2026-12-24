@@ -115,6 +115,7 @@ internal fun TabBar(
     var dragOffset by remember { mutableFloatStateOf(0f) }
     val ordered = tabs.tabsOf(tabs.privateMode) + tabs.tabsOf(!tabs.privateMode)
 
+    @Composable
     fun pill(tab: Tab) = TabPill(
         tab = tab,
         vertical = vertical,
