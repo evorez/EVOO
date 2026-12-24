@@ -59,11 +59,13 @@ Taken on an Android 16 emulator by the automated tests.
 * A start page with shortcuts, favourites and recent tabs, and your bookmarks,
   reading list and history one tap away, on a painted background or your own
   wallpaper.
-* A liquid-glass toolbar in your choice of three styles: Island (the address
-  over a capsule of buttons, floating on the page with nothing behind it),
-  Floating (one floating card) or Dock (one card flush with the bottom edge).
-  It shrinks to one row while you read, turns light or dark with the page, and
-  can be solid instead. It shows the connection, blocked requests and load time.
+* A liquid-glass toolbar in your choice of four styles: Island (the latest —
+  the address over a capsule of buttons, floating on the page with nothing
+  behind it), Floating (the old one-row glass pill), Dock (the old solid bar
+  on the bottom edge) or Expanded (the old pill with a navigation row under
+  its address). It shrinks while you read, turns light or dark with the page,
+  and can be solid instead. It shows the connection, blocked requests and
+  load time.
 * The display's highest refresh rate, or the one you choose.
 
 ## Building

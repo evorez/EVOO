@@ -113,7 +113,7 @@ class ToolbarActions(
 fun formatLoadTime(millis: Long): String = if (millis < 1_000) "$millis ms" else "%.1f s".format(millis / 1000f)
 
 /** Swipes follow the finger: tabs sideways, all tabs upwards, and the small toolbar downwards. */
-private fun Modifier.toolbarGestures(swipe: ToolbarSwipe): Modifier = pointerInput(swipe) {
+internal fun Modifier.toolbarGestures(swipe: ToolbarSwipe): Modifier = pointerInput(swipe) {
     val velocity = VelocityTracker()
     var total = Offset.Zero
     detectDragGestures(
@@ -142,9 +142,12 @@ private val GAP = 8.dp
 private val ROW = 48.dp
 private val BAR = 60.dp
 
-/** How tall the toolbar is, whole or [small]. Dock and floating are one card, so no gap between rows. */
-internal fun toolbarHeight(small: Boolean, short: Boolean, style: ToolbarStyle = ToolbarStyle.ISLAND): Dp =
-    if (small || short) ROW else ROW + BAR + if (style == ToolbarStyle.ISLAND) GAP else 0.dp
+/** How tall the toolbar is, whole or [small]. The old styles (see OldToolbar.kt) are one pill or bar. */
+internal fun toolbarHeight(small: Boolean, short: Boolean, style: ToolbarStyle = ToolbarStyle.ISLAND): Dp = when (style) {
+    ToolbarStyle.ISLAND -> if (small || short) ROW else ROW + GAP + BAR
+    ToolbarStyle.DOCK, ToolbarStyle.FLOATING -> if (small) OLD_COMPACT_HEIGHT else OLD_HEIGHT
+    ToolbarStyle.EXPANDED -> if (small) OLD_COMPACT_HEIGHT else OLD_EXPANDED_HEIGHT
+}
 
 /**
  * The toolbar. In the island style, in the manner of Apple Music's: three pieces of glass floating
@@ -152,10 +155,11 @@ internal fun toolbarHeight(small: Boolean, short: Boolean, style: ToolbarStyle =
  * As [collapse] goes from 0 to 1 they gather into a single row, the capsule shrinking to a circle
  * that brings it back and the address sinking in between.
  *
- * Dock is one full-width card flush with the bottom edge, and floating is one card with margins:
- * address above the labelled buttons in a single surface, shrinking to one row the same way.
+ * The old styles live in OldToolbar.kt: Dock is a solid bar on the bottom edge, Floating is the
+ * one-row glass pill, and Expanded adds a navigation row under its address. They morph down to
+ * just the site name while reading instead.
  *
- * [dark] says which side the page behind is on. On [short] screens there is one row from the start.
+ * [dark] says which side the page behind is on. On [short] screens the island has one row from the start.
  */
 @Composable
 fun Toolbar(
@@ -177,11 +181,21 @@ fun Toolbar(
         modifier.fillMaxWidth().padding(horizontal = if (docked) 0.dp else 16.dp),
         contentAlignment = Alignment.BottomCenter,
     ) {
-        val width = if (docked) maxWidth else min(maxWidth, if (short) 860.dp else 480.dp)
+        // The old pills may stretch to 640dp, as they did before the island capped the width at 480dp.
+        val width = when {
+            docked -> maxWidth
+            style == ToolbarStyle.ISLAND -> min(maxWidth, if (short) 860.dp else 480.dp)
+            else -> min(maxWidth, 640.dp)
+        }
         val buttons = if (short) 272.dp else width - BAR - GAP
         GlassOver(dark) {
             if (style != ToolbarStyle.ISLAND) {
-                UnifiedToolbar(state, actions, current, backdrop, docked, short, width)
+                when (style) {
+                    ToolbarStyle.DOCK -> OldEdgeBar(state, actions, current, width)
+                    ToolbarStyle.FLOATING -> OldFloatingToolbar(state, actions, current, backdrop, width)
+                    ToolbarStyle.EXPANDED -> OldExpandedToolbar(state, actions, current, backdrop, width)
+                    ToolbarStyle.ISLAND -> error("unreachable: island handled below")
+                }
                 return@GlassOver
             }
             val bar: @Composable () -> Unit = {
@@ -243,77 +257,6 @@ fun Toolbar(
 }
 
 private fun between(start: Int, end: Int, fraction: Float) = start + ((end - start) * fraction).roundToInt()
-
-/**
- * Dock and floating: one glass card. Address above the labelled buttons;
- * while [collapse] goes to 1 the card shrinks to a single row with the tab
- * count on the left (brings it back) and ••• on the right.
- */
-@Composable
-private fun UnifiedToolbar(
-    state: ToolbarState,
-    actions: ToolbarActions,
-    collapse: () -> Float,
-    backdrop: Backdrop?,
-    docked: Boolean,
-    short: Boolean,
-    width: Dp,
-) {
-    val fraction = collapse().coerceIn(0f, 1f)
-    val shownWhole = fraction < 0.99f
-    val shownSmall = fraction > 0.01f
-    val fullHeight = if (short) ROW else ROW + BAR
-    val height = ROW + (fullHeight - ROW) * (1f - fraction)
-    val corner = if (docked) 0.dp else 28.dp
-    Box(
-        Modifier.width(width).height(height).toolbarGestures(actions.swipe).testTag(TOOLBAR_TAG),
-    ) {
-        GlassSurface(Modifier.fillMaxSize(), cornerRadius = corner, backdrop = backdrop) {
-            if (shownWhole) {
-                Box(
-                    Modifier.fillMaxWidth().height(fullHeight).align(Alignment.TopCenter)
-                        .graphicsLayer { alpha = (1f - fraction * 2.5f).coerceIn(0f, 1f) },
-                ) {
-                    if (short) {
-                        Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-                            Buttons(state, actions, labels = false, Modifier.fillMaxHeight().width(272.dp))
-                            Box(Modifier.weight(1f).fillMaxHeight()) { Address(state, actions, roomy = true) }
-                            Box(Modifier.width(ROW).fillMaxHeight()) { MoreRound(actions) }
-                        }
-                    } else {
-                        Column(Modifier.fillMaxSize()) {
-                            Box(Modifier.fillMaxWidth().height(ROW)) { Address(state, actions, roomy = true) }
-                            Box(Modifier.fillMaxWidth().weight(1f)) {
-                                Buttons(state, actions, labels = true, Modifier.fillMaxSize())
-                            }
-                        }
-                    }
-                }
-            }
-            if (shownSmall) {
-                Row(
-                    Modifier.fillMaxWidth().height(ROW).align(Alignment.TopCenter)
-                        .graphicsLayer { alpha = (fraction * 2.5f - 1.5f).coerceIn(0f, 1f) },
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(Modifier.width(ROW).fillMaxHeight()) {
-                        Round("Show toolbar", actions.expand) { TabCount(state, Evo.colors.accent) }
-                    }
-                    Box(Modifier.weight(1f).fillMaxHeight()) { Address(state, actions, roomy = false) }
-                    Box(Modifier.width(ROW).fillMaxHeight()) { MoreRound(actions) }
-                }
-            }
-        }
-    }
-}
-
-/** The ••• end button: menu on tap, new tab on long-press. */
-@Composable
-private fun MoreRound(actions: ToolbarActions) {
-    Round("Menu. Long press for a new tab", actions.menu, onLongClick = actions.newTab) {
-        EvoIcon(Glyphs.More, null, size = 25.dp)
-    }
-}
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -396,7 +339,7 @@ private fun TabCount(state: ToolbarState, tint: Color) {
 }
 
 @Composable
-private fun securityIcon(state: ToolbarState): Pair<Glyph, Color> = when {
+internal fun securityIcon(state: ToolbarState): Pair<Glyph, Color> = when {
     state.onNewTabPage -> Glyphs.Search to Evo.colors.textMuted
     !state.blockingEnabled -> Glyphs.ShieldOff to Evo.colors.warning
     state.security == SecurityLevel.SECURE -> Glyphs.Lock to Evo.colors.textMuted

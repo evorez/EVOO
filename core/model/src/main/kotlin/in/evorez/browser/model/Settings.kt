@@ -12,8 +12,12 @@ import kotlinx.serialization.Serializable
 
 @Serializable enum class TabOverviewStyle { GRID, LIST, CAROUSEL }
 
-/** The shape of the bottom toolbar. ISLAND is the latest design and the default. */
-@Serializable enum class ToolbarStyle { DOCK, FLOATING, ISLAND }
+/**
+ * The shape of the bottom toolbar. ISLAND is the latest design and the default; DOCK, FLOATING
+ * and EXPANDED are the old styles from before it (an edge bar, a one-row glass pill, and a pill
+ * with a navigation row under its address).
+ */
+@Serializable enum class ToolbarStyle { DOCK, FLOATING, EXPANDED, ISLAND }
 
 @Serializable enum class AnimationIntensity { FULL, SUBTLE, NONE }
 
@@ -117,7 +121,7 @@ data class BrowserSettings(
     val motion: MotionSettings = MotionSettings(),
     /** The toolbar shrinks to one small row while a page is scrolled down. */
     val minimizeToolbar: Boolean = true,
-    /** Dock, floating or island shape of the bottom toolbar. */
+    /** Dock, floating, expanded or island shape of the bottom toolbar. */
     val toolbarStyle: ToolbarStyle = ToolbarStyle.ISLAND,
     val iconStyle: IconStyle = IconStyle.REGULAR,
     val typography: TypographyStyle = TypographyStyle.MODERN,

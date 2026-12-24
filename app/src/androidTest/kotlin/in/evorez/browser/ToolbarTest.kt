@@ -15,6 +15,7 @@ import androidx.test.filters.LargeTest
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.UiDevice
 import `in`.evorez.browser.model.GlassSettings
+import `in`.evorez.browser.model.ToolbarStyle
 import java.io.File
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -198,6 +199,42 @@ class ToolbarTest : BrowserTest() {
         screenshot("28-small-toolbar")
         compose.onNodeWithContentDescription("Show toolbar").performClick()
         waitFor("the toolbar to come back") { !menuIsGone() }
+    }
+
+    /** The restored pre-island styles: a floating pill, a docked bar and the expanded pill. */
+    @Test
+    fun everyOldStyleKeepsTheAddressAndMenu() {
+        load("/article", "The quiet science of tides")
+        try {
+            for (style in listOf(ToolbarStyle.FLOATING, ToolbarStyle.DOCK, ToolbarStyle.EXPANDED)) {
+                ui { container.updateSettings { it.copy(toolbarStyle = style) } }
+                waitFor("the $style toolbar") { container.settings.toolbarStyle == style }
+                compose.waitForIdle()
+                compose.onNodeWithContentDescription("Address:", substring = true).assertExists()
+                compose.onNodeWithContentDescription("Menu").assertExists()
+                compose.onNodeWithContentDescription("Tabs:", substring = true).assertExists()
+                screenshot("34-old-toolbar-$style")
+            }
+        } finally {
+            ui { container.updateSettings { it.copy(toolbarStyle = ToolbarStyle.ISLAND) } }
+        }
+    }
+
+    /** The old pill morphs down to just the site name while reading, and tap brings it back. */
+    @Test
+    fun theFloatingOldToolbarShrinksToTheSiteNameAndBack() {
+        load("/article", "The quiet science of tides")
+        try {
+            ui { container.updateSettings { it.copy(toolbarStyle = ToolbarStyle.FLOATING) } }
+            waitFor("the floating toolbar") { container.settings.toolbarStyle == ToolbarStyle.FLOATING }
+            compose.waitForIdle()
+            swipeAddress(x = 0f, y = 1f)
+            waitFor("the pill to shrink to the site name") { menuIsGone() }
+            compose.onNodeWithContentDescription("Show toolbar").performClick()
+            waitFor("the pill to come back") { !menuIsGone() }
+        } finally {
+            ui { container.updateSettings { it.copy(toolbarStyle = ToolbarStyle.ISLAND) } }
+        }
     }
 
     @Test
