@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
@@ -64,6 +65,7 @@ import `in`.evorez.browser.design.backdropSource
 import `in`.evorez.browser.design.glassSamples
 import `in`.evorez.browser.design.rememberBackdrop
 import `in`.evorez.browser.engine.EngineSession
+import `in`.evorez.browser.model.TabBarPosition
 import `in`.evorez.browser.model.ToolbarStyle
 import `in`.evorez.browser.navigation.UrlDisplay
 import `in`.evorez.browser.ui.Screen
@@ -234,10 +236,16 @@ fun BrowserScreen() {
     val showGroupStrip = shown && !collapsed && !menuOpen && !siteOpen && !addressMenu &&
         tabs.groupsInMode(tabs.privateMode).isNotEmpty()
     val groupStripSpace = if (showGroupStrip) GROUP_STRIP_HEIGHT + 8.dp else 0.dp
+    // The profiles strip and the tab bar follow the toolbar: same glass, and
+    // they come and go with it when it shrinks or a sheet covers it.
+    val showProfiles = shown && !collapsed && !menuOpen && !siteOpen && !addressMenu
+    val showTabBar = showProfiles && settings.tabBarPosition != TabBarPosition.OFF
+    val stripSpace = (if (showProfiles) PROFILES_STRIP_HEIGHT + 8.dp else 0.dp) +
+        (if (showTabBar && settings.tabBarPosition == TabBarPosition.BOTTOM) TAB_BAR_HEIGHT + 8.dp else 0.dp)
     // A docked toolbar sits flush on the navigation bar, so it needs no margin of its own.
     val belowToolbar = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() +
         if (docked) 0.dp else TOOLBAR_MARGIN * 2
-    val toolbarExtent = toolbarHeight(small = false, short, settings.toolbarStyle) + belowToolbar + groupStripSpace
+    val toolbarExtent = toolbarHeight(small = false, short, settings.toolbarStyle) + belowToolbar + groupStripSpace + stripSpace
     val coveredExtent = toolbarHeight(small = collapsed, short, settings.toolbarStyle) + belowToolbar
     var pageWidth by remember { mutableIntStateOf(0) }
     val needsRoom = rememberNeedsRoom(
@@ -319,6 +327,16 @@ fun BrowserScreen() {
                         .padding(vertical = if (docked) 0.dp else TOOLBAR_MARGIN),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
+                    if (showProfiles && settings.tabBarPosition == TabBarPosition.BOTTOM) {
+                        TabBar(
+                            tabs, vertical = false, haptics = settings.haptics, backdrop = blurred,
+                            onSelect = { vm.select(it) },
+                            onClose = { vm.closeTab(it) },
+                            onMove = { id, index -> vm.moveTab(id, index) },
+                            onNewTab = { vm.newTab() },
+                        )
+                        Spacer(Modifier.height(8.dp))
+                    }
                     if (showGroupStrip) {
                         TabGroupStrip(tabs, settings.haptics) { group ->
                             // Sessions live per tab, so jumping groups only changes the selection.
@@ -326,11 +344,60 @@ fun BrowserScreen() {
                         }
                         Spacer(Modifier.height(8.dp))
                     }
+                    if (showProfiles) {
+                        ProfilesStrip(tabs, settings.haptics, blurred) { vm.setPrivateMode(it) }
+                        Spacer(Modifier.height(8.dp))
+                    }
                     Toolbar(
                         state, actions, collapse = { collapse.value }, dark = darkBottom,
                         backdrop = blurred,
                         short = short,
                         style = settings.toolbarStyle,
+                    )
+                }
+            }
+            // The same tab bar along the other edges, when chosen in Settings.
+            if (showTabBar && settings.tabBarPosition == TabBarPosition.TOP) {
+                Box(
+                    Modifier.align(Alignment.TopCenter).fillMaxWidth()
+                        .padding(top = statusBar + 8.dp, start = TOOLBAR_MARGIN, end = TOOLBAR_MARGIN),
+                ) {
+                    TabBar(
+                        tabs, vertical = false, haptics = settings.haptics, backdrop = blurred,
+                        onSelect = { vm.select(it) },
+                        onClose = { vm.closeTab(it) },
+                        onMove = { id, index -> vm.moveTab(id, index) },
+                        onNewTab = { vm.newTab() },
+                    )
+                }
+            }
+            if (showTabBar && settings.tabBarPosition == TabBarPosition.LEFT) {
+                Box(
+                    Modifier.align(Alignment.CenterStart).fillMaxHeight()
+                        .navigationBarsPadding().padding(start = 8.dp),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    TabBar(
+                        tabs, vertical = true, haptics = settings.haptics, backdrop = blurred,
+                        onSelect = { vm.select(it) },
+                        onClose = { vm.closeTab(it) },
+                        onMove = { id, index -> vm.moveTab(id, index) },
+                        onNewTab = { vm.newTab() },
+                    )
+                }
+            }
+            if (showTabBar && settings.tabBarPosition == TabBarPosition.RIGHT) {
+                Box(
+                    Modifier.align(Alignment.CenterEnd).fillMaxHeight()
+                        .navigationBarsPadding().padding(end = 8.dp),
+                    contentAlignment = Alignment.CenterEnd,
+                ) {
+                    TabBar(
+                        tabs, vertical = true, haptics = settings.haptics, backdrop = blurred,
+                        onSelect = { vm.select(it) },
+                        onClose = { vm.closeTab(it) },
+                        onMove = { id, index -> vm.moveTab(id, index) },
+                        onNewTab = { vm.newTab() },
                     )
                 }
             }
