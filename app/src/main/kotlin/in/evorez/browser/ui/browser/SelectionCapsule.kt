@@ -43,10 +43,11 @@ internal fun SelectionCapsule(vm: BrowserViewModel, backdrop: Backdrop?) {
         val heightPx = with(density) { 44.dp.toPx() }
         val gapPx = with(density) { 8.dp.toPx() }
         val marginPx = with(density) { 8.dp.toPx() }
+        val thresholdPx = with(density) { 16.dp.toPx() }
         val centerX = selection.x + selection.width / 2f
         val left = (centerX - widthPx / 2f)
             .coerceIn(marginPx, (constraints.maxWidth - widthPx - marginPx).coerceAtLeast(marginPx))
-        val top = if (selection.y > heightPx + gapPx + 16.dp.toPx()) {
+        val top = if (selection.y > heightPx + gapPx + thresholdPx) {
             selection.y - heightPx - gapPx
         } else {
             selection.y + selection.height + gapPx
