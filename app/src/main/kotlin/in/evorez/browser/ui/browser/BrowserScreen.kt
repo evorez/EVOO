@@ -6,8 +6,6 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -50,12 +48,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -86,15 +82,6 @@ import kotlin.math.round
 import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.collectLatest
 
-/** The invisible layer over the page that a tap uses to toggle the bars in fullscreen mode. */
-const val FULLSCREEN_TAP_TAG = "fullscreen-tap-area"
-
-/** How long the bars take to slide away in fullscreen mode. */
-private const val FULLSCREEN_HIDE_MILLIS = 250
-
-/** Ease-out for the fullscreen slide-away: fast start, gentle landing. */
-private val FullscreenEaseOut = CubicBezierEasing(0f, 0f, 0.2f, 1f)
-
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun BrowserScreen() {
@@ -124,18 +111,11 @@ fun BrowserScreen() {
     val collapsed = vm.toolbarCollapsed && collapsible
     val look = settings.toolbar
     val tabBar = settings.tabBar
-    val isFullscreenMode = settings.isFullscreenMode
     // A split toolbar keeps its address at the top and its buttons at the bottom.
     val top = look.position == PillPosition.TOP && look.style != ToolbarStyle.SPLIT
     val free = look.isFree
     // The new tab page has nothing to uncover, so the toolbar is always whole there.
-    // In fullscreen mode there is no minimised dot either: the bars are simply gone.
-    val minimized = vm.toolbarMinimized && collapsible && !isFullscreenMode
-    // Whether the address bar and toolbar are on screen. Outside fullscreen mode, and on
-    // pages with nothing to uncover, they always are.
-    val isToolbarVisible = !isFullscreenMode || !collapsible || vm.toolbarCollapse < 0.5f
-    // In fullscreen mode the bars slide fully away instead of shrinking to a label or a dot.
-    val effectiveLook = if (isFullscreenMode) look.copy(hideWhenScrolling = true) else look
+    val minimized = vm.toolbarMinimized && collapsible
 
     val url = if (newTabPage) "" else error?.url ?: tab?.url.orEmpty()
     val policy = remember(url, settings, siteMap) { vm.policyFor(url) }
@@ -179,7 +159,7 @@ fun BrowserScreen() {
     val context = scope.activity
     val doubleTap: (() -> Unit)? = when (settings.doubleTapAction) {
         DoubleTapAction.NONE -> null
-        DoubleTapAction.MINIMIZE -> ({ vm.toolbarMinimized = true }).takeIf { collapsible && !isFullscreenMode }
+        DoubleTapAction.MINIMIZE -> ({ vm.toolbarMinimized = true }).takeIf { collapsible }
         DoubleTapAction.SCROLL_TOP -> ({ session?.evaluate("window.scrollTo({top:0,behavior:'smooth'})") })
         DoubleTapAction.RELOAD -> vm::reload
         DoubleTapAction.NEW_TAB -> ({ vm.newTab() })
@@ -246,12 +226,8 @@ fun BrowserScreen() {
         mover = mover,
         selectTab = vm::select,
         closeTab = { vm.closeTab(it) },
-        // In fullscreen mode a tap on the toolbar's background tucks it away.
-        collapseOnTap = if (isFullscreenMode) {
-            { if (isToolbarVisible) vm.toolbarCollapsed = true }
-        } else {
-            null
-        },
+        // Islands shows its shield piece while the privacy shield is on.
+        privacyDashboard = if (look.showPrivacyShield) ({ nav.open(Screen.Privacy) }) else null,
     )
 
     // Back walks the tab's history, then returns to the opener; at the root it leaves the app.
@@ -296,18 +272,11 @@ fun BrowserScreen() {
     // The pill follows the finger while the page scrolls, and springs to rest otherwise.
     val motion = Evo.motion
     val collapse = remember { Animatable(0f) }
-    LaunchedEffect(collapsible, floating, motion, isFullscreenMode) {
+    LaunchedEffect(collapsible, floating, motion) {
         snapshotFlow { vm.toolbarTracking to if (collapsible) vm.toolbarCollapse else 0f }.collectLatest { (tracking, value) ->
             // A docked pill resizes the page, so it only moves between its two states.
             val target = if (floating) value else round(value)
-            // Hiding in fullscreen mode slides out over 250ms with an ease-out; showing
-            // (a tap) springs back, like the rest of the interface.
-            val spec: FiniteAnimationSpec<Float> = if (isFullscreenMode && target >= 1f) {
-                tween(FULLSCREEN_HIDE_MILLIS, easing = FullscreenEaseOut)
-            } else {
-                motion.spatial(0.001f)
-            }
-            if (tracking && floating) collapse.snapTo(target) else collapse.animateTo(target, spec)
+            if (tracking && floating) collapse.snapTo(target) else collapse.animateTo(target, motion.spatial(0.001f))
         }
     }
     fun expand() {
@@ -325,16 +294,16 @@ fun BrowserScreen() {
                 wholeScreen -> {}
                 minimized -> Spacer(Modifier.fillMaxWidth().background(band).windowInsetsTopHeight(WindowInsets.statusBars))
                 look.style == ToolbarStyle.SPLIT -> Box(Modifier.fillMaxWidth().background(band).statusBarsPadding()) {
-                    if (!isFullscreenMode || isToolbarVisible) AddressBand(state, actions, band)
+                    AddressBand(state, actions, band)
                 }
                 top && look.style == ToolbarStyle.BAR -> Box(Modifier.fillMaxWidth().background(band).statusBarsPadding()) {
-                    BarChrome(effectiveLook, state, actions, band, collapsed, ::expand, top = true, showHandle = !isFullscreenMode, fullscreenPill = isFullscreenMode)
+                    BarChrome(look, state, actions, band, collapsed, ::expand, top = true)
                 }
                 // Above the page, so a pill being dragged off its edge stays in sight.
                 top && !floating -> Box(Modifier.zIndex(1f).fillMaxWidth().background(band).statusBarsPadding()) {
                     GlassChrome(
-                        effectiveLook, state, actions, top = true, collapse = { collapse.value }, onExpand = ::expand,
-                        floating = false, backdrop = null, tint = null, modifier = measure, showHandle = !isFullscreenMode, fullscreenPill = isFullscreenMode,
+                        look, state, actions, top = true, collapse = { collapse.value }, onExpand = ::expand,
+                        floating = false, backdrop = null, tint = null, modifier = measure,
                     )
                 }
                 else -> Spacer(Modifier.fillMaxWidth().background(band).windowInsetsTopHeight(WindowInsets.statusBars))
@@ -366,16 +335,6 @@ fun BrowserScreen() {
                         }
                     }
                     SwipePreview(swipe, tabs, thumbnail = { vm.thumbnails[it] })
-                    if (isFullscreenMode && collapsible) {
-                        // A tap anywhere on the page tucks the bars away while they are
-                        // showing; while they are collapsed only the little pill at the
-                        // bottom brings them back. Scrolling, swiping and the page's own
-                        // touches are left alone either way (see FullscreenTapTarget).
-                        FullscreenTapTarget(
-                            onTap = { if (isToolbarVisible) vm.toolbarCollapsed = true },
-                            modifier = Modifier.fillMaxSize().testTag(FULLSCREEN_TAP_TAG),
-                        )
-                    }
                     if (showProgress && !newTabPage) {
                         LinearProgressIndicator(
                             progress = { pageState.value.progress / 100f },
@@ -391,29 +350,25 @@ fun BrowserScreen() {
                     when {
                         findOpen -> FindBar(session, onClose = { findOpen = false })
                         keyboard || top || minimized || free -> {}
-                        look.style == ToolbarStyle.BAR -> BarChrome(effectiveLook, state, actions, band, collapsed, ::expand, top = false, showHandle = !isFullscreenMode, fullscreenPill = isFullscreenMode)
+                        look.style == ToolbarStyle.BAR -> BarChrome(look, state, actions, band, collapsed, ::expand, top = false)
                         else -> GlassChrome(
-                            effectiveLook, state, actions, top = false, collapse = { collapse.value }, onExpand = ::expand,
+                            look, state, actions, top = false, collapse = { collapse.value }, onExpand = ::expand,
                             floating = floating, backdrop = blurred, tint = matchingTheme?.takeIf { floating },
                             modifier = measure.then(if (floating) Modifier else Modifier.background(band)),
-                            showHandle = !isFullscreenMode,
-                            fullscreenPill = isFullscreenMode,
                         )
                     }
                 }
                 if (floating && top) {
                     GlassChrome(
-                        effectiveLook, state, actions, top = true, collapse = { collapse.value }, onExpand = ::expand,
+                        look, state, actions, top = true, collapse = { collapse.value }, onExpand = ::expand,
                         floating = true, backdrop = blurred, tint = matchingTheme,
                         modifier = Modifier.align(Alignment.TopCenter).padding(top = statusBar).then(measure),
-                        showHandle = !isFullscreenMode,
-                        fullscreenPill = isFullscreenMode,
                     )
                 }
             }
         }
         if (look.isMovable && !free) MovableArea(mover)
-        if (tabBar.enabled && !keyboard && !findOpen && (!isFullscreenMode || isToolbarVisible)) {
+        if (tabBar.enabled && !keyboard && !findOpen) {
             // Stacked beside the toolbar when both share an edge, so neither covers the other.
             val extent = with(density) { pillExtent.toDp() }
             val tabBarBottom = 8.dp + if (tabBar.position == TabBarPosition.BOTTOM && !top && !free && !minimized) {
@@ -435,7 +390,7 @@ fun BrowserScreen() {
                 onMoved = { moved -> scope.container.updateSettings { it.withToolbar { bar -> bar.copy(dotX = moved.dotX, dotY = moved.dotY) } } },
             )
         } else if (free && floating && !keyboard) {
-            FreeChrome(effectiveLook, state, actions, mover, { collapse.value }, ::expand, blurred, matchingTheme, showHandle = !isFullscreenMode, fullscreenPill = isFullscreenMode)
+            FreeChrome(look, state, actions, mover, { collapse.value }, ::expand, blurred, matchingTheme)
         }
         PagePanel(
             panel,
@@ -488,8 +443,6 @@ private fun FreeChrome(
     onExpand: () -> Unit,
     backdrop: Backdrop?,
     tint: Color?,
-    showHandle: Boolean = true,
-    fullscreenPill: Boolean = false,
 ) {
     if (!look.hideWhenScrolling) {
         FreeToolbar(state, actions, look, mover, collapse, onExpand, backdrop, tint)
@@ -503,11 +456,7 @@ private fun FreeChrome(
             FreeToolbar(state, actions, look, mover, { 0f }, onExpand, backdrop, tint)
         }
     }
-    if (hidden && fullscreenPill) {
-        Box(Modifier.fillMaxSize().navigationBarsPadding(), contentAlignment = Alignment.BottomCenter) {
-            CollapsedToolbarPill(state, onExpand, backdrop)
-        }
-    } else if (hidden && showHandle) {
+    if (hidden) {
         Box(Modifier.fillMaxSize().navigationBarsPadding(), contentAlignment = Alignment.BottomCenter) {
             ToolbarHandle(actions, onExpand, backdrop)
         }
@@ -527,8 +476,6 @@ private fun GlassChrome(
     backdrop: Backdrop?,
     tint: Color?,
     modifier: Modifier = Modifier,
-    showHandle: Boolean = true,
-    fullscreenPill: Boolean = false,
 ) {
     val gap = look.edgeGap.dp
     val spacing = if (top) Modifier.padding(top = gap, bottom = 6.dp) else Modifier.padding(top = 6.dp, bottom = gap)
@@ -558,11 +505,7 @@ private fun GlassChrome(
                     backdrop = backdrop, floating = floating, tint = tint,
                 )
             }
-            if (hidden && fullscreenPill) {
-                CollapsedToolbarPill(state, onExpand, backdrop)
-            } else if (hidden && showHandle) {
-                ToolbarHandle(actions, onExpand, backdrop)
-            }
+            if (hidden) ToolbarHandle(actions, onExpand, backdrop)
         }
     }
 }
@@ -577,8 +520,6 @@ private fun BarChrome(
     collapsed: Boolean,
     onExpand: () -> Unit,
     top: Boolean,
-    showHandle: Boolean = true,
-    fullscreenPill: Boolean = false,
 ) {
     Box(
         Modifier.fillMaxWidth()
@@ -588,60 +529,13 @@ private fun BarChrome(
         contentAlignment = Alignment.Center,
     ) {
         if (collapsed && look.hideWhenScrolling) {
-            // In fullscreen mode the collapsed pill is all that is left; otherwise
-            // the usual little handle, unless handles are off entirely.
-            if (fullscreenPill) {
-                CollapsedToolbarPill(state, onExpand, backdrop = null)
-            } else if (showHandle) {
-                ToolbarHandle(actions, onExpand, backdrop = null)
-            }
+            ToolbarHandle(actions, onExpand, backdrop = null)
         } else {
             EdgeBar(state, actions, look, color, collapsed, onExpand)
         }
     }
 }
 
-/**
- * Watches the page for a plain tap — one finger, barely moving, released quickly — and
- * reports it, without taking anything from the page: touches are only observed on the
- * initial pass and never consumed, so scrolling, swiping and the page's own taps behave
- * exactly as before. Multi-touch and drags never count as taps. In fullscreen mode the
- * tap is only used to tuck a showing toolbar away; bringing it back is the collapsed
- * pill's job.
- */
-@Composable
-private fun FullscreenTapTarget(onTap: () -> Unit, modifier: Modifier = Modifier) {
-    val current by rememberUpdatedState(onTap)
-    Box(
-        modifier.pointerInput(Unit) {
-            awaitEachGesture {
-                val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                var cancelled = false
-                var up: PointerInputChange? = null
-                while (true) {
-                    val event = awaitPointerEvent(PointerEventPass.Initial)
-                    if (event.changes.size > 1) cancelled = true
-                    val change = event.changes.firstOrNull { it.id == down.id }
-                    if (change == null) {
-                        cancelled = true
-                        break
-                    }
-                    if ((change.position - down.position).getDistance() > viewConfiguration.touchSlop) cancelled = true
-                    if (!change.pressed) {
-                        up = change
-                        break
-                    }
-                }
-                val end = up
-                if (!cancelled && end != null &&
-                    end.uptimeMillis - down.uptimeMillis <= viewConfiguration.longPressTimeoutMillis
-                ) {
-                    current()
-                }
-            }
-        },
-    )
-}
 
 /** Hosts the current engine view, swapping it when the selected tab changes. */
 @Composable

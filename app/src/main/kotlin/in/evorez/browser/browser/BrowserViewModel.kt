@@ -1073,8 +1073,6 @@ class BrowserViewModel @Inject constructor(
     fun dismissFullscreen() {
         fullscreen?.exit?.invoke()
         fullscreen = null
-        // Leaving a fullscreen video does not bring the bars back in fullscreen mode.
-        if (settings.isFullscreenMode) toolbarCollapsed = true
     }
 
     // ---- Engine callbacks ----
@@ -1352,9 +1350,6 @@ class BrowserViewModel @Inject constructor(
 
     override fun onExitFullscreen(session: EngineSession) {
         if (fullscreen?.session === session) fullscreen = null
-        // In fullscreen mode the address bar stays tucked away; only a tap brings it back.
-        // Otherwise it returns exactly as it was before the video.
-        if (settings.isFullscreenMode) toolbarCollapsed = true
     }
 
     override fun onJsDialog(session: EngineSession, dialog: JsDialogRequest) {
@@ -1393,23 +1388,16 @@ class BrowserViewModel @Inject constructor(
 
     /**
      * The toolbar follows the scroll, then settles open or tucked once the page rests.
-     *
-     * In fullscreen mode it only ever collapses: scrolling down tucks it away (whatever the
-     * collapse-while-scrolling setting says), but scrolling up — even back to the top of the
-     * page — never brings it back. From then on, only tapping the collapsed pill
-     * changes it (a tap on the page or the toolbar only ever tucks it away).
      */
     override fun onScroll(session: EngineSession, scrollY: Int, delta: Int) {
         if (session !== mutableSession.value) return
-        val fullscreen = settings.isFullscreenMode
-        if (!fullscreen && !settings.collapseToolbarOnScroll) return
-        if (fullscreen && delta <= 0) return
+        if (!settings.collapseToolbarOnScroll) return
         val density = getApplication<Application>().resources.displayMetrics.density
-        if (!fullscreen && scrollY <= 40 * density) {
+        if (scrollY <= 40 * density) {
             if (toolbarCollapse != 0f) settleToolbar(false)
             return
         }
-        if (delta == 0 || (!fullscreen && delta < 0 && !settings.toolbar.expandOnScrollUp)) return
+        if (delta == 0 || (delta < 0 && !settings.toolbar.expandOnScrollUp)) return
         val distance = COLLAPSE_DISTANCE_DP * density * 100f / settings.motion.gestureSensitivity
         val next = (toolbarCollapse + delta / distance).coerceIn(0f, 1f)
         if (next != toolbarCollapse) {

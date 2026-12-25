@@ -340,6 +340,12 @@ private fun ToolbarSection(settings: BrowserSettings, update: Update, preview: P
         "Bookmark star", look.showBookmarkStar, { on -> set { copy(showBookmarkStar = on) } },
         subtitle = "Beside the address; on narrow toolbars it takes the place of Reload",
     )
+    if (look.style == ToolbarStyle.ISLANDS) {
+        SwitchRow(
+            "Privacy shield", look.showPrivacyShield, { on -> set { copy(showPrivacyShield = on) } },
+            subtitle = "The shield with the app emblem opens the privacy dashboard; off shows Back instead",
+        )
+    }
     SwitchRow("Page load time", look.showLoadTime, { on -> set { copy(showLoadTime = on) } })
     ChoiceRow("Buttons", PillContent.entries, look.content, { it.label() }) { chosen -> set { copy(content = chosen) } }
     LiveSlider("Height", look.height, ToolbarRanges.height, ::dpText, preview, update, toolbarOf { copy(height = it) })
@@ -362,11 +368,6 @@ private fun ToolbarSection(settings: BrowserSettings, update: Update, preview: P
         )
         SwitchRow("Show again on scrolling up", look.expandOnScrollUp, { on -> set { copy(expandOnScrollUp = on) } })
     }
-    SwitchRow(
-        "Fullscreen mode", settings.isFullscreenMode,
-        { on -> update { it.copy(isFullscreenMode = on) } },
-        subtitle = "Collapse toolbar, expand on tap",
-    )
     if (pill) {
         SwitchRow(
             "Float over page bars", look.floatOverPageBars, { on -> set { copy(floatOverPageBars = on) } },

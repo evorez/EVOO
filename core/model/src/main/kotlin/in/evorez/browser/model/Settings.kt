@@ -146,8 +146,6 @@ data class BrowserSettings(
     val pullToRefresh: Boolean = true,
     val doubleTapAction: DoubleTapAction = DoubleTapAction.MINIMIZE,
     val collapseToolbarOnScroll: Boolean = true,
-    /** True fullscreen: address bar and toolbar stay hidden until the page is tapped. */
-    val isFullscreenMode: Boolean = false,
     // Tabs
     val maxTabs: Int = MAX_TABS,
     /** Background tabs untouched for this many minutes give up their memory; 0 never does. */

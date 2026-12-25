@@ -4,9 +4,11 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,7 +18,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -46,12 +47,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.platform.ViewConfiguration
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onLongClick
@@ -76,6 +80,7 @@ import `in`.evorez.browser.model.HandMode
 import `in`.evorez.browser.model.PillAlignment
 import `in`.evorez.browser.model.hostOf
 import `in`.evorez.browser.navigation.UrlDisplay
+import `in`.evorez.browser.R
 import `in`.evorez.browser.ui.SiteBadge
 import `in`.evorez.browser.model.PillContent
 import `in`.evorez.browser.model.ToolbarSettings
@@ -145,8 +150,8 @@ class ToolbarActions(
     val selectTab: (String) -> Unit = {},
     /** Closes the tab with this id; only the tab bar uses it. */
     val closeTab: (String) -> Unit = {},
-    /** A tap on the toolbar's own background; fullscreen mode collapses on it. */
-    val collapseOnTap: (() -> Unit)? = null,
+    /** Opens the privacy dashboard; Islands shows it there instead of Back while this is set. */
+    val privacyDashboard: (() -> Unit)? = null,
 )
 
 /** "840 ms", or "2.4 s" once a second has passed. */
@@ -193,12 +198,9 @@ fun Modifier.toolbarGestures(actions: ToolbarActions, movable: Boolean = true): 
             onDragCancel = { if (moving == true) mover?.cancel() else actions.swipe.onCancel() },
         )
     }
-    .pointerInput(actions.doubleTap, actions.collapseOnTap) {
-        if (actions.doubleTap == null && actions.collapseOnTap == null) return@pointerInput
-        detectTapGestures(
-            onTap = { actions.collapseOnTap?.invoke() },
-            onDoubleTap = { actions.doubleTap?.invoke() },
-        )
+    .pointerInput(actions.doubleTap) {
+        val doubleTap = actions.doubleTap ?: return@pointerInput
+        detectTapGestures(onDoubleTap = { doubleTap() })
     }
 
 /** Touch targets and icon sizes, following the toolbar settings. */
@@ -380,6 +382,39 @@ private fun ShieldButton(state: ToolbarState, actions: ToolbarActions, metrics: 
                 modifier = Modifier.padding(top = 2.dp).clip(CircleShape).background(Evo.colors.accent).padding(horizontal = 6.dp),
             )
         }
+    }
+}
+
+/** The privacy dashboard as a shield with the app emblem inside it; Islands' version of Back. */
+@Composable
+private fun PrivacyShieldButton(onPrivacyDashboard: () -> Unit, metrics: ToolbarMetrics) {
+    Box(
+        Modifier
+            .size(metrics.button)
+            .clip(CircleShape)
+            .clickable(role = Role.Button, onClickLabel = "Privacy dashboard", onClick = onPrivacyDashboard)
+            .semantics { contentDescription = "Privacy dashboard" },
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(Modifier.size(metrics.button)) {
+            val w = size.width
+            val h = size.height
+            val shield = Path().apply {
+                moveTo(w * 0.5f, h * 0.04f)
+                cubicTo(w * 0.67f, h * 0.11f, w * 0.83f, h * 0.13f, w * 0.93f, h * 0.15f)
+                cubicTo(w * 0.93f, h * 0.48f, w * 0.87f, h * 0.76f, w * 0.5f, h * 0.96f)
+                cubicTo(w * 0.13f, h * 0.76f, w * 0.07f, h * 0.48f, w * 0.07f, h * 0.15f)
+                cubicTo(w * 0.17f, h * 0.13f, w * 0.33f, h * 0.11f, w * 0.5f, h * 0.04f)
+                close()
+            }
+            drawPath(shield, Evo.colors.accent)
+        }
+        Image(
+            painterResource(R.mipmap.ic_launcher_foreground),
+            contentDescription = null,
+            modifier = Modifier.width(metrics.button * 0.8f).padding(bottom = metrics.button * 0.1f),
+            contentScale = ContentScale.FillWidth,
+        )
     }
 }
 
@@ -742,7 +777,8 @@ private val ISLAND_GAP = 8.dp
 private val BADGE = TextStyle(fontWeight = FontWeight.SemiBold, fontSize = 10.sp, lineHeight = 13.sp)
 
 /**
- * The toolbar in pieces, each its own [piece] of glass: back, the address, and tabs with the menu.
+ * The toolbar in pieces, each its own [piece] of glass: back — or the privacy shield, while
+ * it is on — the address, and tabs with the menu.
  * While reading, the outer ones melt into the address as that shrinks to the site name.
  */
 @Composable
@@ -762,7 +798,14 @@ private fun Islands(
     val content = metrics.fittingIslands(wanted, width)
     val round = metrics.copy(button = metrics.height)
     val inner = metrics.copy(button = metrics.height - 4.dp)
-    val back: @Composable () -> Unit = { if (whole && content != PillContent.MINIMAL) piece { BackButton(state, actions, round) } }
+    val back: @Composable () -> Unit = {
+        if (whole && content != PillContent.MINIMAL) {
+            piece {
+                val privacy = actions.privacyDashboard
+                if (privacy != null) PrivacyShieldButton(privacy, round) else BackButton(state, actions, round)
+            }
+        }
+    }
     val more: @Composable () -> Unit = {
         if (whole) {
             piece {
@@ -913,42 +956,4 @@ fun ToolbarHandle(actions: ToolbarActions, onExpand: () -> Unit, backdrop: Backd
     }
 }
 
-/** Test tag of the pill a collapsed toolbar leaves behind in fullscreen mode. */
-const val FULLSCREEN_PILL_TAG = "fullscreen-collapsed-pill"
 
-/**
- * All that is left of the toolbar in fullscreen mode while it is collapsed: a tiny
- * glass pill — a capsule of the toolbar's own height — centred at the bottom edge,
- * holding just the site's name. Tapping it brings the toolbar back.
- */
-@Composable
-fun CollapsedToolbarPill(state: ToolbarState, onExpand: () -> Unit, backdrop: Backdrop?, modifier: Modifier = Modifier) {
-    val (icon, tint) = securityIcon(state)
-    GlassSurface(
-        modifier
-            .widthIn(min = 40.dp)
-            .height(28.dp)
-            .testTag(FULLSCREEN_PILL_TAG)
-            .clickable(interactionSource = null, indication = null, role = Role.Button, onClickLabel = "Show toolbar", onClick = onExpand)
-            .semantics { contentDescription = "Show toolbar" },
-        cornerRadius = 14.dp,
-        shadow = 0f,
-        backdrop = backdrop,
-        minFill = 0.6f,
-    ) {
-        Row(
-            Modifier.fillMaxSize().padding(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            EvoIcon(icon, null, tint = tint, size = 12.dp)
-            Spacer(Modifier.width(6.dp))
-            Text(
-                state.label.take(12),
-                style = Evo.type.caption.copy(fontSize = 12.sp, lineHeight = 14.sp),
-                color = Evo.colors.text,
-                maxLines = 1,
-            )
-        }
-    }
-}

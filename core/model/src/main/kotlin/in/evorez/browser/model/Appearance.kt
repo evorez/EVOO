@@ -133,6 +133,8 @@ data class ToolbarSettings(
     val showLoadTime: Boolean = true,
     /** The bookmark star beside the address; Reload then stays in the menu when space is short. */
     val showBookmarkStar: Boolean = true,
+    /** The shield with the app emblem in Islands, opening the privacy dashboard; off shows Back there instead. */
+    val showPrivacyShield: Boolean = true,
     /** Centre of a [PillPosition.FREE] pill, in thousandths of the screen it can move over. */
     val freeX: Int = 500,
     val freeY: Int = 820,

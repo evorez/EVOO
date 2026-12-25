@@ -232,8 +232,7 @@ private fun WindowPolicy(secure: Boolean) {
         activity.applySystemBars(dark)
         onDispose {}
     }
-    // Only a website's own fullscreen video hides the system bars. The browser's
-    // fullscreen mode collapses just its toolbar; the status and navigation bars stay.
+    // Only a website's own fullscreen video hides the system bars.
     LaunchedEffect(fullscreen) {
         val controller = WindowCompat.getInsetsController(window, view)
         if (fullscreen != null) {
