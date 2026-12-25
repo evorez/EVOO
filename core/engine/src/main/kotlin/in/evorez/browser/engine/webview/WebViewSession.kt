@@ -121,13 +121,6 @@ internal class WebViewSession(
             is ProfileKind.Named -> engine.bindNamedProfile(webView, profile.storeName)
             ProfileKind.Normal -> Unit
         }
-        // EVO draws its own selection capsule; the platform floating menu stays off.
-        webView.setCustomSelectionActionModeCallback(object : android.view.ActionMode.Callback {
-            override fun onCreateActionMode(mode: android.view.ActionMode?, menu: android.view.Menu?) = false
-            override fun onPrepareActionMode(mode: android.view.ActionMode?, menu: android.view.Menu?) = false
-            override fun onActionItemClicked(mode: android.view.ActionMode?, item: android.view.MenuItem?) = false
-            override fun onDestroyActionMode(mode: android.view.ActionMode?) {}
-        })
         applyStaticSettings()
         configure(config)
         webView.webViewClient = Client()

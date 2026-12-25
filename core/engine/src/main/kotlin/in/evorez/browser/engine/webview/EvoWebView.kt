@@ -2,6 +2,7 @@ package `in`.evorez.browser.engine.webview
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.view.ActionMode
 import android.view.MotionEvent
 import android.view.ViewConfiguration
 import android.view.inputmethod.EditorInfo
@@ -30,6 +31,12 @@ internal class EvoWebView(context: Context, private val incognito: Boolean) : We
     private var startedAtTop = false
     private var overscrolledAtTop = false
     private var pulling = false
+
+    /**
+     * No platform selection menu: EVO draws its own capsule for text selection
+     * (the page reports selections to the session). Returning null suppresses it.
+     */
+    override fun startActionMode(callback: ActionMode.Callback?, type: Int): ActionMode? = null
 
     override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection? {
         val connection = super.onCreateInputConnection(outAttrs)
