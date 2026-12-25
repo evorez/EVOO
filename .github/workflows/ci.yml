@@ -78,7 +78,9 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
       - name: Build the test APKs
-        run: ./gradlew --no-configuration-cache :app:assembleDebug :app:assembleDebugAndroidTest :app:assemblePreview
+        run: |
+          set -o pipefail
+          ./gradlew --no-configuration-cache :app:assembleDebug :app:assembleDebugAndroidTest :app:assemblePreview 2>&1 | tee build.log
       - name: Run on an emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -89,6 +91,21 @@ jobs:
           disable-animations: true
           emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           script: bash .github/scripts/instrumented.sh ${{ matrix.api-level }}
+      - name: Emulator diagnostics
+        if: always()
+        continue-on-error: true
+        run: |
+          diag=""
+          for d in "$HOME"/.android/avd/*; do [ -d "$d" ] && diag="$diag AVD:$d"; done
+          for log in "$HOME"/.android/avd/*.avd/*.log; do
+            [ -f "$log" ] || continue
+            hits=$(grep -iaE 'error|fatal|failed|panic|abort' "$log" | tail -n 6 | tr '\n\r' '  ' | cut -c1-600)
+            [ -n "$hits" ] && diag="$diag LOG($log): $hits"
+          done
+          sdk="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-$HOME/Android/Sdk}}"
+          [ -d "$sdk" ] && diag="$diag SDK:$(ls "$sdk" 2>/dev/null | tr '\n' ',')"
+          diag=$(printf %s "$diag" | sed 's/%/%25/g' | cut -c1-900)
+          echo "::error title=emulator diagnostics::$diag"
       - name: Publish welcome recording
         if: matrix.api-level == 36 && success()
         env:
