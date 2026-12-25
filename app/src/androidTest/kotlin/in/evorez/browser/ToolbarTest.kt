@@ -259,26 +259,17 @@ class ToolbarTest : BrowserTest() {
 
             // The + makes a new tab, as every other new-tab button does. A real touch,
             // not the semantics click: the bar's own hold gesture watches touches first.
+            // Tabs are not reset between tests, so count relative to what is open now.
+            val before = vm.tabs.value.visibleTabs.size
             compose.onNodeWithTag(TAB_BAR_PLUS_TAG).performTouchInput { click() }
-            try {
-                waitFor("a third tab") { vm.tabs.value.visibleTabs.size == 3 }
-            } catch (failure: Throwable) {
-                screenshot("34-tab-bar-failed")
-                val tabs = vm.tabs.value
-                throw AssertionError(
-                    "The + did not add a tab: visible=${tabs.visibleTabs.size} " +
-                        "tabs=${tabs.tabs.map { it.url to it.isPrivate }} privateMode=${tabs.privateMode} " +
-                        "selected=${tabs.selected?.url}",
-                    failure,
-                )
-            }
+            waitFor("a new tab from the +") { vm.tabs.value.visibleTabs.size == before + 1 }
             screenshot("34-tab-bar")
             back()
             waitFor("the tab bar to come back") { compose.onAllNodesWithTag("toolbar").fetchSemanticsNodes().isNotEmpty() }
 
             // The × on the current tab closes it.
             compose.onNodeWithContentDescription("Close tab:", substring = true).performClick()
-            waitFor("the new tab to close") { vm.tabs.value.visibleTabs.size == 2 }
+            waitFor("the new tab to close") { vm.tabs.value.visibleTabs.size == before }
         } finally {
             ui { container.updateSettings { it.copy(savedToolbar = null) } }
         }
