@@ -44,6 +44,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.graphicsLayer
@@ -411,10 +412,11 @@ private fun PrivacyShieldButton(onPrivacyDashboard: () -> Unit, metrics: Toolbar
             drawPath(shield, accent)
         }
         Image(
-            painterResource(R.mipmap.ic_launcher_foreground),
+            painterResource(R.mipmap.ic_launcher_foreground_monochrome),
             contentDescription = null,
-            modifier = Modifier.width(metrics.button * 0.8f).padding(bottom = metrics.button * 0.1f),
-            contentScale = ContentScale.FillWidth,
+            colorFilter = ColorFilter.tint(Evo.colors.onAccent),
+            modifier = Modifier.padding(bottom = metrics.button * 0.05f).size(metrics.button * 0.66f),
+            contentScale = ContentScale.FillBounds,
         )
     }
 }
