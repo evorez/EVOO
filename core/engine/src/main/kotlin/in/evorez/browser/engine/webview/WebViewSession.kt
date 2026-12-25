@@ -86,7 +86,7 @@ internal class WebViewSession(
             contextWrapper,
             if (config.darken) android.R.style.Theme_Material_NoActionBar else android.R.style.Theme_Material_Light_NoActionBar,
         ),
-        incognito = profile == ProfileKind.PRIVATE,
+        incognito = profile == ProfileKind.Private,
     )
     private val mutableState = MutableStateFlow(PageState())
     private val mutableFind = MutableStateFlow(FindResult())
@@ -115,7 +115,11 @@ internal class WebViewSession(
 
     init {
         // The profile must be assigned before the WebView is used for anything else.
-        if (profile == ProfileKind.PRIVATE) engine.bindPrivateProfile(webView)
+        when (profile) {
+            ProfileKind.Private -> engine.bindPrivateProfile(webView)
+            is ProfileKind.Named -> engine.bindNamedProfile(webView, profile.storeName)
+            ProfileKind.Normal -> Unit
+        }
         applyStaticSettings()
         configure(config)
         webView.webViewClient = Client()
@@ -354,7 +358,7 @@ internal class WebViewSession(
         webView.webChromeClient = null
         webView.webViewClient = DetachedClient()
         webView.setDownloadListener(null)
-        if (profile == ProfileKind.PRIVATE) {
+        if (profile == ProfileKind.Private) {
             webView.clearCache(true)
             webView.clearFormData()
             webView.clearHistory()

@@ -14,6 +14,8 @@ data class Tab(
     val createdAt: Long = 0,
     val lastActiveAt: Long = 0,
     val desktopMode: Boolean = false,
+    /** Owning profile's id; empty for the built-in profile. Private tabs ignore it. */
+    val profileId: String = "",
 )
 
 @Serializable
@@ -36,12 +38,14 @@ data class TabsState(
     val recentlyClosed: List<ClosedTab> = emptyList(),
     /** The last destructive batch, for one-step undo. Never persisted for private tabs. */
     val undoStack: List<ClosedTab> = emptyList(),
+    /** The profile whose normal tabs are shown; private tabs are shown in private mode. */
+    val activeProfileId: String = "",
 ) {
     val selectedId: String? get() = if (privateMode) selectedPrivateId else selectedNormalId
     val selected: Tab? get() = tab(selectedId)
     val normalTabs: List<Tab> get() = tabs.filter { !it.isPrivate }
     val privateTabs: List<Tab> get() = tabs.filter { it.isPrivate }
-    val visibleTabs: List<Tab> get() = tabs.filter { it.isPrivate == privateMode }
+    val visibleTabs: List<Tab> get() = tabs.filter { it.isPrivate == privateMode && (privateMode || it.profileId == activeProfileId) }
 
     fun tab(id: String?): Tab? = if (id == null) null else tabs.firstOrNull { it.id == id }
 

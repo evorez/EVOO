@@ -55,13 +55,15 @@ object TabReducer {
     /** Closes every unpinned tab of [id]'s mode except [id]. */
     fun closeOthers(state: TabsState, id: String, now: Long): TabsState {
         val keep = state.tab(id) ?: return state
-        val ids = state.tabsOf(keep.isPrivate).filter { it.id != id && !it.pinned }.map { it.id }
+        val ids = state.tabsOf(keep.isPrivate)
+            .filter { (keep.isPrivate || it.profileId == keep.profileId) && it.id != id && !it.pinned }.map { it.id }
         return select(closeMany(state, ids, now), id, now)
     }
 
     /** Closes all tabs of a mode; pinned tabs survive in normal mode. */
     fun closeAll(state: TabsState, isPrivate: Boolean, now: Long): TabsState {
-        val ids = state.tabsOf(isPrivate).filter { isPrivate || !it.pinned }.map { it.id }
+        val ids = state.tabsOf(isPrivate)
+            .filter { (isPrivate || it.profileId == state.activeProfileId) && (isPrivate || !it.pinned) }.map { it.id }
         return closeMany(state, ids, now)
     }
 
@@ -76,9 +78,9 @@ object TabReducer {
         fun nextSelection(current: String?, isPrivate: Boolean): String? {
             if (current == null || current !in closing) return current
             val closed = state.tab(current) ?: return null
-            val candidates = remaining.filter { it.isPrivate == isPrivate }
+            val candidates = remaining.filter { it.isPrivate == isPrivate && (isPrivate || it.profileId == closed.profileId) }
             closed.openerId?.let { opener -> candidates.firstOrNull { it.id == opener } }?.let { return it.id }
-            val oldList = state.tabsOf(isPrivate)
+            val oldList = state.tabsOf(isPrivate).filter { isPrivate || it.profileId == closed.profileId }
             val oldIndex = oldList.indexOfFirst { it.id == current }
             val right = oldList.drop(oldIndex + 1).firstOrNull { it.id !in closing }
             val left = oldList.take(oldIndex).lastOrNull { it.id !in closing }
@@ -193,7 +195,7 @@ object TabReducer {
      * unselected tabs of the same mode. Closed tabs remain in "recently closed".
      */
     fun enforceLimit(state: TabsState, isPrivate: Boolean, max: Int, now: Long): TabsState {
-        val mode = state.tabsOf(isPrivate)
+        val mode = state.tabsOf(isPrivate).filter { isPrivate || it.profileId == state.activeProfileId }
         val excess = mode.size - max.coerceAtLeast(1)
         if (excess <= 0) return state
         val selected = if (isPrivate) state.selectedPrivateId else state.selectedNormalId

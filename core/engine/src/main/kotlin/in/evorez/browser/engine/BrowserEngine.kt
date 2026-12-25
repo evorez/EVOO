@@ -6,7 +6,13 @@ import android.net.Uri
 import android.view.View
 import kotlinx.coroutines.flow.StateFlow
 
-enum class ProfileKind { NORMAL, PRIVATE }
+/** Which store a session's WebView belongs to: the shared default, the ephemeral
+ * private store, or a named user profile (its store name). */
+sealed interface ProfileKind {
+    data object Normal : ProfileKind
+    data object Private : ProfileKind
+    data class Named(val storeName: String) : ProfileKind
+}
 
 /** What the underlying engine can genuinely do on this device. */
 data class EngineCapabilities(
@@ -254,13 +260,16 @@ interface BrowserEngine {
     /** Erases cookies, storage and cache belonging to the private profile. */
     fun endPrivateSession()
 
-    fun clearBrowsingData(cookies: Boolean, cache: Boolean, storage: Boolean, context: Context)
+    fun clearBrowsingData(cookies: Boolean, cache: Boolean, storage: Boolean, context: Context, profile: ProfileKind = ProfileKind.Normal)
     fun defaultUserAgent(context: Context): String
 
     /** Reads the Cookie header for a URL from [profile]'s jar. Obtain on the main thread; call anywhere. */
     fun cookieSource(profile: ProfileKind): (String) -> String?
     /** Expires the cookies visible to [url] and deletes its origin's web storage. */
-    fun clearSiteData(url: String)
+    fun clearSiteData(url: String, profile: ProfileKind = ProfileKind.Normal)
+
+    /** Deletes a named profile's stored web data. False while it cannot be deleted yet. */
+    fun deleteProfileStore(name: String): Boolean
 
     /** Loads made by the document go through [intercept]; tapped web links are handed to [onLink]. */
     fun createDocumentView(

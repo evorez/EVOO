@@ -42,6 +42,7 @@ import `in`.evorez.browser.engine.PageErrorKind
 import `in`.evorez.browser.engine.PageState
 import `in`.evorez.browser.engine.PermissionPrompt
 import `in`.evorez.browser.engine.ProfileKind
+import `in`.evorez.browser.model.ProfileInfo
 import `in`.evorez.browser.engine.ResourceRequest
 import `in`.evorez.browser.engine.SessionConfig
 import `in`.evorez.browser.engine.SessionDelegate
@@ -223,6 +224,22 @@ class BrowserViewModel @Inject constructor(
     init {
         engine.serviceWorkerInterceptor = ::interceptServiceWorker
         viewModelScope.launch { container.settingsOrNull.filterNotNull().drop(1).collect { reconfigureAll() } }
+        // A profile switch made anywhere (settings, reset) re-points the visible tabs.
+        viewModelScope.launch {
+            container.settingsOrNull.filterNotNull().map { it.activeProfileId }.distinctUntilChanged().drop(1).collect {
+                val valid = activeProfileId()
+                if (mutableTabs.value.activeProfileId != valid) {
+                    mutableTabs.update { state ->
+                        state.copy(
+                            activeProfileId = valid,
+                            selectedNormalId = state.tabsOf(false)
+                                .filter { tab -> tab.profileId == valid }.lastOrNull()?.id,
+                        )
+                    }
+                    activate()
+                }
+            }
+        }
         viewModelScope.launch { container.siteMap.drop(1).collect { reconfigureAll() } }
         viewModelScope.launch { container.blocker.engine.drop(1).collect { sessions.values.forEach(::installCosmetics) } }
         viewModelScope.launch { mutableTabs.debounce(700).collect(::saveSession) }
@@ -275,10 +292,24 @@ class BrowserViewModel @Inject constructor(
         started = true
         viewModelScope.launch {
             val current = container.settingsStore.current()
+            // Profiles deleted last run, while the engine still held them, go now.
+            if (current.pendingProfileDeletes.isNotEmpty()) {
+                val cleared = current.pendingProfileDeletes.filter { engine.deleteProfileStore(it) }
+                if (cleared.isNotEmpty()) {
+                    container.updateSettings { it.copy(pendingProfileDeletes = it.pendingProfileDeletes - cleared.toSet()) }
+                }
+            }
             if (freshTask && current.clearOnExit.isNotEmpty()) clearData(current.clearOnExit)
             val saved = if (current.restoreTabs) withContext(Dispatchers.IO) { files.load() } else null
             if (!current.restoreTabs) files.clear()
             var state = saved ?: TabsState()
+            val restoredProfile = current.activeProfileId.takeIf { id -> current.profiles.any { it.id == id } } ?: ""
+            state = state.copy(activeProfileId = restoredProfile)
+            if (state.tabsOf(false).none { it.id == state.selectedNormalId }) {
+                state = state.copy(
+                    selectedNormalId = state.tabsOf(false).filter { it.profileId == restoredProfile }.lastOrNull()?.id,
+                )
+            }
             if (ClearableData.HISTORY in current.clearOnExit && freshTask) state = TabReducer.clearRecentlyClosed(state)
             if (state.normalTabs.isEmpty()) state = TabReducer.open(state, newTabModel(NEW_TAB_URL, private = false))
             mutableTabs.value = state
@@ -373,8 +404,102 @@ class BrowserViewModel @Inject constructor(
 
     private fun newTabModel(url: String, private: Boolean, openerId: String? = null): Tab {
         val now = System.currentTimeMillis()
-        return Tab(newId(), url, isPrivate = private, openerId = openerId, createdAt = now, lastActiveAt = now)
+        return Tab(
+            newId(), url, isPrivate = private, openerId = openerId, createdAt = now, lastActiveAt = now,
+            profileId = activeProfileId(),
+        )
     }
+
+    // ---- Profiles ----
+
+    /** Profiles need the engine's multi-profile support; without it they stay hidden. */
+    val profilesSupported: Boolean get() = engine.capabilities.privateProfiles
+
+    /** The profile being browsed, or the built-in one when the stored id is unknown. */
+    fun activeProfileId(): String {
+        val current = settings
+        return current.activeProfileId.takeIf { id -> current.profiles.any { it.id == id } } ?: ""
+    }
+
+    fun switchProfile(id: String) {
+        if (!profilesSupported) return
+        val target = settings.profiles.firstOrNull { it.id == id }?.id ?: return
+        if (target == activeProfileId() && !mutableTabs.value.privateMode) return
+        captureThumbnail()
+        container.updateSettings { it.copy(activeProfileId = target) }
+        mutableTabs.update { state ->
+            val last = state.tabs.lastOrNull { tab -> !tab.isPrivate && tab.profileId == target }
+            state.copy(activeProfileId = target, privateMode = false, selectedNormalId = last?.id)
+        }
+        activate()
+    }
+
+    /** Registers a fresh profile; its engine store is created on first use. */
+    fun createProfile(name: String): String? {
+        if (!profilesSupported) return null
+        val clean = name.trim().replace(Regex("\\s+"), " ").take(40)
+        if (clean.isEmpty()) return null
+        val id = "evo-" + newId()
+        container.updateSettings { it.copy(profiles = it.profiles + ProfileInfo(id, clean)) }
+        return id
+    }
+
+    fun renameProfile(id: String, name: String) {
+        if (id.isEmpty()) return
+        val clean = name.trim().replace(Regex("\\s+"), " ").take(40)
+        if (clean.isEmpty()) return
+        container.updateSettings { current ->
+            current.copy(profiles = current.profiles.map { if (it.id == id) it.copy(name = clean) else it })
+        }
+    }
+
+    /**
+     * Deletes a profile for good: its tabs and sessions go first (the engine refuses a
+     * profile with living WebViews), then its database files, then the engine profile.
+     * When the engine cannot delete yet (the profile was loaded this run), the store name
+     * is remembered and retried on the next start.
+     */
+    fun deleteProfile(id: String) {
+        if (id.isEmpty() || !profilesSupported) return
+        if (settings.profiles.none { it.id == id }) return
+        if (activeProfileId() == id) switchProfile("")
+        captureThumbnail()
+        mutableTabs.value.tabs.filter { it.profileId == id && !it.isPrivate }
+            .forEach { release(it.id, keepState = false) }
+        mutableTabs.update { state ->
+            state.copy(
+                tabs = state.tabs.filterNot { it.profileId == id && !it.isPrivate },
+                recentlyClosed = state.recentlyClosed.filterNot { it.tab.profileId == id },
+                undoStack = state.undoStack.filterNot { it.tab.profileId == id },
+            )
+        }
+        container.profileDatabases.deleteFiles(id)
+        val gone = engine.deleteProfileStore(id)
+        container.updateSettings { current ->
+            current.copy(
+                profiles = current.profiles.filterNot { it.id == id },
+                activeProfileId = if (current.activeProfileId == id) "" else current.activeProfileId,
+                pendingProfileDeletes = if (gone) current.pendingProfileDeletes - id else (current.pendingProfileDeletes + id).distinct(),
+            )
+        }
+        releaseOrphans()
+        activate()
+    }
+
+    fun profileKindForId(profileId: String): ProfileKind = when {
+        !profilesSupported -> ProfileKind.Normal
+        profileId.isEmpty() -> ProfileKind.Normal
+        else -> ProfileKind.Named(profileId)
+    }
+
+    private fun profileKindFor(tab: Tab): ProfileKind = when {
+        tab.isPrivate -> ProfileKind.Private
+        else -> profileKindForId(tab.profileId)
+    }
+
+    /** The kind of the tab on screen, for engine calls scoped to its profile. */
+    fun currentProfileKind(): ProfileKind =
+        mutableTabs.value.selected?.let { profileKindFor(it) } ?: profileKindForId(activeProfileId())
 
     fun newTab(url: String = NEW_TAB_URL, private: Boolean = mutableTabs.value.privateMode, select: Boolean = true, openerId: String? = null): String? {
         if (private && !engine.capabilities.privateProfiles) {
@@ -424,7 +549,8 @@ class BrowserViewModel @Inject constructor(
 
     fun closeOthers(id: String) {
         val keep = mutableTabs.value.tab(id) ?: return
-        val others = mutableTabs.value.tabsOf(keep.isPrivate).filter { it.id != id && !it.pinned }
+        val others = mutableTabs.value.tabsOf(keep.isPrivate)
+            .filter { (keep.isPrivate || it.profileId == keep.profileId) && it.id != id && !it.pinned }
         if (others.isEmpty()) return
         others.forEach { release(it.id, keepState = true) }
         applyClose { TabReducer.closeOthers(it, id, System.currentTimeMillis()) }
@@ -432,7 +558,8 @@ class BrowserViewModel @Inject constructor(
     }
 
     fun closeAll(private: Boolean) {
-        val closing = mutableTabs.value.tabsOf(private).filter { private || !it.pinned }
+        val closing = mutableTabs.value.tabsOf(private)
+            .filter { (private || it.profileId == activeProfileId()) && (private || !it.pinned) }
         if (closing.isEmpty()) return
         closing.forEach { release(it.id, keepState = true) }
         applyClose { TabReducer.closeAll(it, private, System.currentTimeMillis()) }
@@ -535,7 +662,7 @@ class BrowserViewModel @Inject constructor(
     private fun createSessionFor(tab: Tab): EngineSession? {
         if (tab.isPrivate && !engine.capabilities.privateProfiles) return null
         val policy = policyFor(tab.url)
-        val profile = if (tab.isPrivate) ProfileKind.PRIVATE else ProfileKind.NORMAL
+        val profile = profileKindFor(tab)
         val created = engine.createSession(hostContext, profile, configFor(tab, policy), this)
         sessions[tab.id] = created
         tabIds[created] = tab.id
@@ -893,6 +1020,7 @@ class BrowserViewModel @Inject constructor(
             cache = ClearableData.CACHE in what,
             storage = ClearableData.SITE_STORAGE in what,
             context = hostContext,
+            profile = profileKindForId(activeProfileId()),
         )
         if (ClearableData.PERMISSIONS in what) {
             container.siteMap.value.values.forEach { site ->
@@ -908,7 +1036,7 @@ class BrowserViewModel @Inject constructor(
     fun requestDownload(session: EngineSession?, request: DownloadRequest) {
         val fileName = FileNames.resolve(request.url, request.contentDisposition, request.mimeType)
         val dangerous = DangerousFiles.isDangerous(fileName, request.mimeType)
-        val private = session?.profile == ProfileKind.PRIVATE
+        val private = session?.profile == ProfileKind.Private
         // Only blob: files need their page to read them; other downloads must outlive the tab.
         val source = session.takeIf { request.url.startsWith("blob:") }
         if (!settings.confirmDownloads && !dangerous) {
@@ -1004,7 +1132,7 @@ class BrowserViewModel @Inject constructor(
 
     fun answerPermission(prompt: Prompt.Permission, allow: Boolean, remember: Boolean) {
         prompts.remove(prompt)
-        if (remember && prompt.session.profile == ProfileKind.NORMAL) {
+        if (remember && prompt.session.profile != ProfileKind.Private) {
             val decision = if (allow) PermissionDecision.ALLOW else PermissionDecision.BLOCK
             updateSite(prompt.host) { site ->
                 prompt.asking.fold(site) { current, permission ->
@@ -1264,7 +1392,7 @@ class BrowserViewModel @Inject constructor(
         val select = !settings.openLinksInBackground && session === mutableSession.value
         if (select) captureThumbnail()
         val tab = newTabModel("", opener.isPrivate, opener.id)
-        val profile = if (opener.isPrivate) ProfileKind.PRIVATE else ProfileKind.NORMAL
+        val profile = profileKindFor(opener)
         val created = engine.createSession(hostContext, profile, configFor(tab, policy), this)
         sessions[tab.id] = created
         tabIds[created] = tab.id

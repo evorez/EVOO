@@ -146,7 +146,7 @@ fun SiteSheet(url: String, onDismiss: () -> Unit) {
             ListRow("Reset to your defaults", titleColor = Evo.colors.accent, onClick = { update { SiteSettings(host) } })
         }
         ListRow("Clear cookies and data", titleColor = Evo.colors.danger, onClick = {
-            scope.container.engine.clearSiteData(url)
+            scope.container.engine.clearSiteData(url, vm.currentProfileKind())
             vm.reload()
             vm.message = UiMessage("Cleared data for $host")
             dismiss()

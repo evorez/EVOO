@@ -58,6 +58,7 @@ private val pages = listOf(
     Page("downloads", "Downloads", Glyphs.Download, Tiles.Sky) { s, u -> DownloadSettings(s, u) },
     Page("media", "Media", Glyphs.Play, Tiles.Pink) { s, u -> MediaSettings(s, u) },
     Page("privacy", "Privacy and security", Glyphs.ShieldCheck, Tiles.Blue) { s, u -> PrivacySettings(s, u) },
+    Page("profiles", "Profiles", Glyphs.Layers, Tiles.Indigo) { s, u -> ProfilesSettings(s, u) },
     Page("blocking", "Content blocking", Glyphs.Filter, Tiles.Red) { s, u -> BlockingSettings(s, u) },
     Page("sites", "Site permissions", Glyphs.Lock, Tiles.Green) { s, u -> SitePermissionSettings(s, u) },
     Page("advanced", "Performance and advanced", Glyphs.Settings, Tiles.Grey) { s, u -> AdvancedSettings(s, u) },

@@ -464,7 +464,7 @@ internal fun SitePermissionSettings(settings: BrowserSettings, update: Update) {
             SiteChoice("Protected media", site.protectedMedia) { save(site.copy(protectedMedia = it)) }
             GroupBreak()
             ListRow("Clear cookies and data", titleColor = Evo.colors.danger, onClick = {
-                scope.container.engine.clearSiteData("https://$host/")
+                scope.container.engine.clearSiteData("https://$host/", scope.vm.profileKindForId(settings.activeProfileId))
                 scope.vm.message = UiMessage("Cleared data for $host")
                 dismiss()
             })

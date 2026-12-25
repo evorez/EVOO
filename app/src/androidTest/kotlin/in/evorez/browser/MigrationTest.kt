@@ -6,6 +6,8 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import `in`.evorez.browser.data.BookmarkRepository
 import `in`.evorez.browser.data.db.EvoDatabase
+import `in`.evorez.browser.data.ProfileDatabases
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -32,7 +34,7 @@ class MigrationTest {
             db.execSQL("INSERT INTO bookmarks VALUES('a', 'root', 'Tides', 'https://a.example/', 0, 0, 1, 5)")
             db.version = 1
         }
-        val repository = BookmarkRepository(EvoDatabase.create(context, name))
+        val repository = BookmarkRepository(ProfileDatabases(context, name), MutableStateFlow(""))
         val old = repository.snapshot().single()
         assertEquals("Tides", old.title)
         assertEquals(emptyList<String>(), old.tags)

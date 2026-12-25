@@ -6,6 +6,7 @@ import `in`.evorez.browser.data.ArticleRepository
 import `in`.evorez.browser.data.BookmarkRepository
 import `in`.evorez.browser.data.DownloadRepository
 import `in`.evorez.browser.data.HistoryRepository
+import `in`.evorez.browser.data.ProfileDatabases
 import `in`.evorez.browser.data.SettingsStore
 import `in`.evorez.browser.data.SiteSettingsRepository
 import `in`.evorez.browser.data.StatsRepository
@@ -41,6 +42,9 @@ class AppContainer @Inject constructor(
     val bookmarks: BookmarkRepository,
     val history: HistoryRepository,
     val siteSettings: SiteSettingsRepository,
+    val profileDatabases: ProfileDatabases,
+    /** The profile being browsed; repositories keep their own data apart by it. */
+    val activeProfile: StateFlow<String>,
     val downloadRecords: DownloadRepository,
     val articles: ArticleRepository,
     val offlineArticles: OfflineArticles,

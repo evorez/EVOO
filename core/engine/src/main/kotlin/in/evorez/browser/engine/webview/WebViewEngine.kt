@@ -60,6 +60,7 @@ class WebViewEngine(context: Context) : BrowserEngine {
 
     private var privateProfileName = newPrivateName()
     private var privateProfileUsed = false
+    private val attachedProfiles = mutableSetOf<String>()
 
     init {
         deleteStalePrivateProfiles()
@@ -69,7 +70,7 @@ class WebViewEngine(context: Context) : BrowserEngine {
     override fun defaultUserAgent(context: Context): String = UserAgents.mobile(baseUserAgent)
 
     override fun createSession(context: Context, profile: ProfileKind, config: SessionConfig, delegate: SessionDelegate): EngineSession {
-        require(profile == ProfileKind.NORMAL || capabilities.privateProfiles) { "Private profiles are not supported" }
+        require(profile == ProfileKind.Normal || capabilities.privateProfiles) { "Private profiles are not supported" }
         return WebViewSession(this, context, profile, config, delegate)
     }
 
@@ -85,10 +86,23 @@ class WebViewEngine(context: Context) : BrowserEngine {
         }
     }
 
+    /** Binds a fresh WebView to a named user profile, creating its store on first use. */
+    @SuppressLint("RequiresFeature")
+    internal fun bindNamedProfile(webView: WebView, name: String) {
+        WebViewCompat.setProfile(webView, name)
+        if (attachedProfiles.add(name)) {
+            val profile = ProfileStore.getInstance().getOrCreateProfile(name)
+            attachServiceWorkerClient(profile.serviceWorkerController)
+        }
+    }
+
     @SuppressLint("RequiresFeature")
     internal fun cookieManager(profile: ProfileKind): CookieManager = when (profile) {
-        ProfileKind.NORMAL -> CookieManager.getInstance()
-        ProfileKind.PRIVATE -> ProfileStore.getInstance().getOrCreateProfile(privateProfileName).cookieManager
+        ProfileKind.Normal -> CookieManager.getInstance()
+        ProfileKind.Private -> ProfileStore.getInstance().getOrCreateProfile(privateProfileName).cookieManager
+        is ProfileKind.Named ->
+            if (capabilities.privateProfiles) ProfileStore.getInstance().getOrCreateProfile(profile.storeName).cookieManager
+            else CookieManager.getInstance()
     }
 
     @SuppressLint("RequiresFeature")
@@ -127,18 +141,37 @@ class WebViewEngine(context: Context) : BrowserEngine {
         }
     }
 
-    override fun clearBrowsingData(cookies: Boolean, cache: Boolean, storage: Boolean, context: Context) {
+    @SuppressLint("RequiresFeature")
+    override fun clearBrowsingData(cookies: Boolean, cache: Boolean, storage: Boolean, context: Context, profile: ProfileKind) {
+        val named = when (profile) {
+            ProfileKind.Normal -> null
+            ProfileKind.Private ->
+                if (capabilities.privateProfiles) ProfileStore.getInstance().getOrCreateProfile(privateProfileName) else null
+            is ProfileKind.Named ->
+                if (capabilities.privateProfiles) ProfileStore.getInstance().getOrCreateProfile(profile.storeName) else null
+        }
         if (cookies) {
-            CookieManager.getInstance().removeAllCookies(null)
-            CookieManager.getInstance().flush()
+            val manager = named?.cookieManager ?: CookieManager.getInstance()
+            manager.removeAllCookies(null)
+            manager.flush()
         }
         if (storage) {
-            WebStorage.getInstance().deleteAllData()
-            GeolocationPermissions.getInstance().clearAll()
-            WebViewDatabase.getInstance(app).clearHttpAuthUsernamePassword()
+            if (named != null) {
+                named.webStorage.deleteAllData()
+                named.geolocationPermissions.clearAll()
+            } else {
+                WebStorage.getInstance().deleteAllData()
+                GeolocationPermissions.getInstance().clearAll()
+                WebViewDatabase.getInstance(app).clearHttpAuthUsernamePassword()
+            }
         }
         if (cache) {
             WebView(context).apply {
+                when (profile) {
+                    ProfileKind.Private -> if (capabilities.privateProfiles) bindPrivateProfile(this)
+                    is ProfileKind.Named -> if (capabilities.privateProfiles) bindNamedProfile(this, profile.storeName)
+                    ProfileKind.Normal -> Unit
+                }
                 clearCache(true)
                 clearFormData()
                 destroy()
@@ -152,22 +185,27 @@ class WebViewEngine(context: Context) : BrowserEngine {
         intercept: (ResourceRequest) -> InterceptDecision,
         onLink: (String) -> Unit,
     ): DocumentView {
-        require(profile == ProfileKind.NORMAL || capabilities.privateProfiles) { "Private profiles are not supported" }
+        require(profile == ProfileKind.Normal || capabilities.privateProfiles) { "Private profiles are not supported" }
         val webView = WebView(context)
-        if (profile == ProfileKind.PRIVATE) bindPrivateProfile(webView)
+        when (profile) {
+            ProfileKind.Private -> bindPrivateProfile(webView)
+            is ProfileKind.Named -> bindNamedProfile(webView, profile.storeName)
+            ProfileKind.Normal -> Unit
+        }
         return WebViewDocument(webView, intercept, onLink) { host, realm -> proxyCredentials?.invoke(host, realm) }
     }
 
     override fun cookieSource(profile: ProfileKind): (String) -> String? {
-        if (profile == ProfileKind.PRIVATE && !capabilities.privateProfiles) return { null }
+        if (profile == ProfileKind.Private && !capabilities.privateProfiles) return { null }
         val manager = cookieManager(profile)
         return { url -> manager.getCookie(url) }
     }
 
-    override fun clearSiteData(url: String) {
+    @SuppressLint("RequiresFeature")
+    override fun clearSiteData(url: String, profile: ProfileKind) {
         val uri = android.net.Uri.parse(url)
         val host = uri.host ?: return
-        val manager = CookieManager.getInstance()
+        val manager = cookieManager(profile)
         val names = manager.getCookie(url)?.split(';')?.map { it.substringBefore('=').trim() }?.filter { it.isNotEmpty() }.orEmpty()
         // The jar does not reveal each cookie's domain and path, so expire every candidate scope.
         val labels = host.split('.')
@@ -177,7 +215,26 @@ class WebViewEngine(context: Context) : BrowserEngine {
             manager.setCookie(url, "$name=; Max-Age=0; Path=/$scope")
         }
         manager.flush()
-        WebStorage.getInstance().deleteOrigin("${uri.scheme}://${uri.encodedAuthority}")
+        val origin = "${uri.scheme}://${uri.encodedAuthority}"
+        when (profile) {
+            ProfileKind.Normal -> WebStorage.getInstance().deleteOrigin(origin)
+            ProfileKind.Private ->
+                if (capabilities.privateProfiles) {
+                    ProfileStore.getInstance().getOrCreateProfile(privateProfileName).webStorage.deleteOrigin(origin)
+                }
+            is ProfileKind.Named ->
+                if (capabilities.privateProfiles) {
+                    ProfileStore.getInstance().getOrCreateProfile(profile.storeName).webStorage.deleteOrigin(origin)
+                }
+        }
+    }
+
+    @SuppressLint("RequiresFeature")
+    override fun deleteProfileStore(name: String): Boolean {
+        if (!capabilities.privateProfiles || name.isEmpty()) return false
+        val store = ProfileStore.getInstance()
+        if (name !in store.allProfileNames) return true
+        return runCatching { store.deleteProfile(name) }.getOrDefault(false)
     }
 
     override fun flush() = CookieManager.getInstance().flush()

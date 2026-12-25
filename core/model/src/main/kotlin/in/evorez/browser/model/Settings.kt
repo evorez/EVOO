@@ -8,6 +8,13 @@ import kotlinx.serialization.Serializable
 
 @Serializable enum class AccentColor { SAPPHIRE, AMETHYST, CRIMSON, EMERALD, GOLDEN }
 
+/** A browsing profile: its display [name]; the [id] is also its engine store name (empty for the built-in one). */
+@Serializable
+data class ProfileInfo(
+    val id: String,
+    val name: String,
+)
+
 @Serializable enum class ToolbarLayout { COMPACT_PILL, EXPANDED, TOP_BAR, BOTTOM_BAR, IMMERSIVE, SPLIT }
 
 @Serializable enum class BlurQuality { OFF, BALANCED, HIGH }
@@ -206,6 +213,12 @@ data class BrowserSettings(
     val javaScriptEnabled: Boolean = true,
     /** The welcome screens were finished or skipped. */
     val onboardingDone: Boolean = false,
+    // Profiles: separate tabs, history, bookmarks, site settings and web data per profile.
+    // The built-in profile (empty id) keeps the original storage, so upgrades lose nothing.
+    val profiles: List<ProfileInfo> = listOf(ProfileInfo(id = "", name = "Personal")),
+    val activeProfileId: String = "",
+    /** Engine profiles that could not be deleted yet; retried at start. */
+    val pendingProfileDeletes: List<String> = emptyList(),
 ) {
     val glass: GlassSettings get() = savedGlass ?: previewOneGlass()
 
@@ -224,6 +237,10 @@ data class BrowserSettings(
 
     /** The tab bar, apart from the toolbar: off until asked for. */
     val tabBar: TabBarSettings get() = savedTabBar ?: TabBarSettings()
+
+    /** The profile being browsed; the built-in one when the stored id is unknown. */
+    val activeProfile: ProfileInfo
+        get() = profiles.firstOrNull { it.id == activeProfileId } ?: profiles.firstOrNull { it.id.isEmpty() } ?: ProfileInfo("", "Personal")
 
     val motion: MotionSettings get() = savedMotion ?: MotionSettings()
 

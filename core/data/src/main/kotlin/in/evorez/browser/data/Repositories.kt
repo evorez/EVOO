@@ -3,7 +3,10 @@ package `in`.evorez.browser.data
 import `in`.evorez.browser.data.db.ArticleEntity
 import `in`.evorez.browser.data.db.BookmarkEntity
 import `in`.evorez.browser.data.db.DownloadEntity
+import `in`.evorez.browser.data.db.BookmarkDao
 import `in`.evorez.browser.data.db.EvoDatabase
+import `in`.evorez.browser.data.db.HistoryDao
+import `in`.evorez.browser.data.db.SiteSettingsDao
 import `in`.evorez.browser.data.db.FrequentSite
 import `in`.evorez.browser.data.db.HistoryEntity
 import `in`.evorez.browser.data.db.SiteSettingsEntity
@@ -18,7 +21,10 @@ import `in`.evorez.browser.model.SavedArticle
 import `in`.evorez.browser.model.SiteSettings
 import `in`.evorez.browser.model.Tags
 import java.util.UUID
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 
 internal fun likeEscape(query: String) = query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
@@ -26,17 +32,25 @@ internal fun likeEscape(query: String) = query.replace("\\", "\\\\").replace("%"
 private fun BookmarkEntity.toModel() = Bookmark(id, parentId, title, url, isFolder, position, favorite, createdAt, Tags.parse(tags))
 private fun Bookmark.toEntity() = BookmarkEntity(id, parentId, title, url, isFolder, position, favorite, createdAt, Tags.format(Tags.clean(tags)))
 
-class BookmarkRepository(private val db: EvoDatabase) {
-    private val dao = db.bookmarks()
+class BookmarkRepository(
+    private val databases: ProfileDatabases,
+    private val activeProfile: StateFlow<String>,
+) {
+    private val dao: BookmarkDao get() = databases.dbFor(activeProfile.value).bookmarks()
 
-    val all: Flow<List<Bookmark>> = dao.observeAll().map { list -> list.map { it.toModel() } }
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val all: Flow<List<Bookmark>> = activeProfile
+        .flatMapLatest { databases.dbFor(it).bookmarks().observeAll() }
+        .map { list -> list.map { it.toModel() } }
 
     suspend fun snapshot(): List<Bookmark> = dao.all().map { it.toModel() }
 
     suspend fun find(url: String): Bookmark? = dao.byUrl(url)?.toModel()
 
-    /** Follows whether [url] is bookmarked. */
-    fun isBookmarked(url: String): Flow<Boolean> = dao.observeUrl(url)
+    /** Follows whether [url] is bookmarked in the active profile. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun isBookmarked(url: String): Flow<Boolean> = activeProfile
+        .flatMapLatest { databases.dbFor(it).bookmarks().observeUrl(url) }
 
     suspend fun add(title: String, url: String, parentId: String = BOOKMARK_ROOT, favorite: Boolean = false): Bookmark {
         val bookmark = Bookmark(UUID.randomUUID().toString(), parentId, title, url, false, dao.nextPosition(parentId), favorite, System.currentTimeMillis())
@@ -91,13 +105,20 @@ class BookmarkRepository(private val db: EvoDatabase) {
     suspend fun insertAll(bookmarks: List<Bookmark>) = dao.insertAll(bookmarks.map { it.toEntity() })
 }
 
-class HistoryRepository(private val db: EvoDatabase) {
-    private val dao = db.history()
+class HistoryRepository(
+    private val databases: ProfileDatabases,
+    private val activeProfile: StateFlow<String>,
+) {
+    private val dao: HistoryDao get() = databases.dbFor(activeProfile.value).history()
 
-    fun observe(query: String, limit: Int = 500): Flow<List<HistoryEntry>> =
-        dao.observe(likeEscape(query), limit).map { list -> list.map { HistoryEntry(it.id, it.url, it.title, it.visitedAt) } }
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun observe(query: String, limit: Int = 500): Flow<List<HistoryEntry>> = activeProfile
+        .flatMapLatest { databases.dbFor(it).history().observe(likeEscape(query), limit) }
+        .map { list -> list.map { HistoryEntry(it.id, it.url, it.title, it.visitedAt) } }
 
-    fun frequent(limit: Int = 8): Flow<List<FrequentSite>> = dao.observeFrequent(limit)
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun frequent(limit: Int = 8): Flow<List<FrequentSite>> = activeProfile
+        .flatMapLatest { databases.dbFor(it).history().observeFrequent(limit) }
 
     suspend fun suggest(query: String, limit: Int = 4): List<FrequentSite> = dao.suggest(likeEscape(query), limit)
 
@@ -150,10 +171,16 @@ private fun SiteSettings.toEntity() = SiteSettingsEntity(
     camera?.name, microphone?.name, location?.name, protectedMedia?.name,
 )
 
-class SiteSettingsRepository(db: EvoDatabase) {
-    private val dao = db.siteSettings()
+class SiteSettingsRepository(
+    private val databases: ProfileDatabases,
+    private val activeProfile: StateFlow<String>,
+) {
+    private val dao: SiteSettingsDao get() = databases.dbFor(activeProfile.value).siteSettings()
 
-    val all: Flow<List<SiteSettings>> = dao.observeAll().map { list -> list.map { it.toModel() } }
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val all: Flow<List<SiteSettings>> = activeProfile
+        .flatMapLatest { databases.dbFor(it).siteSettings().observeAll() }
+        .map { list -> list.map { it.toModel() } }
 
     /** Stores the override, or removes the row when nothing differs from the defaults. */
     suspend fun save(settings: SiteSettings) {

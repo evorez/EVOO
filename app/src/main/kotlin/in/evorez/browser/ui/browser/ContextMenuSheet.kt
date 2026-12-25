@@ -33,7 +33,7 @@ fun ContextMenuSheet(source: EngineSession, target: ContextTarget) {
     val settings = settingsState()
     val tabs by vm.tabs.collectAsStateWithLifecycle()
     val page by vm.page.collectAsStateWithLifecycle()
-    val private = source.profile == ProfileKind.PRIVATE
+    val private = source.profile == ProfileKind.Private
     val link = target.linkUrl?.takeIf { it.isNotBlank() }
     val image = target.imageUrl?.takeIf { it.isNotBlank() }
     val main = link ?: image ?: return

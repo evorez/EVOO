@@ -224,7 +224,7 @@ class DownloadController @Inject constructor(
         stops[initial.id] = stop
         mutableActive.value = stops.size
         // Cookie access for the private profile has to be obtained on the main thread.
-        val cookies = engine.get().cookieSource(if (initial.id in privateIds) ProfileKind.PRIVATE else ProfileKind.NORMAL)
+        val cookies = engine.get().cookieSource(if (initial.id in privateIds) ProfileKind.Private else ProfileKind.Normal)
         DownloadService.start(context)
         recordWriter.execute {
             persist(initial.copy(status = DownloadStatus.QUEUED, error = null))

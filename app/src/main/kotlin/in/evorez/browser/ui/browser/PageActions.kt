@@ -58,7 +58,7 @@ fun savePageArchive(context: Context, container: AppContainer, session: EngineSe
     val temporary = File(context.cacheDir, "shared/page-${System.currentTimeMillis()}.mht")
     temporary.parentFile?.mkdirs()
     val name = FileNames.sanitize("${title.ifBlank { hostOf(url) ?: "page" }.take(80)}.mht")
-    val private = session.profile == ProfileKind.PRIVATE
+    val private = session.profile == ProfileKind.Private
     session.saveArchive(temporary.path) { saved ->
         container.scope.launch {
             val bytes = withContext(Dispatchers.IO) {
