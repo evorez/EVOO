@@ -257,9 +257,21 @@ class ToolbarTest : BrowserTest() {
             waitForTitle("EVO test home")
             compose.onNodeWithContentDescription("Current tab: EVO test home").assertExists()
 
-            // The + makes a new tab, as every other new-tab button does.
-            compose.onNodeWithTag(TAB_BAR_PLUS_TAG).performClick()
-            waitFor("a third tab") { vm.tabs.value.visibleTabs.size == 3 }
+            // The + makes a new tab, as every other new-tab button does. A real touch,
+            // not the semantics click: the bar's own hold gesture watches touches first.
+            compose.onNodeWithTag(TAB_BAR_PLUS_TAG).performTouchInput { click() }
+            try {
+                waitFor("a third tab") { vm.tabs.value.visibleTabs.size == 3 }
+            } catch (failure: AssertionError) {
+                screenshot("34-tab-bar-failed")
+                val tabs = vm.tabs.value
+                throw AssertionError(
+                    "The + did not add a tab: visible=${tabs.visibleTabs.size} " +
+                        "tabs=${tabs.tabs.map { it.url to it.isPrivate }} privateMode=${tabs.privateMode} " +
+                        "selected=${tabs.selected?.url}",
+                    failure,
+                )
+            }
             screenshot("34-tab-bar")
             back()
             waitFor("the tab bar to come back") { compose.onAllNodesWithTag("toolbar").fetchSemanticsNodes().isNotEmpty() }
