@@ -521,7 +521,8 @@ class BrowserViewModel @Inject constructor(
         next?.setActive(true)
         mutableSession.value = next
         if (previous !== next) {
-            toolbarCollapsed = false
+            // A different page starts whole, unless fullscreen mode keeps the bars hidden.
+            toolbarCollapsed = settings.isFullscreenMode
             pullDistance = 0f
         }
         suspendExcess()
@@ -1046,6 +1047,8 @@ class BrowserViewModel @Inject constructor(
     fun dismissFullscreen() {
         fullscreen?.exit?.invoke()
         fullscreen = null
+        // Leaving a fullscreen video does not bring the bars back in fullscreen mode.
+        if (settings.isFullscreenMode) toolbarCollapsed = true
     }
 
     // ---- Engine callbacks ----
@@ -1156,7 +1159,8 @@ class BrowserViewModel @Inject constructor(
         if (ownErrors[tab.id]?.url != url) ownErrors.remove(tab.id)
         readerAvailable.remove(tab.id)
         dialogCounts.remove(session)
-        if (session === mutableSession.value) toolbarCollapsed = false
+        // A fresh page starts with the toolbar whole, unless fullscreen mode keeps it hidden.
+        if (session === mutableSession.value && !settings.isFullscreenMode) toolbarCollapsed = false
         blockedTick.update { it + 1 }
     }
 
@@ -1323,6 +1327,9 @@ class BrowserViewModel @Inject constructor(
 
     override fun onExitFullscreen(session: EngineSession) {
         if (fullscreen?.session === session) fullscreen = null
+        // In fullscreen mode the address bar stays tucked away; only a tap brings it back.
+        // Otherwise it returns exactly as it was before the video.
+        if (settings.isFullscreenMode) toolbarCollapsed = true
     }
 
     override fun onJsDialog(session: EngineSession, dialog: JsDialogRequest) {
@@ -1359,9 +1366,12 @@ class BrowserViewModel @Inject constructor(
         toolbarCollapse = if (collapsed) 1f else 0f
     }
 
-    /** The toolbar follows the scroll, then settles open or tucked once the page rests. */
+    /**
+     * The toolbar follows the scroll, then settles open or tucked once the page rests.
+     * In fullscreen mode scrolling never moves it: only a tap on the page toggles it.
+     */
     override fun onScroll(session: EngineSession, scrollY: Int, delta: Int) {
-        if (session !== mutableSession.value || !settings.collapseToolbarOnScroll) return
+        if (session !== mutableSession.value || !settings.collapseToolbarOnScroll || settings.isFullscreenMode) return
         val density = getApplication<Application>().resources.displayMetrics.density
         if (scrollY <= 40 * density) {
             if (toolbarCollapse != 0f) settleToolbar(false)

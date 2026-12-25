@@ -355,6 +355,11 @@ private fun ToolbarSection(settings: BrowserSettings, update: Update, preview: P
         )
         SwitchRow("Show again on scrolling up", look.expandOnScrollUp, { on -> set { copy(expandOnScrollUp = on) } })
     }
+    SwitchRow(
+        "Fullscreen mode", settings.isFullscreenMode,
+        { on -> update { it.copy(isFullscreenMode = on) } },
+        subtitle = "Hide address bar, show only on tap",
+    )
     if (pill) {
         SwitchRow(
             "Float over page bars", look.floatOverPageBars, { on -> set { copy(floatOverPageBars = on) } },
