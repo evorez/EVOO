@@ -12,7 +12,10 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -58,6 +61,7 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
 import androidx.compose.ui.unit.sp
@@ -67,6 +71,8 @@ import `in`.evorez.browser.design.Evo
 import `in`.evorez.browser.design.EvoIcon
 import `in`.evorez.browser.design.GlassSurface
 import `in`.evorez.browser.model.HandMode
+import `in`.evorez.browser.model.TabBarPosition
+import `in`.evorez.browser.model.TabBarSettings
 import `in`.evorez.browser.model.PillPosition
 import `in`.evorez.browser.model.ToolbarPlacement
 import `in`.evorez.browser.model.ToolbarSettings
@@ -290,54 +296,186 @@ internal fun FreeToolbar(
     }
 }
 
+/** How far a held finger may wander on the tab bar before a hold stops counting as one. */
+private val TAB_BAR_DRIFT = 96.dp
+
 /**
- * The tab bar standing along the left or right edge: the same glass pill, upright, with the
- * tabs in a column and the + at the foot. Holding it and dragging carries it under the
- * finger to another edge, where it docks; holding it still opens the tab overview.
+ * Hold the tab bar and drag it about. Unlike [holdGesture], which needs the finger still
+ * for the whole long press, this tolerates the wandering a finger does while resting on
+ * the tabs themselves: held for a long press within [TAB_BAR_DRIFT] of where it landed,
+ * the bar is picked up — haptic and all — and follows from there. A tap is left to the
+ * tabs, a sweep to scrolling them, and a hold released where it started runs [onHold].
+ * Watches from outside its children and takes the touch only once it has become a hold.
  */
 @Composable
-internal fun SideTabBar(
+internal fun Modifier.tabBarHoldDrag(mover: ToolbarMover?, onHold: () -> Unit): Modifier {
+    val hold by rememberUpdatedState(onHold)
+    val haptics = LocalHapticFeedback.current
+    return pointerInput(mover) {
+        val driftLimit = TAB_BAR_DRIFT.toPx()
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            var before = Offset.Zero
+            var carried = Offset.Zero
+            var activated = false
+            var finished = false
+            try {
+                while (true) {
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                    val amount = change.positionChange()
+                    if (!change.pressed) {
+                        change.consume()
+                        val m = mover
+                        if (activated && carried.getDistance() > viewConfiguration.touchSlop && m != null && m.enabled) {
+                            m.drop()
+                        } else if (activated) {
+                            m?.cancel()
+                            hold()
+                        }
+                        finished = true
+                        break
+                    }
+                    if (event.changes.size > 1) break
+                    if (!activated) {
+                        before += amount
+                        val held = change.uptimeMillis - down.uptimeMillis
+                        if (before.getDistance() <= driftLimit && held >= viewConfiguration.longPressTimeoutMillis) {
+                            activated = true
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            val m = mover
+                            if (m != null && m.enabled) {
+                                m.lift()
+                                m.dragBy(before)
+                            }
+                        } else if (before.getDistance() > driftLimit) {
+                            // A sweep across the tabs to scroll them: leave the touch alone.
+                            break
+                        }
+                    } else {
+                        val m = mover
+                        if (m != null && m.enabled) {
+                            change.consume()
+                            carried += amount
+                            m.dragBy(amount)
+                        }
+                    }
+                }
+            } finally {
+                // Cancelled halfway, by a dialog for example: back to where it was.
+                if (activated && !finished) mover?.cancel()
+            }
+        }
+    }
+}
+
+/**
+ * The tab bar on its own, apart from the toolbar: the open tabs in a glass pill docked to
+ * one edge of the screen — along the top or bottom, or standing upright along the left or
+ * right. [topOffset] and [bottomOffset] stack it beside the toolbar when both share an
+ * edge. Holding it and dragging carries it under the finger to another edge, where it
+ * docks; holding it still opens the tab overview.
+ */
+@Composable
+internal fun FloatingTabBar(
     state: ToolbarState,
     actions: ToolbarActions,
-    look: ToolbarSettings,
+    tabBar: TabBarSettings,
+    mover: ToolbarMover,
+    backdrop: Backdrop?,
+    tint: Color?,
+    topOffset: Dp = 8.dp,
+    bottomOffset: Dp = 8.dp,
+) {
+    MovableArea(mover) {
+        Box(Modifier.fillMaxSize()) {
+            when (tabBar.position) {
+                TabBarPosition.TOP -> Box(Modifier.align(Alignment.TopCenter).padding(top = topOffset)) {
+                    HorizontalTabBar(state, actions, tabBar, mover, backdrop, tint)
+                }
+                TabBarPosition.BOTTOM -> Box(Modifier.align(Alignment.BottomCenter).padding(bottom = bottomOffset)) {
+                    HorizontalTabBar(state, actions, tabBar, mover, backdrop, tint)
+                }
+                TabBarPosition.LEFT, TabBarPosition.RIGHT -> BoxWithConstraints(
+                    Modifier.fillMaxSize().padding(horizontal = 8.dp),
+                    contentAlignment = if (tabBar.position == TabBarPosition.LEFT) Alignment.CenterStart else Alignment.CenterEnd,
+                ) {
+                    val length = maxHeight * 0.62f
+                    TabBarSurface(
+                        state, actions, tabBar, mover, backdrop, tint, vertical = true,
+                        modifier = Modifier.width(tabItemSize(tabBar.height.dp) + 16.dp).heightIn(max = length),
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** The tab bar lying along the top or bottom: as wide as the screen allows, up to a cap. */
+@Composable
+private fun HorizontalTabBar(
+    state: ToolbarState,
+    actions: ToolbarActions,
+    tabBar: TabBarSettings,
     mover: ToolbarMover,
     backdrop: Backdrop?,
     tint: Color?,
 ) {
-    val metrics = look.metrics()
-    val itemSize = tabItemSize(metrics)
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
+        TabBarSurface(
+            state, actions, tabBar, mover, backdrop, tint, vertical = false,
+            modifier = Modifier.width(min(maxWidth, 640.dp)),
+        )
+    }
+}
+
+/** The tab bar's glass pill: tabs in a row, or in a column when it stands along a side. */
+@Composable
+private fun TabBarSurface(
+    state: ToolbarState,
+    actions: ToolbarActions,
+    tabBar: TabBarSettings,
+    mover: ToolbarMover,
+    backdrop: Backdrop?,
+    tint: Color?,
+    vertical: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val itemSize = tabItemSize(tabBar.height.dp)
     // Raised a little while it is carried, like the pill.
     val lift by animateFloatAsState(if (mover.lifted) 1.04f else 1f, Evo.motion.spatial(0.001f), label = "lift")
-    Box(
-        Modifier.fillMaxSize(),
-        contentAlignment = if (look.position == PillPosition.LEFT) Alignment.CenterStart else Alignment.CenterEnd,
+    GlassSurface(
+        modifier
+            .testTag(TAB_BAR_TAG)
+            .carriedBy(mover)
+            .graphicsLayer {
+                scaleX = lift
+                scaleY = lift
+            }
+            .semantics {
+                contentDescription = "Tab bar: ${state.tabBarTabs.size} tabs. Hold and drag to move it to an edge"
+            },
+        cornerRadius = Evo.glass.corner(tabBar.height.dp / 2),
+        backdrop = backdrop,
+        base = tint ?: Evo.colors.glassTint,
+        minFill = floatingFill(true, backdrop),
     ) {
-        BoxWithConstraints(Modifier.padding(horizontal = look.edgeGap.dp)) {
-            val length = maxHeight * 0.62f
-            GlassSurface(
-                Modifier
-                    .width(itemSize + 16.dp)
-                    .heightIn(max = length)
-                    .testTag(TOOLBAR_TAG)
-                    .carriedBy(mover)
-                    .graphicsLayer {
-                        scaleX = lift
-                        scaleY = lift
-                    },
-                cornerRadius = Evo.glass.corner(metrics.height / 2),
-                backdrop = backdrop,
-                base = tint ?: Evo.colors.glassTint,
-                minFill = floatingFill(true, backdrop),
+        if (vertical) {
+            Column(Modifier.padding(4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                TabBarColumn(
+                    state, actions, itemSize,
+                    modifier = Modifier.tabBarHoldDrag(mover) { actions.tabs() },
+                )
+            }
+        } else {
+            Row(
+                Modifier.height(tabBar.height.dp).padding(horizontal = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Column(
-                    Modifier.padding(4.dp).heightIn(max = length - 8.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    TabBarColumn(
-                        state, actions, itemSize,
-                        modifier = Modifier.holdGesture(mover) { actions.tabs() },
-                    )
-                }
+                TabBarRow(
+                    state, actions, itemSize,
+                    modifier = Modifier.fillMaxWidth().tabBarHoldDrag(mover) { actions.tabs() },
+                )
             }
         }
     }

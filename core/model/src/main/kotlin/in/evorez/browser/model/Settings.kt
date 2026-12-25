@@ -118,6 +118,7 @@ data class BrowserSettings(
     /** Null until changed; read through [glass]. */
     @SerialName("glass") val savedGlass: GlassSettings? = null,
     @SerialName("toolbar") val savedToolbar: ToolbarSettings? = null,
+    @SerialName("tabBar") val savedTabBar: TabBarSettings? = null,
     @SerialName("motion") val savedMotion: MotionSettings? = null,
     val userPresets: List<LookPreset> = emptyList(),
     // Glass values saved by 0.1.0-preview.1, read only while [savedGlass] is null.
@@ -221,11 +222,16 @@ data class BrowserSettings(
             hideWhenScrolling = toolbarLayout == ToolbarLayout.IMMERSIVE,
         )
 
+    /** The tab bar, apart from the toolbar: off until asked for. */
+    val tabBar: TabBarSettings get() = savedTabBar ?: TabBarSettings()
+
     val motion: MotionSettings get() = savedMotion ?: MotionSettings()
 
     fun withGlass(transform: (GlassSettings) -> GlassSettings) = copy(savedGlass = transform(glass).sanitized())
 
     fun withToolbar(transform: (ToolbarSettings) -> ToolbarSettings) = copy(savedToolbar = transform(toolbar).sanitized())
+
+    fun withTabBar(transform: (TabBarSettings) -> TabBarSettings) = copy(savedTabBar = transform(tabBar).sanitized())
 
     fun withMotion(transform: (MotionSettings) -> MotionSettings) = copy(savedMotion = transform(motion).sanitized())
 

@@ -67,6 +67,7 @@ import `in`.evorez.browser.design.rememberBackdrop
 import `in`.evorez.browser.engine.EngineSession
 import `in`.evorez.browser.model.DoubleTapAction
 import `in`.evorez.browser.model.PillPosition
+import `in`.evorez.browser.model.TabBarPosition
 import `in`.evorez.browser.model.ToolbarPlacement
 import `in`.evorez.browser.model.ToolbarSettings
 import `in`.evorez.browser.model.ToolbarStyle
@@ -108,6 +109,7 @@ fun BrowserScreen() {
     val collapsible = !newTabPage && error == null && !findOpen
     val collapsed = vm.toolbarCollapsed && collapsible
     val look = settings.toolbar
+    val tabBar = settings.tabBar
     // A split toolbar keeps its address at the top and its buttons at the bottom.
     val top = look.position == PillPosition.TOP && look.style != ToolbarStyle.SPLIT
     val free = look.isFree
@@ -136,7 +138,7 @@ fun BrowserScreen() {
         handMode = settings.handMode,
         loadMillis = page.loadMillis.takeIf { look.showLoadTime && !newTabPage && error == null && !page.loading },
         bookmarked = bookmarked,
-        tabBarTabs = if (look.style == ToolbarStyle.TAB_BAR) {
+        tabBarTabs = if (tabBar.enabled) {
             tabs.visibleTabs.map { TabBarTab(it.id, it.url, it.title, it.id == tabs.selectedId) }
         } else {
             emptyList()
@@ -169,19 +171,24 @@ fun BrowserScreen() {
     mover.enabled = look.isMovable
     mover.free = free
     mover.onDrop = { dropped, area ->
-        // The tab bar docks to the nearest edge wherever it is dropped; the address
-        // pills dock only at the top and bottom and float free in between.
-        val moved = if (look.style == ToolbarStyle.TAB_BAR) {
-            ToolbarPlacement.dropTabBar(
-                look, dropped.left, dropped.top, dropped.right, dropped.bottom, area.width, area.height,
-            )
-        } else {
-            ToolbarPlacement.drop(look, dropped.center.x, dropped.center.y, area.width, area.height, snap)
-        }
+        val moved = ToolbarPlacement.drop(look, dropped.center.x, dropped.center.y, area.width, area.height, snap)
         if (moved != look) {
             scope.container.updateSettings { it.withToolbar { bar -> bar.copy(position = moved.position, freeX = moved.freeX, freeY = moved.freeY) } }
         }
         moved != look
+    }
+    // The tab bar has its own mover: held and dragged, it docks to the nearest edge.
+    val tabBarMover = rememberToolbarMover(listOf(tabBar.position, tabBar.enabled, tabBar.height))
+    tabBarMover.enabled = tabBar.enabled
+    val currentTabBar by rememberUpdatedState(tabBar)
+    tabBarMover.onDrop = { dropped, area ->
+        val moved = ToolbarPlacement.dropTabBar(
+            currentTabBar, dropped.left, dropped.top, dropped.right, dropped.bottom, area.width, area.height,
+        )
+        if (moved != currentTabBar) {
+            scope.container.updateSettings { it.withTabBar { bar -> bar.copy(position = moved.position) } }
+        }
+        moved != currentTabBar
     }
     val panel = rememberPanelState()
     val swipe = rememberTabSwipe(
@@ -256,7 +263,7 @@ fun BrowserScreen() {
     val backdrop = rememberBackdrop()
     // Keep the WebView's video surface out of the live glass capture while it is playing.
     val blurred = backdrop.takeIf {
-        shouldCaptureBrowserBackdrop(floating || minimized, panel.visible, glassSamples(), page.media.isVideo && page.media.playing)
+        shouldCaptureBrowserBackdrop(floating || minimized || tabBar.enabled, panel.visible, glassSamples(), page.media.isVideo && page.media.playing)
     }
 
     // The pill follows the finger while the page scrolls, and springs to rest otherwise.
@@ -339,8 +346,7 @@ fun BrowserScreen() {
                 Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().onSizeChanged { chromeHeight = it.height }) {
                     when {
                         findOpen -> FindBar(session, onClose = { findOpen = false })
-                        // A side tab bar stands along its edge over the page instead.
-                        keyboard || top || minimized || free || look.isSideBar -> {}
+                        keyboard || top || minimized || free -> {}
                         look.style == ToolbarStyle.BAR -> BarChrome(look, state, actions, band, collapsed, ::expand, top = false)
                         else -> GlassChrome(
                             look, state, actions, top = false, collapse = { collapse.value }, onExpand = ::expand,
@@ -359,8 +365,16 @@ fun BrowserScreen() {
             }
         }
         if (look.isMovable && !free) MovableArea(mover)
-        if (look.isSideBar && !minimized && !keyboard && !findOpen) {
-            SideTabBar(state, actions, look, mover, blurred, matchingTheme)
+        if (tabBar.enabled && !keyboard && !findOpen) {
+            // Stacked beside the toolbar when both share an edge, so neither covers the other.
+            val extent = with(density) { pillExtent.toDp() }
+            val tabBarBottom = 8.dp + if (tabBar.position == TabBarPosition.BOTTOM && !top && !free && !minimized) {
+                if (floating) extent else with(density) { chromeHeight.toDp() }
+            } else 0.dp
+            val tabBarTop = 8.dp + if (tabBar.position == TabBarPosition.TOP && (top || look.style == ToolbarStyle.SPLIT) && !free && !minimized) {
+                if (floating && top) extent else (look.height + 8).dp
+            } else 0.dp
+            FloatingTabBar(state, actions, tabBar, tabBarMover, blurred, matchingTheme, topOffset = tabBarTop, bottomOffset = tabBarBottom)
         }
         if (minimized && !keyboard) {
             ToolbarDot(

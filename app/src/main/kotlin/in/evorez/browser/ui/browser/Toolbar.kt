@@ -118,7 +118,7 @@ data class ToolbarState(
     val loadMillis: Long? = null,
     /** Null when the page can't be bookmarked or the star isn't to be shown. */
     val bookmarked: Boolean? = null,
-    /** The open tabs, for the tab bar style; empty for every other style. */
+    /** The open tabs, for the tab bar; empty while it is off. */
     val tabBarTabs: List<TabBarTab> = emptyList(),
 )
 
@@ -465,8 +465,11 @@ private fun NavigationRow(
     }
 }
 
-/** The size of one tab circle in the tab bar, following the toolbar height. */
-internal fun tabItemSize(metrics: ToolbarMetrics): Dp = (metrics.height - 6.dp).coerceIn(38.dp, 60.dp)
+/** Test tag of the tab bar pill, wherever it docks. */
+const val TAB_BAR_TAG = "tab-bar"
+
+/** The size of one tab circle in the tab bar, following the bar's own height. */
+internal fun tabItemSize(barHeight: Dp): Dp = (barHeight - 6.dp).coerceIn(38.dp, 60.dp)
 
 /** One open tab in the tab bar: its site badge in a circle, ringed while it is showing. */
 @OptIn(ExperimentalFoundationApi::class)
@@ -542,7 +545,6 @@ internal fun TabBarRow(state: ToolbarState, actions: ToolbarActions, itemSize: D
         modifier
             .fillMaxWidth()
             .semantics {
-                contentDescription = "Tab bar: ${tabs.size} tabs. Hold and drag to move it"
                 onLongClick("Open tabs") { actions.tabs(); true }
             },
         verticalAlignment = Alignment.CenterVertically,
@@ -583,7 +585,6 @@ internal fun TabBarColumn(state: ToolbarState, actions: ToolbarActions, itemSize
     Column(
         modifier
             .semantics {
-                contentDescription = "Tab bar: ${tabs.size} tabs. Hold and drag to move it"
                 onLongClick("Open tabs") { actions.tabs(); true }
             },
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -607,30 +608,6 @@ internal fun TabBarColumn(state: ToolbarState, actions: ToolbarActions, itemSize
         }
         Box(Modifier.padding(bottom = 2.dp), contentAlignment = Alignment.Center) {
             TabBarPlus(actions, itemSize)
-        }
-    }
-}
-
-/** What the tab bar shrinks to while reading: the tab that is showing, tap to bring the bar back. */
-@Composable
-private fun TabBarCompact(state: ToolbarState, actions: ToolbarActions, onExpand: () -> Unit) {
-    val active = state.tabBarTabs.firstOrNull { it.active }
-    Row(
-        Modifier
-            .holdGesture(actions.mover) { actions.tabs() }
-            .clickable(role = Role.Button, onClickLabel = "Show tab bar", onClick = onExpand)
-            .padding(horizontal = 10.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (active != null) {
-            SiteBadge(active.url, active.title, size = 30.dp)
-            Spacer(Modifier.width(8.dp))
-            Text(
-                active.label, style = Evo.type.caption, color = Evo.colors.text, maxLines = 1,
-                overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 150.dp),
-            )
-        } else {
-            Text("Tabs", style = Evo.type.caption, color = Evo.colors.text)
         }
     }
 }
@@ -715,10 +692,7 @@ internal fun GlassPill(
         Morph(
             collapse,
             full = { FullPill(state, actions, look.style, content, metrics, Modifier.width(width)) },
-            compact = {
-                if (look.style == ToolbarStyle.TAB_BAR) TabBarCompact(state, actions, onExpand)
-                else CompactLabel(state, onExpand)
-            },
+            compact = { CompactLabel(state, onExpand) },
         )
     }
 }
@@ -733,20 +707,6 @@ private fun FullPill(
     modifier: Modifier,
 ) {
     when (style) {
-        // No address in a tab bar: the open tabs, then +. Holding the bar and dragging
-        // carries it to another edge; holding it still opens the tab overview.
-        ToolbarStyle.TAB_BAR -> Row(
-            modifier.height(metrics.height).padding(horizontal = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            TabBarRow(
-                state, actions, tabItemSize(metrics),
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .holdGesture(actions.mover) { actions.tabs() },
-            )
-        }
         ToolbarStyle.EXPANDED -> Column(modifier.padding(horizontal = 4.dp, vertical = 4.dp)) {
             Row(Modifier.fillMaxWidth().heightIn(min = metrics.height - 8.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 AddressField(state, actions, Modifier.weight(1f), filled = true, minHeight = min(44.dp, metrics.height - 8.dp))

@@ -104,6 +104,8 @@ import `in`.evorez.browser.model.PillAlignment
 import `in`.evorez.browser.model.PillContent
 import `in`.evorez.browser.model.PillPosition
 import `in`.evorez.browser.model.TabOverviewStyle
+import `in`.evorez.browser.model.TabBarPosition
+import `in`.evorez.browser.model.TabBarSettings
 import `in`.evorez.browser.model.ThemeId
 import `in`.evorez.browser.model.ToolbarRanges
 import `in`.evorez.browser.model.ToolbarSettings
@@ -114,7 +116,7 @@ import `in`.evorez.browser.ui.app
 import `in`.evorez.browser.ui.browser.AddressBand
 import `in`.evorez.browser.ui.browser.EdgeBar
 import `in`.evorez.browser.ui.browser.GlassToolbar
-import `in`.evorez.browser.ui.browser.SideTabBar
+import `in`.evorez.browser.ui.browser.FloatingTabBar
 import `in`.evorez.browser.ui.browser.TabBarTab
 import `in`.evorez.browser.ui.browser.ToolbarActions
 import `in`.evorez.browser.ui.browser.ToolbarMover
@@ -144,6 +146,7 @@ internal fun AppearancePage(settings: BrowserSettings, update: Update) {
             LookSection(settings, update)
             GlassSection(settings, update, preview)
             ToolbarSection(settings, update, preview)
+            TabBarSection(settings, update, preview)
             MotionSection(settings, update, preview)
             OtherSections(settings, update)
             GroupBreak(32.dp)
@@ -326,15 +329,12 @@ private fun ToolbarSection(settings: BrowserSettings, update: Update, preview: P
     if (look.style != ToolbarStyle.SPLIT) {
         PositionRow(look) { chosen -> set { copy(position = chosen) } }
     }
-    // The tab bar has no address, so the settings that dress it don't apply there.
-    if (look.style != ToolbarStyle.TAB_BAR) {
-        SwitchRow(
-            "Bookmark star", look.showBookmarkStar, { on -> set { copy(showBookmarkStar = on) } },
-            subtitle = "Beside the address; on narrow toolbars it takes the place of Reload",
-        )
-        SwitchRow("Page load time", look.showLoadTime, { on -> set { copy(showLoadTime = on) } })
-        ChoiceRow("Buttons", PillContent.entries, look.content, { it.label() }) { chosen -> set { copy(content = chosen) } }
-    }
+    SwitchRow(
+        "Bookmark star", look.showBookmarkStar, { on -> set { copy(showBookmarkStar = on) } },
+        subtitle = "Beside the address; on narrow toolbars it takes the place of Reload",
+    )
+    SwitchRow("Page load time", look.showLoadTime, { on -> set { copy(showLoadTime = on) } })
+    ChoiceRow("Buttons", PillContent.entries, look.content, { it.label() }) { chosen -> set { copy(content = chosen) } }
     LiveSlider("Height", look.height, ToolbarRanges.height, ::dpText, preview, update, toolbarOf { copy(height = it) })
     if (pill) {
         LiveSlider("Width", look.widthPercent, ToolbarRanges.widthPercent, ::percentText, preview, update, toolbarOf { copy(widthPercent = it) })
@@ -351,7 +351,7 @@ private fun ToolbarSection(settings: BrowserSettings, update: Update, preview: P
     if (settings.collapseToolbarOnScroll) {
         SwitchRow(
             "Hide completely while reading", look.hideWhenScrolling, { on -> set { copy(hideWhenScrolling = on) } },
-            subtitle = if (look.style == ToolbarStyle.TAB_BAR) "Instead of shrinking to the current tab" else "Instead of shrinking to the site name",
+            subtitle = "Instead of shrinking to the site name",
         )
         SwitchRow("Show again on scrolling up", look.expandOnScrollUp, { on -> set { copy(expandOnScrollUp = on) } })
     }
@@ -366,15 +366,7 @@ private fun ToolbarSection(settings: BrowserSettings, update: Update, preview: P
         subtitle = "Drag the toolbar away from its edge for page actions and open tabs",
     )
     ListRow("Reset toolbar", titleColor = Evo.colors.accent, onClick = { update { it.copy(savedToolbar = ToolbarSettings()) } })
-    if (look.isMovable) {
-        Note(
-            if (look.style == ToolbarStyle.TAB_BAR) {
-                "Hold the tab bar and drag to move it to any edge — it docks wherever you drop it. Tap a tab to switch to it, × to close it, + for a new tab."
-            } else {
-                "Hold the address and drag to move the toolbar anywhere. Dropped at the top or bottom, it docks there."
-            },
-        )
-    }
+    if (look.isMovable) Note("Hold the address and drag to move the toolbar anywhere. Dropped at the top or bottom, it docks there.")
 }
 
 @Composable
@@ -453,8 +445,6 @@ internal fun ToolbarPreview(settings: BrowserSettings) {
             val edge = if (top) Alignment.TopCenter else Alignment.BottomCenter
             if (look.style == ToolbarStyle.BAR) {
                 EdgeBar(state, previewActions, look, colors.surface, collapsed = false, onExpand = {}, modifier = Modifier.align(edge))
-            } else if (look.isSideBar) {
-                SideTabBar(state, previewActions, look, previewMover, backdrop.takeIf { glassSamples() }, tint = null)
             } else {
                 if (look.style == ToolbarStyle.SPLIT) {
                     AddressBand(state, previewActions, colors.surface, Modifier.align(Alignment.TopCenter))
@@ -465,7 +455,31 @@ internal fun ToolbarPreview(settings: BrowserSettings) {
                     backdrop = backdrop.takeIf { glassSamples() }, floating = true,
                 )
             }
+            // The tab bar previews alongside the toolbar, on its own edge.
+            if (settings.tabBar.enabled) {
+                FloatingTabBar(state, previewActions, settings.tabBar, previewMover, backdrop.takeIf { glassSamples() }, tint = null)
+            }
         }
+    }
+}
+
+/** The tab bar's own card, apart from the toolbar above: it comes and goes without touching the address pill. */
+@Composable
+private fun TabBarSection(settings: BrowserSettings, update: Update, preview: Preview) {
+    val tabBar = settings.tabBar
+    fun set(change: TabBarSettings.() -> TabBarSettings) = update { it.withTabBar { b -> b.change() } }
+    fun tabBarOf(change: TabBarSettings.(Int) -> TabBarSettings): BrowserSettings.(Int) -> BrowserSettings =
+        { value -> withTabBar { it.change(value) } }
+
+    SectionHeader("Tab bar")
+    SwitchRow(
+        "Show tab bar", tabBar.enabled, { on -> set { copy(enabled = on) } },
+        subtitle = "The open tabs in their own glass pill, apart from the toolbar — any toolbar style keeps its address pill while this is on",
+    )
+    if (tabBar.enabled) {
+        ChoiceRow("Tab bar position", TabBarPosition.entries, tabBar.position, { it.label() }) { chosen -> set { copy(position = chosen) } }
+        LiveSlider("Tab bar height", tabBar.height, ToolbarRanges.height, ::dpText, preview, update, tabBarOf { copy(height = it) })
+        Note("Hold the tab bar — by a tab, say — and drag to move it to any edge; it docks wherever you drop it. Tap a tab to switch to it, × to close it, + for a new tab.")
     }
 }
 
@@ -583,15 +597,7 @@ private fun BackdropPicker(selected: HomeBackdrop, photo: Boolean, onSelect: (Ho
 /** Only the pill styles can rest away from the edges. */
 @Composable
 internal fun PositionRow(look: ToolbarSettings, onSelect: (PillPosition) -> Unit) {
-    // Free is for the address pills that may move; the side edges are the tab bar's alone,
-    // which drops anywhere and docks to the nearest edge instead of floating free.
-    val options = PillPosition.entries.filter { position ->
-        when (position) {
-            PillPosition.FREE -> look.isMovable && look.style != ToolbarStyle.TAB_BAR
-            PillPosition.LEFT, PillPosition.RIGHT -> look.style == ToolbarStyle.TAB_BAR
-            else -> true
-        }
-    }
+    val options = PillPosition.entries.filter { it != PillPosition.FREE || look.isMovable }
     ChoiceRow("Position", options, look.position.takeIf { it in options } ?: PillPosition.BOTTOM, { it.label() }, onSelect)
 }
 

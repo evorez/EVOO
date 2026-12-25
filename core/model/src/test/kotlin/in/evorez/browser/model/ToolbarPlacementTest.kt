@@ -45,37 +45,43 @@ class ToolbarPlacementTest {
     }
 
     private fun dockTabBar(left: Float, top: Float, right: Float, bottom: Float) =
-        ToolbarPlacement.dropTabBar(ToolbarSettings(style = ToolbarStyle.TAB_BAR), left, top, right, bottom, width = 1000f, height = 2000f).position
+        ToolbarPlacement.dropTabBar(TabBarSettings(enabled = true), left, top, right, bottom, width = 1000f, height = 2000f).position
 
     @Test
     fun theTabBarDocksToTheEdgeItLandsNearest() {
-        assertEquals(PillPosition.TOP, dockTabBar(400f, 0f, 600f, 60f))
-        assertEquals(PillPosition.BOTTOM, dockTabBar(400f, 1940f, 600f, 2000f))
-        assertEquals(PillPosition.LEFT, dockTabBar(0f, 900f, 80f, 1100f))
-        assertEquals(PillPosition.RIGHT, dockTabBar(920f, 900f, 1000f, 1100f))
+        assertEquals(TabBarPosition.TOP, dockTabBar(400f, 0f, 600f, 60f))
+        assertEquals(TabBarPosition.BOTTOM, dockTabBar(400f, 1940f, 600f, 2000f))
+        assertEquals(TabBarPosition.LEFT, dockTabBar(0f, 900f, 80f, 1100f))
+        assertEquals(TabBarPosition.RIGHT, dockTabBar(920f, 900f, 1000f, 1100f))
     }
 
     @Test
     fun aWideTabBarPulledSidewaysStillReachesTheSide() {
         // Its centre stays near the middle horizontally, but its rim is at the left edge.
-        assertEquals(PillPosition.LEFT, dockTabBar(0f, 900f, 940f, 960f))
+        assertEquals(TabBarPosition.LEFT, dockTabBar(0f, 900f, 940f, 960f))
         // Dropped along the bottom, the bottom edge wins over the closer sides.
-        assertEquals(PillPosition.BOTTOM, dockTabBar(30f, 1920f, 970f, 1980f))
+        assertEquals(TabBarPosition.BOTTOM, dockTabBar(30f, 1920f, 970f, 1980f))
     }
 
     @Test
-    fun theTabBarNeverFloatsFreeAndOnlyItUsesTheSideEdges() {
-        assertEquals(PillPosition.BOTTOM, ToolbarSettings(style = ToolbarStyle.TAB_BAR, position = PillPosition.FREE).sanitized().position)
-        assertEquals(PillPosition.LEFT, ToolbarSettings(style = ToolbarStyle.TAB_BAR, position = PillPosition.LEFT).sanitized().position)
-        assertEquals(PillPosition.BOTTOM, ToolbarSettings(style = ToolbarStyle.ISLANDS, position = PillPosition.RIGHT).sanitized().position)
-        assertFalse(ToolbarSettings(style = ToolbarStyle.TAB_BAR, position = PillPosition.LEFT).isFree)
-        assertTrue(ToolbarSettings(style = ToolbarStyle.TAB_BAR, position = PillPosition.LEFT).isSideBar)
-        assertFalse(ToolbarSettings(style = ToolbarStyle.TAB_BAR, position = PillPosition.BOTTOM).isSideBar)
+    fun theTabBarAlwaysDocksAndKeepsItsOtherSettings() {
+        val bar = TabBarSettings(enabled = true, height = 60)
+        for (position in TabBarPosition.entries) {
+            val dropped = ToolbarPlacement.dropTabBar(bar.copy(position = position), 450f, 950f, 550f, 1050f, width = 1000f, height = 2000f)
+            assertTrue(dropped.position in TabBarPosition.entries)
+            assertEquals(true to 60, dropped.enabled to dropped.height)
+        }
+    }
+
+    @Test
+    fun theTabBarHeightIsKeptInRange() {
+        assertEquals(72, TabBarSettings(height = 999).sanitized().height)
+        assertEquals(46, TabBarSettings(height = 1).sanitized().height)
     }
 
     @Test
     fun ignoresATabBarDropBeforeLayout() {
-        val bar = ToolbarSettings(style = ToolbarStyle.TAB_BAR)
+        val bar = TabBarSettings(enabled = true)
         assertEquals(bar, ToolbarPlacement.dropTabBar(bar, 1f, 1f, 2f, 2f, width = 0f, height = 0f))
     }
 

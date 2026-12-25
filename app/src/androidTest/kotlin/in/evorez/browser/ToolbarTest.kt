@@ -19,6 +19,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.UiDevice
 import `in`.evorez.browser.model.GlassPreset
 import `in`.evorez.browser.model.PillPosition
+import `in`.evorez.browser.model.TabBarPosition
 import `in`.evorez.browser.model.ToolbarStyle
 import `in`.evorez.browser.ui.browser.TAB_BAR_PLUS_TAG
 import `in`.evorez.browser.ui.browser.TOOLBAR_DOT_TAG
@@ -179,14 +180,8 @@ class ToolbarTest : BrowserTest() {
             for (style in ToolbarStyle.entries) {
                 ui { container.updateSettings { it.withToolbar { bar -> bar.copy(style = style) } } }
                 waitFor("the $style toolbar") { container.settings.toolbar.style == style }
-                if (style == ToolbarStyle.TAB_BAR) {
-                    // The tab bar carries the tabs and +, not an address and menu.
-                    compose.onNodeWithContentDescription("Current tab:", substring = true).assertExists()
-                    compose.onNodeWithTag(TAB_BAR_PLUS_TAG).assertExists()
-                } else {
-                    compose.onNodeWithContentDescription("Address:", substring = true).assertExists()
-                    compose.onNodeWithContentDescription("Menu").assertExists()
-                }
+                compose.onNodeWithContentDescription("Address:", substring = true).assertExists()
+                compose.onNodeWithContentDescription("Menu").assertExists()
                 screenshot("28-style-${style.name.lowercase()}")
             }
             ui { container.updateSettings { it.copy(savedToolbar = null) } }
@@ -247,8 +242,8 @@ class ToolbarTest : BrowserTest() {
         openNewTab()
         load("/second", "Second page")
         try {
-            ui { container.updateSettings { it.withToolbar { bar -> bar.copy(style = ToolbarStyle.TAB_BAR, position = PillPosition.BOTTOM) } } }
-            waitFor("the tab bar") { container.settings.toolbar.style == ToolbarStyle.TAB_BAR }
+            ui { container.updateSettings { it.withTabBar { bar -> bar.copy(enabled = true, position = TabBarPosition.BOTTOM) } } }
+            waitFor("the tab bar") { container.settings.tabBar.enabled && container.settings.tabBar.position == TabBarPosition.BOTTOM }
             waitFor("the tabs in the bar") {
                 compose.onAllNodesWithContentDescription("Current tab: Second page").fetchSemanticsNodes().isNotEmpty() &&
                     compose.onAllNodesWithContentDescription("Tab: EVO test home").fetchSemanticsNodes().isNotEmpty()
@@ -271,7 +266,7 @@ class ToolbarTest : BrowserTest() {
             compose.onNodeWithContentDescription("Close tab:", substring = true).performClick()
             waitFor("the new tab to close") { vm.tabs.value.visibleTabs.size == before }
         } finally {
-            ui { container.updateSettings { it.copy(savedToolbar = null) } }
+            ui { container.updateSettings { it.copy(savedToolbar = null, savedTabBar = null) } }
         }
     }
 
@@ -279,36 +274,36 @@ class ToolbarTest : BrowserTest() {
     fun theTabBarDocksToEveryEdgeWhenCarriedThere() {
         load("/stripes", "Stripes")
         try {
-            ui { container.updateSettings { it.withToolbar { bar -> bar.copy(style = ToolbarStyle.TAB_BAR, position = PillPosition.BOTTOM) } } }
+            ui { container.updateSettings { it.withTabBar { bar -> bar.copy(enabled = true, position = TabBarPosition.BOTTOM) } } }
             waitFor("the tab bar at the bottom") {
-                container.settings.toolbar.style == ToolbarStyle.TAB_BAR && container.settings.toolbar.position == PillPosition.BOTTOM
+                container.settings.tabBar.enabled && container.settings.tabBar.position == TabBarPosition.BOTTOM
             }
             val width = activity.window.decorView.width.toFloat()
             val height = activity.window.decorView.height.toFloat()
 
             carryTabBar(-width / 2f, -height * 0.1f)
-            waitFor("the tab bar to dock at the left") { container.settings.toolbar.position == PillPosition.LEFT }
+            waitFor("the tab bar to dock at the left") { container.settings.tabBar.position == TabBarPosition.LEFT }
             screenshot("35-tab-bar-left")
 
             carryTabBar(width * 0.3f, -height * 0.45f)
-            waitFor("the tab bar to dock at the top") { container.settings.toolbar.position == PillPosition.TOP }
+            waitFor("the tab bar to dock at the top") { container.settings.tabBar.position == TabBarPosition.TOP }
             screenshot("36-tab-bar-top")
 
             carryTabBar(width * 0.3f, height * 0.45f)
-            waitFor("the tab bar to dock at the right") { container.settings.toolbar.position == PillPosition.RIGHT }
+            waitFor("the tab bar to dock at the right") { container.settings.tabBar.position == TabBarPosition.RIGHT }
             screenshot("37-tab-bar-right")
 
             carryTabBar(-width * 0.3f, height * 0.45f)
-            waitFor("the tab bar to dock at the bottom") { container.settings.toolbar.position == PillPosition.BOTTOM }
+            waitFor("the tab bar to dock at the bottom") { container.settings.tabBar.position == TabBarPosition.BOTTOM }
             screenshot("38-tab-bar-bottom")
         } finally {
-            ui { container.updateSettings { it.copy(savedToolbar = null) } }
+            ui { container.updateSettings { it.copy(savedToolbar = null, savedTabBar = null) } }
         }
     }
 
-    /** Holds the tab bar, then drags it [dx] by [dy] pixels across the screen. */
+    /** Holds a tab, then drags the whole bar [dx] by [dy] pixels across the screen. */
     private fun carryTabBar(dx: Float, dy: Float) {
-        compose.onNodeWithTag("toolbar").performTouchInput {
+        compose.onNodeWithContentDescription("Current tab:", substring = true).performTouchInput {
             down(center)
             advanceEventTime(viewConfiguration.longPressTimeoutMillis + 100)
             repeat(12) { moveBy(Offset(dx / 12, dy / 12), delayMillis = 16) }

@@ -7,20 +7,33 @@ import kotlinx.serialization.Serializable
 
 /**
  * The shape of the toolbar: separate pieces of glass around the address, one floating pill, a
- * pill with two rows, a bar on the screen edge, split between top and bottom, or a tab bar
- * holding the open tabs instead of an address.
+ * pill with two rows, a bar on the screen edge, or split between top and bottom. The tab bar
+ * is separate from the toolbar (see [TabBarSettings]) and can accompany any of these.
  */
-@Serializable enum class ToolbarStyle { ISLANDS, FLOATING, EXPANDED, BAR, SPLIT, TAB_BAR }
+@Serializable enum class ToolbarStyle { ISLANDS, FLOATING, EXPANDED, BAR, SPLIT }
 
 /** What the start page is painted with when there is no wallpaper. */
 @Serializable enum class HomeBackdrop { AURORA, DAWN, LAGOON, MEADOW, DUSK, PLAIN }
 
 /**
  * Which edge the toolbar sits on; a split toolbar uses both. [FREE] rests wherever it was
- * dropped, which only the pill styles can. [LEFT] and [RIGHT] are the side edges, which
- * only the tab bar uses: there it stands upright instead of lying along the top or bottom.
+ * dropped, which only the pill styles can.
  */
-@Serializable enum class PillPosition { BOTTOM, TOP, FREE, LEFT, RIGHT }
+@Serializable enum class PillPosition { BOTTOM, TOP, FREE }
+
+/** Which edge the tab bar sticks to; on the sides it stands upright. */
+@Serializable enum class TabBarPosition { BOTTOM, TOP, LEFT, RIGHT }
+
+/** The tab bar: the open tabs in their own glass pill, apart from the toolbar's address pill. */
+@Serializable
+data class TabBarSettings(
+    val enabled: Boolean = false,
+    val position: TabBarPosition = TabBarPosition.BOTTOM,
+    /** Pill thickness in dp. */
+    val height: Int = 52,
+) {
+    fun sanitized() = copy(height = height.coerceIn(ToolbarRanges.height))
+}
 
 @Serializable enum class PillAlignment { LEFT, CENTER, RIGHT }
 
@@ -129,24 +142,9 @@ data class ToolbarSettings(
 ) {
     /** Whether the pill rests away from the edges. The bar and split styles always dock. */
     val isFree: Boolean get() = position == PillPosition.FREE && isMovable
-
-    /** The tab bar standing along the left or right edge instead of the top or bottom. */
-    val isSideBar: Boolean
-        get() = style == ToolbarStyle.TAB_BAR && (position == PillPosition.LEFT || position == PillPosition.RIGHT)
-
     val isMovable: Boolean get() = style != ToolbarStyle.BAR && style != ToolbarStyle.SPLIT
 
-    fun sanitized(): ToolbarSettings {
-        // Only the tab bar sticks to a side edge, and it never floats free: dropped
-        // anywhere, it docks to the nearest edge instead.
-        val placed = when {
-            style == ToolbarStyle.TAB_BAR && position == PillPosition.FREE ->
-                copy(position = PillPosition.BOTTOM)
-            style != ToolbarStyle.TAB_BAR && (position == PillPosition.LEFT || position == PillPosition.RIGHT) ->
-                copy(position = PillPosition.BOTTOM)
-            else -> this
-        }
-        return placed.copy(
+    fun sanitized() = copy(
             freeX = freeX.coerceIn(ToolbarRanges.place),
             freeY = freeY.coerceIn(ToolbarRanges.place),
             dotX = dotX?.coerceIn(ToolbarRanges.place),
@@ -157,8 +155,7 @@ data class ToolbarSettings(
             edgeGap = edgeGap.coerceIn(ToolbarRanges.edgeGap),
             iconSize = iconSize.coerceIn(ToolbarRanges.iconSize),
             spacing = spacing.coerceIn(ToolbarRanges.spacing),
-        )
-    }
+    )
 }
 
 object ToolbarRanges {
@@ -187,32 +184,32 @@ object ToolbarPlacement {
     }
 
     /**
-     * [toolbar] after its tab bar was dropped occupying ([left], [top]) to ([right], [bottom])
+     * [settings] after the tab bar was dropped occupying ([left], [top]) to ([right], [bottom])
      * of an area of [width] by [height]: the bar docks to the edge it landed nearest. The
      * measure is the gap to each edge, not the centre, so a wide bar pulled sideways still
      * counts as reaching the side; the centre distance settles near-ties, as in a corner.
      * The bar never floats free — there is always an edge for it to stick to.
      */
     fun dropTabBar(
-        toolbar: ToolbarSettings,
+        settings: TabBarSettings,
         left: Float,
         top: Float,
         right: Float,
         bottom: Float,
         width: Float,
         height: Float,
-    ): ToolbarSettings {
-        if (width <= 0f || height <= 0f) return toolbar
+    ): TabBarSettings {
+        if (width <= 0f || height <= 0f) return settings
         val cx = (left + right) / 2
         val cy = (top + bottom) / 2
         fun score(gap: Float, centre: Float) = gap.coerceAtLeast(0f) * 50f + centre
         val position = listOf(
-            PillPosition.TOP to score(top, cy),
-            PillPosition.BOTTOM to score(height - bottom, height - cy),
-            PillPosition.LEFT to score(left, cx),
-            PillPosition.RIGHT to score(width - right, width - cx),
+            TabBarPosition.TOP to score(top, cy),
+            TabBarPosition.BOTTOM to score(height - bottom, height - cy),
+            TabBarPosition.LEFT to score(left, cx),
+            TabBarPosition.RIGHT to score(width - right, width - cx),
         ).minBy { it.second }.first
-        return toolbar.copy(position = position)
+        return settings.copy(position = position)
     }
 
     /** [toolbar] after its dot was dropped with its centre at ([x], [y]). */
