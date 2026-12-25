@@ -456,10 +456,11 @@ private fun TabBarSurface(
                 scaleX = lift
                 scaleY = lift
             }
+            .borderProgress(state, 999.dp)
             .semantics {
                 contentDescription = "Tab bar: ${state.tabBarTabs.size} tabs. Hold and drag to move it to an edge"
             },
-        cornerRadius = Evo.glass.corner(tabBar.height.dp / 2),
+        cornerRadius = 999.dp,
         backdrop = backdrop,
         base = tint ?: Evo.colors.glassTint,
         minFill = floatingFill(true, backdrop),

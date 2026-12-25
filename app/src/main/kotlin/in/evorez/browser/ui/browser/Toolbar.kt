@@ -42,8 +42,14 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.asComposePath
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.StrokeCap
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.GraphicsLayerScope
@@ -127,6 +133,12 @@ data class ToolbarState(
     val bookmarked: Boolean? = null,
     /** The open tabs, for the tab bar; empty while it is off. */
     val tabBarTabs: List<TabBarTab> = emptyList(),
+    /** Live page progress (0..1), read in the draw phase so ticks never recompose. */
+    val progress: () -> Float = { 0f },
+    /** When the tab bar is off, loading progress is drawn on the address pill instead. */
+    val progressOnAddress: Boolean = false,
+    /** A custom accent picked from the rainbow swatch: progress is drawn as a rainbow. */
+    val rainbowProgress: Boolean = false,
 )
 
 class ToolbarActions(
@@ -274,6 +286,7 @@ private fun AddressRow(state: ToolbarState, actions: ToolbarActions, filled: Boo
             .clip(CircleShape)
             .then(if (filled) Modifier.background(colors.fill) else Modifier)
             .then(if (state.private) Modifier.border(1.dp, colors.privateAccent.copy(alpha = 0.55f), CircleShape) else Modifier)
+            .then(if (state.progressOnAddress) Modifier.borderProgress(state, 999.dp) else Modifier)
             .defaultMinSize(minHeight = minHeight),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -537,7 +550,18 @@ private fun TabPill(tab: TabBarTab, actions: ToolbarActions, itemSize: Dp, priva
                 .semantics { contentDescription = (if (tab.active) "Current tab: " else "Tab: ") + tab.label },
             contentAlignment = Alignment.Center,
         ) {
-            SiteBadge(tab.url, tab.title, size = itemSize - 6.dp)
+            if (UrlDisplay.isNewTab(tab.url)) {
+                // A fresh tab has no site yet: the app emblem stands in for the globe.
+                Image(
+                    painterResource(R.mipmap.ic_launcher_foreground_monochrome),
+                    contentDescription = null,
+                    modifier = Modifier.size((itemSize - 6.dp) * 0.62f),
+                    contentScale = ContentScale.FillBounds,
+                    colorFilter = ColorFilter.tint(if (tab.active) colors.accent else colors.textMuted),
+                )
+            } else {
+                SiteBadge(tab.url, tab.title, size = itemSize - 6.dp)
+            }
         }
         if (tab.active) {
             Box(
@@ -669,6 +693,38 @@ internal fun floatingFill(floating: Boolean, backdrop: Backdrop?): Float = when 
     backdrop != null && Evo.glass.blur > 0.dp -> 0.15f
     // Without blur, keep sharp page text from competing with the toolbar's labels.
     else -> 0.95f
+}
+
+/**
+ * Page-loading progress drawn along this element's own border, clipped inside it: the stroke
+ * sits half a width inside the edge, so nothing is ever painted outside the border. Reading
+ * [ToolbarState.progress] in the draw phase keeps ticks off the composition. A custom accent
+ * (picked from the rainbow swatch in Settings) draws the progress as a rainbow.
+ */
+@Composable
+internal fun Modifier.borderProgress(state: ToolbarState, corner: Dp): Modifier {
+    val accent = Evo.colors.accent
+    val rainbow = remember { Brush.sweepGradient((0..6).map { Color.hsv(it * 60f % 360f, 0.7f, 0.95f) }) }
+    val brush: Brush = if (state.rainbowProgress) rainbow else SolidColor(accent)
+    return drawWithContent {
+        drawContent()
+        if (!state.loading) return@drawWithContent
+        val fraction = state.progress().coerceIn(0f, 1f)
+        if (fraction <= 0f || fraction >= 1f) return@drawWithContent
+        val stroke = 2.dp.toPx()
+        val inset = stroke / 2f
+        val width = size.width - stroke
+        val height = size.height - stroke
+        if (width <= 0f || height <= 0f) return@drawWithContent
+        val radius = min(corner.toPx(), min(width, height) / 2f).coerceAtLeast(0f)
+        val outline = android.graphics.Path().apply {
+            addRoundRect(inset, inset, size.width - inset, size.height - inset, radius, radius, android.graphics.Path.Direction.CW)
+        }
+        val measure = android.graphics.PathMeasure(outline, false)
+        val shown = android.graphics.Path()
+        measure.getSegment(0f, measure.length * fraction, shown, true)
+        drawPath(shown.asComposePath(), brush, style = Stroke(width = stroke, cap = StrokeCap.Round))
+    }
 }
 
 /**

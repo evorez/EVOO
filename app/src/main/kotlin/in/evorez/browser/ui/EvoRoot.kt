@@ -359,7 +359,7 @@ private fun MessageHost(modifier: Modifier = Modifier) {
             shown.add(message)
         }
         val value = shown.firstOrNull() as? `in`.evorez.browser.browser.UiMessage ?: return@AnimatedVisibility
-        GlassSurface(Modifier.widthIn(max = 520.dp).semantics { liveRegion = LiveRegionMode.Polite }, cornerRadius = Evo.glass.corner(22.dp), minFill = 0.94f) {
+        GlassSurface(Modifier.widthIn(max = 520.dp).semantics { liveRegion = LiveRegionMode.Polite }, cornerRadius = 999.dp, minFill = 0.94f) {
             Row(Modifier.padding(start = 18.dp, end = if (value.actionLabel != null) 8.dp else 18.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(value.text, style = Evo.type.label, color = Evo.colors.text, modifier = Modifier.weight(1f, fill = false).padding(vertical = 10.dp))
                 val label = value.actionLabel

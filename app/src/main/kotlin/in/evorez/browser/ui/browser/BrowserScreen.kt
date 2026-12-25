@@ -29,7 +29,6 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.windowInsetsTopHeight
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -91,9 +90,8 @@ fun BrowserScreen() {
     val settings = settingsState()
     val tabs by vm.tabs.collectAsStateWithLifecycle()
     val pageState = vm.page.collectAsStateWithLifecycle()
-    // Progress ticks only move the progress bar, so they don't recompose the whole screen.
+    // Progress ticks only move the border draws, so they don't recompose the whole screen.
     val page by remember(pageState) { derivedStateOf { pageState.value.copy(progress = 0) } }
-    val showProgress by remember(pageState) { derivedStateOf { pageState.value.run { loading && progress < 100 } } }
     val session by vm.session.collectAsStateWithLifecycle()
     val blockedTick = vm.blockedTick.collectAsStateWithLifecycle()
     val siteMap by scope.container.siteMap.collectAsStateWithLifecycle()
@@ -144,6 +142,9 @@ fun BrowserScreen() {
         } else {
             emptyList()
         },
+        progress = { pageState.value.progress / 100f },
+        progressOnAddress = !tabBar.enabled,
+        rainbowProgress = settings.customAccent != null,
     )
 
     fun openTabs() {
@@ -335,15 +336,6 @@ fun BrowserScreen() {
                         }
                     }
                     SwipePreview(swipe, tabs, thumbnail = { vm.thumbnails[it] })
-                    if (showProgress && !newTabPage) {
-                        LinearProgressIndicator(
-                            progress = { pageState.value.progress / 100f },
-                            modifier = Modifier.fillMaxWidth().height(2.5.dp).align(Alignment.TopCenter),
-                            color = colors.accent,
-                            trackColor = Color.Transparent,
-                            drawStopIndicator = {},
-                        )
-                    }
                 }
 
                 Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().onSizeChanged { chromeHeight = it.height }) {
