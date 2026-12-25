@@ -1,43 +1,63 @@
-EVO 0.2.4-legacy.1 is the legacy restoration with the separate tab bar,
-plus true fullscreen mode.
+EVO 0.2.5-legacy.1 reworks fullscreen, the menu, site icons and the
+settings layout, on top of the legacy restoration with the separate
+tab bar.
 
-* **True fullscreen mode:** Settings › Appearance › Toolbar gains a
-  **Fullscreen mode** switch ("Hide address bar, show only on tap").
-  Turn it on and the address bar and toolbar start tucked away, sliding
-  out over 250ms, with the system bars hidden along with them.
-  Scrolling no longer moves the bars: a single tap anywhere on the page
-  brings them back (springing back into place), and another tap tucks
-  them away again. Leaving a website's fullscreen video keeps the bars
-  tucked away, and a Back press first tucks away bars that a tap showed
-  before it walks the page's history. Off by default; with it off,
-  everything behaves exactly as before. (The first time the mode hides
-  the system bars, Android shows its own "Viewing full screen" hint;
-  the first tap dismisses that, the next tap toggles the bars.)
-* **Tab bar (separate card):** Settings › Appearance has its own
-  **Tab bar** section, apart from the toolbar. Turn it on and the open
-  tabs appear in a glass pill of their own — same blur and transparency
-  as the address pill — while the toolbar keeps whichever style and
-  address pill you already had. The two are independent: any toolbar
-  style can run alongside the tab bar, and each keeps its own place.
-  In fullscreen mode the tab bar tucks away with the toolbar and
-  returns on the same tap.
-* **Tabs in the pill:** every open tab is a circle in the bar. Tap one to
-  switch to it, × on the current tab closes it, and the + pinned at the
-  end opens a new tab. The active tab is brought into view as you switch.
-* **Move it to any edge:** hold the tab bar — by a tab itself, say — and
-  drag. It docks to the nearest edge where you drop it: top or bottom
-  lying along the screen, or standing upright along the left or right.
-  Its position and height have their own controls in its card.
+* **Fullscreen, the calm way:** Settings › Appearance › Toolbar keeps
+  its **Fullscreen mode** switch, now subtitled "Collapse toolbar,
+  expand on tap". With it on, the address bar and toolbar collapse
+  into a small glass pill at the bottom of the screen (lock icon plus
+  the site name) and the page gets the room. Scrolling down tucks the
+  toolbar away; scrolling back up never brings it back on its own —
+  tap the pill and it springs out, tap the page or the toolbar itself
+  and it tucks away again. Crucially, the system status and
+  navigation bars stay visible at all times in this mode: nothing is
+  hidden from Android, so your clock, battery and gesture bar are
+  always there. Website-video fullscreen still behaves as before.
+* **A proper browser menu:** the three-dot button now opens a small
+  glass popup anchored just above it — it springs in from the button
+  with a gentle scale and fade, and respects your transparency
+  settings like every other glass surface. Rows carry a 20dp icon and
+  a 14sp label: New Tab, New Incognito Tab (or the current profile's
+  name), Bookmarks, History, Downloads, Find in page, bookmark
+  add/remove for the page you're on, Share page, then toggles for
+  **Desktop site** and the new **Dark mode**, a **Private DNS** row
+  showing the current provider, Settings, and Exit at the very end.
+* **Dark mode from the menu:** the toggle darkens light websites
+  (using the WebView's own algorithmic darkening where available,
+  with a CSS invert fallback) and switches the app's own glass theme
+  between its light and dark match at the same time. It's the same
+  switch as Settings › Appearance › **Darken light websites**, which
+  now lives in the Theme section where it belongs.
+* **Private DNS from the menu:** the row shows the provider EVO is
+  currently using — System default, Cloudflare (1.1.1.1), Google
+  (8.8.8.8) or AdGuard — and tapping it opens a short submenu to
+  change it on the spot. This chooses the resolver for EVO's own page
+  and download lookups; Android's Private DNS (which covers every
+  app) is still under Settings › Privacy and security, where the
+  full DNS settings now live at the end of the page.
+* **Real site icons:** tabs, the tab bar, bookmarks, history and the
+  home page speed dial now show each site's actual favicon — fetched
+  once, kept in a session cache, with a generic globe whenever a site
+  has none. No more first-letter avatars.
+* **Tab bar pills, properly pill-shaped:** every indicator in the tab
+  bar is a true capsule (radius = half the height) with at least
+  16dp of symmetric horizontal padding, in the same liquid-glass
+  material, and the active tab keeps its water-bubble style.
+* **Settings, tidied:** Fullscreen mode sits in Appearance › Toolbar,
+  Darken light websites in Appearance › Theme, and everything DNS —
+  profiles, testing and Android Private DNS — in one place at the end
+  of Privacy and security. No duplicate entries, no new sections.
 * **Package:** `in.evorez.evo` — the permanent build's package, so this
   file installs as an update over it and keeps your bookmarks, history
   and settings. No destructive database migration is involved.
 * **Name and icon:** **Evo** with the current winged-emblem launcher icon.
-* **Version:** `0.2.4-legacy.1` (versionCode 14), above the currently
+* **Version:** `0.2.5-legacy.1` (versionCode 15), above the currently
   distributed build, signed with the same compatible preview certificate,
   so Android accepts it as an update.
-* **Unchanged:** the original legacy UI, animations, navigation, settings
-  and browser engine, and every existing toolbar style. No Workshop code
-  was imported and nothing else was redesigned.
+* **Unchanged:** the original legacy UI, animations, navigation and
+  browser engine, every existing toolbar style, the glass renderer,
+  picture-in-picture and profiles. No Workshop code was imported and
+  nothing else was redesigned.
 
 **Install:** on your phone (Android 8.0 or later), download the `.apk`
 file below and open it. If you already have the permanent Evo build or an
