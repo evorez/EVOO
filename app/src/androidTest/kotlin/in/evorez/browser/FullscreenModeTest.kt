@@ -60,8 +60,7 @@ class FullscreenModeTest : BrowserTest() {
             waitFor("back to tuck the bars away") { vm.toolbarCollapse >= 0.5f }
             assertEquals("Second page", pageTitle())
 
-            // The next Back walks the page history as usual.
-            tapPageUntil("a tap to show the bars once more", shown = true)
+            // With the bars tucked away, the next Back walks the page history as usual.
             back()
             waitForTitle("The quiet science of tides")
             screenshot("41-fullscreen-back-to-article")
