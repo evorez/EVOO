@@ -27,9 +27,11 @@ class ScreensTest : BrowserTest() {
         tap("Settings")
         waitForText("About EVO")
         screenshot("12-settings")
+        // Secure DNS lives inside Privacy and security now, so it is no longer
+        // a screen of its own in this list.
         listOf(
             "Appearance", "Home page", "Gestures and navigation", "Search", "Privacy and security",
-            "Content blocking", "Site permissions", "Secure DNS", "Downloads", "Media",
+            "Content blocking", "Site permissions", "Downloads", "Media",
             "Performance and advanced", "Backup and restore", "About EVO",
         ).forEachIndexed { index, title ->
             tap(title)

@@ -1,6 +1,7 @@
 package `in`.evorez.browser
 
 import androidx.compose.ui.test.ComposeTimeoutException
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.LargeTest
 import `in`.evorez.browser.dns.EncryptedDns
@@ -68,7 +69,10 @@ class DnsRoutingTest : BrowserTest() {
             openNewTab()
             openMenu()
             tap("Settings")
-            tap("Secure DNS")
+            // Secure DNS now lives at the end of Privacy and security; the
+            // page scrolls, so bring its heading into reach before checking.
+            tap("Privacy and security")
+            compose.onNodeWithText("DNS for pages in EVO").performScrollTo()
             waitForText("Applied by EVO")
             screenshot("21-evo-dns-settings")
         } finally {
