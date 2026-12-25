@@ -396,6 +396,7 @@ private fun PrivacyShieldButton(onPrivacyDashboard: () -> Unit, metrics: Toolbar
             .semantics { contentDescription = "Privacy dashboard" },
         contentAlignment = Alignment.Center,
     ) {
+        val accent = Evo.colors.accent
         Canvas(Modifier.size(metrics.button)) {
             val w = size.width
             val h = size.height
@@ -407,7 +408,7 @@ private fun PrivacyShieldButton(onPrivacyDashboard: () -> Unit, metrics: Toolbar
                 cubicTo(w * 0.17f, h * 0.13f, w * 0.33f, h * 0.11f, w * 0.5f, h * 0.04f)
                 close()
             }
-            drawPath(shield, Evo.colors.accent)
+            drawPath(shield, accent)
         }
         Image(
             painterResource(R.mipmap.ic_launcher_foreground),
