@@ -221,6 +221,9 @@ internal fun PrivacySettings(settings: BrowserSettings, update: Update) {
     Note("Cleared when EVO is opened after being closed, because Android doesn't reliably tell apps when they are being killed.")
 
     if (clearing) ClearDataSheet { clearing = false }
+
+    // Secure DNS sits with the rest of privacy, under its own sections below.
+    DnsSettings(settings, update)
 }
 
 private fun describeHttps(mode: HttpsMode) = when (mode) {

@@ -144,6 +144,8 @@ class ToolbarActions(
     val selectTab: (String) -> Unit = {},
     /** Closes the tab with this id; only the tab bar uses it. */
     val closeTab: (String) -> Unit = {},
+    /** A tap on the toolbar's own background; fullscreen mode collapses on it. */
+    val collapseOnTap: (() -> Unit)? = null,
 )
 
 /** "840 ms", or "2.4 s" once a second has passed. */
@@ -190,9 +192,12 @@ fun Modifier.toolbarGestures(actions: ToolbarActions, movable: Boolean = true): 
             onDragCancel = { if (moving == true) mover?.cancel() else actions.swipe.onCancel() },
         )
     }
-    .pointerInput(actions.doubleTap) {
-        val doubleTap = actions.doubleTap ?: return@pointerInput
-        detectTapGestures(onDoubleTap = { doubleTap() })
+    .pointerInput(actions.doubleTap, actions.collapseOnTap) {
+        if (actions.doubleTap == null && actions.collapseOnTap == null) return@pointerInput
+        detectTapGestures(
+            onTap = { actions.collapseOnTap?.invoke() },
+            onDoubleTap = { actions.doubleTap?.invoke() },
+        )
     }
 
 /** Touch targets and icon sizes, following the toolbar settings. */
@@ -371,7 +376,7 @@ private fun ShieldButton(state: ToolbarState, actions: ToolbarActions, metrics: 
                 if (state.blocked > 99) "99+" else state.blocked.toString(),
                 style = BADGE,
                 color = Evo.colors.onAccent,
-                modifier = Modifier.padding(top = 2.dp).clip(CircleShape).background(Evo.colors.accent).padding(horizontal = 4.dp),
+                modifier = Modifier.padding(top = 2.dp).clip(CircleShape).background(Evo.colors.accent).padding(horizontal = 6.dp),
             )
         }
     }
@@ -477,10 +482,16 @@ internal fun tabItemSize(barHeight: Dp): Dp = (barHeight - 6.dp).coerceIn(38.dp,
 private fun TabPill(tab: TabBarTab, actions: ToolbarActions, itemSize: Dp, privateMode: Boolean) {
     val colors = Evo.colors
     val ring = if (tab.active) (if (privateMode) colors.privateAccent else colors.accent) else colors.separator
+    // The showing tab's bubble springs up a touch larger, like the other watery indicators.
+    val bubble by animateFloatAsState(if (tab.active) 1f else 0.9f, Evo.motion.spatial(0.001f), label = "tab-bubble")
     Box(Modifier.size(itemSize).testTag("tabbar-tab-" + tab.id), contentAlignment = Alignment.Center) {
         Box(
             Modifier
                 .size(itemSize - 6.dp)
+                .graphicsLayer {
+                    scaleX = bubble
+                    scaleY = bubble
+                }
                 .clip(CircleShape)
                 .border(if (tab.active) 2.dp else 1.dp, ring, CircleShape)
                 .combinedClickable(role = Role.Tab, onClick = { actions.selectTab(tab.id) })
@@ -897,6 +908,46 @@ fun ToolbarHandle(actions: ToolbarActions, onExpand: () -> Unit, backdrop: Backd
             .semantics { contentDescription = "Show toolbar" },
         contentAlignment = Alignment.Center,
     ) {
-        GlassSurface(Modifier.size(width = 44.dp, height = 5.dp), cornerRadius = 3.dp, shadow = 0f, backdrop = backdrop, minFill = 0.6f) {}
+        GlassSurface(Modifier.size(width = 44.dp, height = 5.dp), cornerRadius = 2.5.dp, shadow = 0f, backdrop = backdrop, minFill = 0.6f) {}
+    }
+}
+
+/** Test tag of the pill a collapsed toolbar leaves behind in fullscreen mode. */
+const val FULLSCREEN_PILL_TAG = "fullscreen-collapsed-pill"
+
+/**
+ * All that is left of the toolbar in fullscreen mode while it is collapsed: a tiny
+ * glass pill — a capsule of the toolbar's own height — centred at the bottom edge,
+ * holding just the site's name. Tapping it brings the toolbar back.
+ */
+@Composable
+fun CollapsedToolbarPill(state: ToolbarState, onExpand: () -> Unit, backdrop: Backdrop?, modifier: Modifier = Modifier) {
+    val (icon, tint) = securityIcon(state)
+    GlassSurface(
+        modifier
+            .widthIn(min = 40.dp)
+            .height(28.dp)
+            .testTag(FULLSCREEN_PILL_TAG)
+            .clickable(interactionSource = null, indication = null, role = Role.Button, onClickLabel = "Show toolbar", onClick = onExpand)
+            .semantics { contentDescription = "Show toolbar" },
+        cornerRadius = 14.dp,
+        shadow = 0f,
+        backdrop = backdrop,
+        minFill = 0.6f,
+    ) {
+        Row(
+            Modifier.fillMaxSize().padding(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            EvoIcon(icon, null, tint = tint, size = 12.dp)
+            Spacer(Modifier.width(6.dp))
+            Text(
+                state.label.take(12),
+                style = Evo.type.caption.copy(fontSize = 12.sp, lineHeight = 14.sp),
+                color = Evo.colors.text,
+                maxLines = 1,
+            )
+        }
     }
 }

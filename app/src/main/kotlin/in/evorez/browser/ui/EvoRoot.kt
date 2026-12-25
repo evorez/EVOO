@@ -232,15 +232,11 @@ private fun WindowPolicy(secure: Boolean) {
         activity.applySystemBars(dark)
         onDispose {}
     }
-    // True fullscreen hides the system bars too while its toolbar is tucked away; tapping
-    // the page to bring the toolbar back shows them again. A fullscreen video hides them
-    // either way, as before.
-    val isFullscreenMode = settingsState().isFullscreenMode
-    val hideSystemBars = fullscreen != null ||
-        (isFullscreenMode && app.nav.current == Screen.Browser && app.vm.toolbarCollapse >= 0.5f)
-    LaunchedEffect(hideSystemBars) {
+    // Only a website's own fullscreen video hides the system bars. The browser's
+    // fullscreen mode collapses just its toolbar; the status and navigation bars stay.
+    LaunchedEffect(fullscreen) {
         val controller = WindowCompat.getInsetsController(window, view)
-        if (hideSystemBars) {
+        if (fullscreen != null) {
             controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             controller.hide(
                 WindowInsetsCompat.Type.statusBars() or WindowInsetsCompat.Type.navigationBars(),

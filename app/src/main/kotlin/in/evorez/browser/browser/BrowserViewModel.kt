@@ -53,6 +53,7 @@ import `in`.evorez.browser.model.HttpsMode
 import `in`.evorez.browser.model.MAX_TABS
 import `in`.evorez.browser.model.PermissionDecision
 import `in`.evorez.browser.model.SiteSettings
+import `in`.evorez.browser.model.ThemeId
 import `in`.evorez.browser.model.UserAgentProfile
 import `in`.evorez.browser.model.hostOf
 import `in`.evorez.browser.navigation.ExternalSchemes
@@ -521,8 +522,7 @@ class BrowserViewModel @Inject constructor(
         next?.setActive(true)
         mutableSession.value = next
         if (previous !== next) {
-            // A different page starts whole, unless fullscreen mode keeps the bars hidden.
-            toolbarCollapsed = settings.isFullscreenMode
+            toolbarCollapsed = false
             pullDistance = 0f
         }
         suspendExcess()
@@ -821,6 +821,32 @@ class BrowserViewModel @Inject constructor(
         val updated = tab.copy(desktopMode = enabled)
         current.configure(configFor(updated, pages[current]?.policy ?: policyFor(tab.url)))
         current.reload()
+    }
+
+    /**
+     * Darkens web pages and the browser's own glass alike, and remembers it everywhere.
+     * Where the WebView can darken algorithmically that does the work, reached through the
+     * settings like the Darken-websites switch; older WebViews get inverted colours on the
+     * current page instead, removed again when switched off.
+     */
+    fun setDarkMode(on: Boolean) {
+        container.updateSettings { settings ->
+            val theme = when {
+                on && settings.theme != ThemeId.OBSIDIAN && settings.theme != ThemeId.MIDNIGHT -> ThemeId.MIDNIGHT
+                !on && (settings.theme == ThemeId.OBSIDIAN || settings.theme == ThemeId.MIDNIGHT) -> ThemeId.LIQUID_GLASS
+                else -> settings.theme
+            }
+            settings.copy(websiteDarkMode = on, theme = theme)
+        }
+        if (!engine.capabilities.algorithmicDarkening) {
+            mutableSession.value?.evaluate(
+                if (on) {
+                    "document.documentElement.style.filter = 'invert(1) hue-rotate(180deg)'"
+                } else {
+                    "document.documentElement.style.filter = ''"
+                },
+            )
+        }
     }
 
     // ---- Page features ----
@@ -1159,8 +1185,7 @@ class BrowserViewModel @Inject constructor(
         if (ownErrors[tab.id]?.url != url) ownErrors.remove(tab.id)
         readerAvailable.remove(tab.id)
         dialogCounts.remove(session)
-        // A fresh page starts with the toolbar whole, unless fullscreen mode keeps it hidden.
-        if (session === mutableSession.value && !settings.isFullscreenMode) toolbarCollapsed = false
+        if (session === mutableSession.value) toolbarCollapsed = false
         blockedTick.update { it + 1 }
     }
 
@@ -1368,16 +1393,23 @@ class BrowserViewModel @Inject constructor(
 
     /**
      * The toolbar follows the scroll, then settles open or tucked once the page rests.
-     * In fullscreen mode scrolling never moves it: only a tap on the page toggles it.
+     *
+     * In fullscreen mode it only ever collapses: scrolling down tucks it away (whatever the
+     * collapse-while-scrolling setting says), but scrolling up — even back to the top of the
+     * page — never brings it back. From then on, only tapping the collapsed pill
+     * changes it (a tap on the page or the toolbar only ever tucks it away).
      */
     override fun onScroll(session: EngineSession, scrollY: Int, delta: Int) {
-        if (session !== mutableSession.value || !settings.collapseToolbarOnScroll || settings.isFullscreenMode) return
+        if (session !== mutableSession.value) return
+        val fullscreen = settings.isFullscreenMode
+        if (!fullscreen && !settings.collapseToolbarOnScroll) return
+        if (fullscreen && delta <= 0) return
         val density = getApplication<Application>().resources.displayMetrics.density
-        if (scrollY <= 40 * density) {
+        if (!fullscreen && scrollY <= 40 * density) {
             if (toolbarCollapse != 0f) settleToolbar(false)
             return
         }
-        if (delta == 0 || (delta < 0 && !settings.toolbar.expandOnScrollUp)) return
+        if (delta == 0 || (!fullscreen && delta < 0 && !settings.toolbar.expandOnScrollUp)) return
         val distance = COLLAPSE_DISTANCE_DP * density * 100f / settings.motion.gestureSensitivity
         val next = (toolbarCollapse + delta / distance).coerceIn(0f, 1f)
         if (next != toolbarCollapse) {

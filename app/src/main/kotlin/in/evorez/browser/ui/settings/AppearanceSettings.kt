@@ -254,6 +254,13 @@ private fun ThemeSection(settings: BrowserSettings, update: Update) {
     )
     ChoiceRow("Interface size", UiDensity.entries, settings.density, { it.label() }) { value -> update { it.copy(density = value) } }
     SwitchRow("High contrast", settings.highContrast, { on -> update { it.copy(highContrast = on) } })
+    // How web pages themselves are darkened belongs with the theme, not with page sizing.
+    val darkening = app.container.engine.capabilities.algorithmicDarkening
+    SwitchRow(
+        "Darken light websites", settings.websiteDarkMode && darkening, { on -> update { it.copy(websiteDarkMode = on) } },
+        subtitle = if (darkening) "Applies in dark themes; sites with their own dark style use it" else "Not supported by this WebView version",
+        enabled = darkening,
+    )
 }
 
 @Composable
@@ -358,7 +365,7 @@ private fun ToolbarSection(settings: BrowserSettings, update: Update, preview: P
     SwitchRow(
         "Fullscreen mode", settings.isFullscreenMode,
         { on -> update { it.copy(isFullscreenMode = on) } },
-        subtitle = "Hide address bar, show only on tap",
+        subtitle = "Collapse toolbar, expand on tap",
     )
     if (pill) {
         SwitchRow(
@@ -401,12 +408,6 @@ private fun OtherSections(settings: BrowserSettings, update: Update) {
     ChoiceRow("Tab overview", TabOverviewStyle.entries, settings.tabOverviewStyle, { it.label() }) { style -> update { it.copy(tabOverviewStyle = style) } }
 
     SectionHeader("Web pages")
-    val darkening = scope.container.engine.capabilities.algorithmicDarkening
-    SwitchRow(
-        "Darken light websites", settings.websiteDarkMode && darkening, { on -> update { it.copy(websiteDarkMode = on) } },
-        subtitle = if (darkening) "Applies in dark themes; sites with their own dark style use it" else "Not supported by this WebView version",
-        enabled = darkening,
-    )
     SliderRow("Text size", settings.textZoomPercent.toFloat(), 50f..200f, { "${(it / 10).roundToInt() * 10}%" }) { value ->
         update { it.copy(textZoomPercent = (value / 10).roundToInt() * 10) }
     }

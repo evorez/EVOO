@@ -60,7 +60,6 @@ private val pages = listOf(
     Page("privacy", "Privacy and security", Glyphs.ShieldCheck, Tiles.Blue) { s, u -> PrivacySettings(s, u) },
     Page("blocking", "Content blocking", Glyphs.Filter, Tiles.Red) { s, u -> BlockingSettings(s, u) },
     Page("sites", "Site permissions", Glyphs.Lock, Tiles.Green) { s, u -> SitePermissionSettings(s, u) },
-    Page("dns", "Secure DNS", Glyphs.Server, Tiles.Teal) { s, u -> DnsSettings(s, u) },
     Page("advanced", "Performance and advanced", Glyphs.Settings, Tiles.Grey) { s, u -> AdvancedSettings(s, u) },
     Page("backup", "Backup and restore", Glyphs.Upload, Tiles.Purple) { s, u -> BackupSettings(s, u) },
     Page("about", "About EVO", Glyphs.Info, Tiles.Black) { s, u -> AboutSettings(s, u) },

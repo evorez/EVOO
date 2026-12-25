@@ -1,41 +1,142 @@
 package `in`.evorez.browser.ui
 
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import `in`.evorez.browser.design.Evo
+import `in`.evorez.browser.design.EvoIcon
+import `in`.evorez.browser.design.Glyphs
+import `in`.evorez.browser.model.asciiHost
 import `in`.evorez.browser.model.hostOf
+import java.net.HttpURLConnection
+import java.net.URL
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
-/** An app-like icon with the site's initial; EVO doesn't fetch favicons from third parties. */
+/**
+ * A site's own favicon: the cached copy when there is one, Google's favicon service
+ * next, the site's own /favicon.ico after that, and a plain globe when nothing answers.
+ * EVO never draws the site's initial instead — a letter everywhere looks broken.
+ *
+ * Loaded once per host per run of the app and shared through [FaviconCache]; every
+ * place that used to show the initial (tabs, the tab bar, bookmarks, history,
+ * shortcuts) shows this instead.
+ */
 @Composable
-fun SiteBadge(url: String, title: String, modifier: Modifier = Modifier, size: Dp = 40.dp) {
-    val host = hostOf(url)?.removePrefix("www.") ?: title
-    val letter = host.firstOrNull { it.isLetterOrDigit() }?.uppercaseChar()?.toString() ?: "•"
-    val hue = ((host.hashCode() and 0x7fffffff) % 360).toFloat()
-    // Yellows and greens look lighter than blues of the same lightness, and the letter is white.
-    val lightness = if (hue in 40f..190f) 0.4f else 0.54f
-    val letterSize = with(LocalDensity.current) { (size * 0.52f).toSp() }
+fun FaviconIcon(url: String, size: Dp, modifier: Modifier = Modifier) {
+    val host = remember(url) { hostOf(url)?.let(::asciiHost).orEmpty() }
+    var bitmap by remember(host) { mutableStateOf(FaviconCache.get(host)) }
+    LaunchedEffect(host) {
+        if (bitmap == null && host.isNotBlank() && !FaviconCache.hasFailed(host)) {
+            val loaded = withContext(Dispatchers.IO) { loadFavicon(host) }
+            FaviconCache.put(host, loaded)
+            bitmap = loaded
+        }
+    }
     Box(
         modifier
             .size(size)
             .clip(RoundedCornerShape(size * 0.26f))
-            .background(Brush.verticalGradient(listOf(Color.hsl(hue, 0.68f, lightness + 0.08f), Color.hsl((hue + 12f) % 360f, 0.72f, lightness - 0.06f))))
+            .background(Evo.colors.surfaceRaised)
             .clearAndSetSemantics {},
         contentAlignment = Alignment.Center,
     ) {
-        Text(letter, style = Evo.type.title.copy(fontSize = letterSize, lineHeight = letterSize * 1.1f, fontWeight = FontWeight.SemiBold), color = Color.White)
+        val icon = bitmap
+        if (icon != null) {
+            Image(
+                icon.asImageBitmap(),
+                contentDescription = null,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop,
+            )
+        } else {
+            EvoIcon(Glyphs.Globe, null, tint = Evo.colors.textMuted, size = size * 0.62f)
+        }
     }
+}
+
+/** A site's favicon in a squircle; used wherever a site is named by a small emblem. */
+@Composable
+fun SiteBadge(url: String, title: String, modifier: Modifier = Modifier, size: Dp = 40.dp) {
+    FaviconIcon(url, size, modifier)
+}
+
+/** Favicons fetched this run, by host, including the ones that failed to answer. */
+private object FaviconCache {
+    private val icons = mutableMapOf<String, Bitmap>()
+    private val failed = mutableSetOf<String>()
+
+    @Synchronized
+    fun get(host: String): Bitmap? = icons[host]
+
+    @Synchronized
+    fun hasFailed(host: String): Boolean = host in failed
+
+    @Synchronized
+    fun put(host: String, bitmap: Bitmap?) {
+        if (bitmap != null) {
+            icons[host] = bitmap
+        } else {
+            failed += host
+        }
+    }
+}
+
+private fun loadFavicon(host: String): Bitmap? {
+    val sources = listOf(
+        "https://www.google.com/s2/favicons?domain=$host&sz=64",
+        "https://$host/favicon.ico",
+    )
+    for (source in sources) {
+        val bitmap = runCatching {
+            val connection = (URL(source).openConnection() as? HttpURLConnection) ?: return@runCatching null
+            try {
+                connection.connectTimeout = 4_000
+                connection.readTimeout = 4_000
+                connection.instanceFollowRedirects = true
+                connection.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 10) AppleWebKit/537.36")
+                if (connection.responseCode !in 200..299) {
+                    null
+                } else {
+                    val bytes = connection.inputStream.use { input ->
+                        val out = java.io.ByteArrayOutputStream()
+                        val buffer = ByteArray(8 * 1024)
+                        var total = 0
+                        while (total <= 256 * 1024) {
+                            val read = input.read(buffer)
+                            if (read < 0) break
+                            out.write(buffer, 0, read)
+                            total += read
+                        }
+                        out.toByteArray()
+                    }
+                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                }
+            } finally {
+                connection.disconnect()
+            }
+        }.getOrNull()
+        // A 1x1 image is a placeholder for "no icon", not an icon.
+        if (bitmap != null && bitmap.width > 1 && bitmap.height > 1) return bitmap
+    }
+    return null
 }
