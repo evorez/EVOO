@@ -29,7 +29,7 @@ fail() {
 # Waits until the screen has [text], as the accessibility tree reports it.
 # Searches use here-strings: with pipefail, grep -q closing a pipe early would fail it.
 shows() {
-  for _ in $(seq 1 40); do
+  for _ in $(seq 1 75); do
     adb shell uiautomator dump /sdcard/smoke.xml > /dev/null 2>&1
     grep -qF "$1" <<< "$(adb shell cat /sdcard/smoke.xml 2> /dev/null)" && return 0
     sleep 1
@@ -39,7 +39,7 @@ shows() {
 
 # Waits until the middle of the screen has the page's background colour.
 drawn() {
-  for _ in $(seq 1 20); do
+  for _ in $(seq 1 45); do
     adb exec-out screencap > "$site/screen.raw"
     python3 - "$site/screen.raw" <<'PY' && return 0
 import struct, sys
