@@ -262,7 +262,7 @@ class ToolbarTest : BrowserTest() {
             compose.onNodeWithTag(TAB_BAR_PLUS_TAG).performTouchInput { click() }
             try {
                 waitFor("a third tab") { vm.tabs.value.visibleTabs.size == 3 }
-            } catch (failure: AssertionError) {
+            } catch (failure: Throwable) {
                 screenshot("34-tab-bar-failed")
                 val tabs = vm.tabs.value
                 throw AssertionError(
