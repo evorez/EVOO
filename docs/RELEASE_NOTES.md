@@ -1,12 +1,26 @@
-EVO 0.2.3-legacy.1 is the legacy restoration, plus a tab bar that stands
-on its own.
+EVO 0.2.4-legacy.1 is the legacy restoration with the separate tab bar,
+plus true fullscreen mode.
 
-* **Tab bar (separate card):** Settings › Appearance now has its own
+* **True fullscreen mode:** Settings › Appearance › Toolbar gains a
+  **Fullscreen mode** switch ("Hide address bar, show only on tap").
+  Turn it on and the address bar and toolbar start tucked away, sliding
+  out over 250ms, with the system bars hidden along with them.
+  Scrolling no longer moves the bars: a single tap anywhere on the page
+  brings them back (springing back into place), and another tap tucks
+  them away again. Leaving a website's fullscreen video keeps the bars
+  tucked away, and a Back press first tucks away bars that a tap showed
+  before it walks the page's history. Off by default; with it off,
+  everything behaves exactly as before. (The first time the mode hides
+  the system bars, Android shows its own "Viewing full screen" hint;
+  the first tap dismisses that, the next tap toggles the bars.)
+* **Tab bar (separate card):** Settings › Appearance has its own
   **Tab bar** section, apart from the toolbar. Turn it on and the open
   tabs appear in a glass pill of their own — same blur and transparency
   as the address pill — while the toolbar keeps whichever style and
   address pill you already had. The two are independent: any toolbar
   style can run alongside the tab bar, and each keeps its own place.
+  In fullscreen mode the tab bar tucks away with the toolbar and
+  returns on the same tap.
 * **Tabs in the pill:** every open tab is a circle in the bar. Tap one to
   switch to it, × on the current tab closes it, and the + pinned at the
   end opens a new tab. The active tab is brought into view as you switch.
@@ -18,14 +32,12 @@ on its own.
   file installs as an update over it and keeps your bookmarks, history
   and settings. No destructive database migration is involved.
 * **Name and icon:** **Evo** with the current winged-emblem launcher icon.
-* **Version:** `0.2.3-legacy.1` (versionCode 13), above the currently
+* **Version:** `0.2.4-legacy.1` (versionCode 14), above the currently
   distributed build, signed with the same compatible preview certificate,
   so Android accepts it as an update.
 * **Unchanged:** the original legacy UI, animations, navigation, settings
   and browser engine, and every existing toolbar style. No Workshop code
-  was imported and nothing else was redesigned. (The tab bar from
-  0.2.2-legacy.1 was a toolbar style; it now lives in its own card
-  instead, and switching back to a toolbar style never moves it.)
+  was imported and nothing else was redesigned.
 
 **Install:** on your phone (Android 8.0 or later), download the `.apk`
 file below and open it. If you already have the permanent Evo build or an
