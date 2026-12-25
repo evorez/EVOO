@@ -42,14 +42,12 @@ class FullscreenModeTest : BrowserTest() {
             assertTrue("scrolling must not show the bars", vm.toolbarCollapse >= 0.5f)
 
             // A tap on the page shows them, another tap hides them again.
-            tapPage()
-            waitFor("a tap to show the bars") { vm.toolbarCollapse < 0.5f }
+            tapPageUntil("a tap to show the bars", shown = true)
             waitFor("the toolbar back on screen") {
                 compose.onAllNodesWithTag(TOOLBAR_TAG).fetchSemanticsNodes().isNotEmpty()
             }
             screenshot("40-fullscreen-shown")
-            tapPage()
-            waitFor("a tap to hide the bars") { vm.toolbarCollapse >= 0.5f }
+            tapPageUntil("a tap to hide the bars", shown = false)
 
             // Navigating to another page keeps them hidden.
             load("/second", "Second page")
@@ -57,15 +55,13 @@ class FullscreenModeTest : BrowserTest() {
             assertTrue("bars stay hidden after navigating", vm.toolbarCollapse >= 0.5f)
 
             // With the bars showing, Back first tucks them away instead of going back.
-            tapPage()
-            waitFor("a tap to show the bars again") { vm.toolbarCollapse < 0.5f }
+            tapPageUntil("a tap to show the bars again", shown = true)
             back()
             waitFor("back to tuck the bars away") { vm.toolbarCollapse >= 0.5f }
             assertEquals("Second page", pageTitle())
 
             // The next Back walks the page history as usual.
-            tapPage()
-            waitFor("a tap to show the bars once more") { vm.toolbarCollapse < 0.5f }
+            tapPageUntil("a tap to show the bars once more", shown = true)
             back()
             waitForTitle("The quiet science of tides")
             screenshot("41-fullscreen-back-to-article")
@@ -78,5 +74,18 @@ class FullscreenModeTest : BrowserTest() {
     private fun tapPage() {
         compose.onNodeWithTag(FULLSCREEN_TAP_TAG).performTouchInput { click(center) }
         compose.waitForIdle()
+    }
+
+    /**
+     * Taps the page until the bars show or hide. The first tap after the system bars
+     * hide goes to Android's own "Viewing full screen" education panel, not the app.
+     */
+    private fun tapPageUntil(what: String, shown: Boolean) {
+        repeat(5) {
+            tapPage()
+            if ((vm.toolbarCollapse < 0.5f) == shown) return
+            Thread.sleep(400)
+        }
+        waitFor(what) { (vm.toolbarCollapse < 0.5f) == shown }
     }
 }
