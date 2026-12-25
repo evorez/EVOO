@@ -1,6 +1,7 @@
 package `in`.evorez.browser
 
 import androidx.compose.ui.test.ComposeTimeoutException
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.LargeTest
