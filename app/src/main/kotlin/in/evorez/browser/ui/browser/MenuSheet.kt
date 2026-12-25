@@ -210,6 +210,7 @@ fun BrowserMenuPopup(
                 ) {
                     if (dnsOpen) {
                         row("Private DNS", Glyphs.Back, showDivider = true) { dnsOpen = false }
+                        @Composable
                         fun dnsOption(label: String, subtitle: String, profileId: String?, selected: Boolean) {
                             row(label, Glyphs.Server, subtitle = subtitle, selectedMark = selected) {
                                 scope.container.updateSettings { it.copy(encryptedDnsProfileId = profileId) }
