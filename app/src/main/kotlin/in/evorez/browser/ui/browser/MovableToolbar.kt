@@ -3,6 +3,7 @@ package `in`.evorez.browser.ui.browser
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -10,11 +11,14 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
@@ -100,8 +104,12 @@ class ToolbarMover {
     /** Whether the current style can be moved at all. */
     var enabled = false
 
-    /** Saves the place the pill was dropped at; false when that is where it already was. */
-    var onDrop: (center: Offset, area: Rect) -> Boolean = { _, _ -> false }
+    /**
+     * Saves the place the pill was dropped at — its bounds, relative to [area]'s top-left —
+     * and whether that is somewhere new. The bounds matter to the tab bar, which docks to
+     * the edge its rim landed nearest rather than the one its centre did.
+     */
+    var onDrop: (dropped: Rect, area: Rect) -> Boolean = { _, _ -> false }
 
     /** The pill was dropped where it already belonged and is on its way back there. */
     var returning by mutableStateOf(false)
@@ -132,7 +140,13 @@ class ToolbarMover {
     /** Leaves the pill under the finger until its new place has been saved and [settle] is called. */
     fun drop() {
         lifted = false
-        if (area.isEmpty || !onDrop(rest.center + drag - area.topLeft, area)) returning = true
+        val dropped = Rect(
+            rest.left + drag.x - area.left,
+            rest.top + drag.y - area.top,
+            rest.right + drag.x - area.left,
+            rest.bottom + drag.y - area.top,
+        )
+        if (area.isEmpty || !onDrop(dropped, area)) returning = true
     }
 
     /** Puts the pill back where it was picked up. */
@@ -277,6 +291,59 @@ internal fun FreeToolbar(
 }
 
 /**
+ * The tab bar standing along the left or right edge: the same glass pill, upright, with the
+ * tabs in a column and the + at the foot. Holding it and dragging carries it under the
+ * finger to another edge, where it docks; holding it still opens the tab overview.
+ */
+@Composable
+internal fun SideTabBar(
+    state: ToolbarState,
+    actions: ToolbarActions,
+    look: ToolbarSettings,
+    mover: ToolbarMover,
+    backdrop: Backdrop?,
+    tint: Color?,
+) {
+    val metrics = look.metrics()
+    val itemSize = tabItemSize(metrics)
+    // Raised a little while it is carried, like the pill.
+    val lift by animateFloatAsState(if (mover.lifted) 1.04f else 1f, Evo.motion.spatial(0.001f), label = "lift")
+    Box(
+        Modifier.fillMaxSize(),
+        contentAlignment = if (look.position == PillPosition.LEFT) Alignment.CenterStart else Alignment.CenterEnd,
+    ) {
+        BoxWithConstraints(Modifier.padding(horizontal = look.edgeGap.dp)) {
+            val length = maxHeight * 0.62f
+            GlassSurface(
+                Modifier
+                    .width(itemSize + 16.dp)
+                    .heightIn(max = length)
+                    .testTag(TOOLBAR_TAG)
+                    .carriedBy(mover)
+                    .graphicsLayer {
+                        scaleX = lift
+                        scaleY = lift
+                    },
+                cornerRadius = Evo.glass.corner(metrics.height / 2),
+                backdrop = backdrop,
+                base = tint ?: Evo.colors.glassTint,
+                minFill = floatingFill(true, backdrop),
+            ) {
+                Column(
+                    Modifier.padding(4.dp).heightIn(max = length - 8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    TabBarColumn(
+                        state, actions, itemSize,
+                        modifier = Modifier.holdGesture(mover) { actions.tabs() },
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
  * All that is left of a minimised toolbar. A tap or an upward flick opens it again, a drag
  * moves it, and holding it opens the page's quick actions.
  */
@@ -294,8 +361,8 @@ internal fun ToolbarDot(
     val hold by rememberUpdatedState(onHold)
     val current by rememberUpdatedState(look)
     val mover = rememberToolbarMover(look.dotX to look.dotY)
-    mover.onDrop = { center, area ->
-        val moved = ToolbarPlacement.dropDot(current, center.x, center.y, area.width, area.height)
+    mover.onDrop = { dropped, area ->
+        val moved = ToolbarPlacement.dropDot(current, dropped.center.x, dropped.center.y, area.width, area.height)
         if (moved != current) onMoved(moved)
         moved != current
     }

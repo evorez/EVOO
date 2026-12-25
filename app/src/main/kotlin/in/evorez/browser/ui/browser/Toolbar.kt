@@ -23,11 +23,16 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -68,6 +73,9 @@ import `in`.evorez.browser.design.Glyphs
 import `in`.evorez.browser.engine.SecurityLevel
 import `in`.evorez.browser.model.HandMode
 import `in`.evorez.browser.model.PillAlignment
+import `in`.evorez.browser.model.hostOf
+import `in`.evorez.browser.navigation.UrlDisplay
+import `in`.evorez.browser.ui.SiteBadge
 import `in`.evorez.browser.model.PillContent
 import `in`.evorez.browser.model.ToolbarSettings
 import `in`.evorez.browser.model.ToolbarStyle
@@ -78,6 +86,20 @@ import kotlin.math.roundToInt
 
 /** Test tag of whichever toolbar carries the controls. */
 const val TOOLBAR_TAG = "toolbar"
+
+/** One open tab as the tab bar shows it. */
+data class TabBarTab(
+    val id: String,
+    val url: String,
+    val title: String,
+    val active: Boolean,
+) {
+    /** What identifies the tab in words: its title, or the site it is on. */
+    val label: String
+        get() = title.ifEmpty {
+            if (UrlDisplay.isNewTab(url)) "New tab" else hostOf(url)?.removePrefix("www.") ?: "New tab"
+        }
+}
 
 /** Everything a toolbar shows and can do, so every style behaves the same. */
 data class ToolbarState(
@@ -96,6 +118,8 @@ data class ToolbarState(
     val loadMillis: Long? = null,
     /** Null when the page can't be bookmarked or the star isn't to be shown. */
     val bookmarked: Boolean? = null,
+    /** The open tabs, for the tab bar style; empty for every other style. */
+    val tabBarTabs: List<TabBarTab> = emptyList(),
 )
 
 class ToolbarActions(
@@ -116,6 +140,10 @@ class ToolbarActions(
     val bookmark: () -> Unit = {},
     /** Moves the pill about; null where it can't go anywhere. */
     val mover: ToolbarMover? = null,
+    /** Switches to the tab with this id; only the tab bar uses it. */
+    val selectTab: (String) -> Unit = {},
+    /** Closes the tab with this id; only the tab bar uses it. */
+    val closeTab: (String) -> Unit = {},
 )
 
 /** "840 ms", or "2.4 s" once a second has passed. */
@@ -437,6 +465,176 @@ private fun NavigationRow(
     }
 }
 
+/** The size of one tab circle in the tab bar, following the toolbar height. */
+internal fun tabItemSize(metrics: ToolbarMetrics): Dp = (metrics.height - 6.dp).coerceIn(38.dp, 60.dp)
+
+/** One open tab in the tab bar: its site badge in a circle, ringed while it is showing. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun TabPill(tab: TabBarTab, actions: ToolbarActions, itemSize: Dp, privateMode: Boolean) {
+    val colors = Evo.colors
+    val ring = if (tab.active) (if (privateMode) colors.privateAccent else colors.accent) else colors.separator
+    Box(Modifier.size(itemSize).testTag("tabbar-tab-" + tab.id), contentAlignment = Alignment.Center) {
+        Box(
+            Modifier
+                .size(itemSize - 6.dp)
+                .clip(CircleShape)
+                .border(if (tab.active) 2.dp else 1.dp, ring, CircleShape)
+                .combinedClickable(role = Role.Tab, onClick = { actions.selectTab(tab.id) })
+                .semantics { contentDescription = (if (tab.active) "Current tab: " else "Tab: ") + tab.label },
+            contentAlignment = Alignment.Center,
+        ) {
+            SiteBadge(tab.url, tab.title, size = itemSize - 6.dp)
+        }
+        if (tab.active) {
+            Box(
+                Modifier
+                    .align(Alignment.TopEnd)
+                    .size(17.dp)
+                    .clip(CircleShape)
+                    .background(colors.accent)
+                    .combinedClickable(role = Role.Button, onClick = { actions.closeTab(tab.id) })
+                    .semantics { contentDescription = "Close tab: " + tab.label },
+                contentAlignment = Alignment.Center,
+            ) {
+                EvoIcon(Glyphs.Close, null, tint = colors.onAccent, size = 9.dp)
+            }
+        }
+    }
+}
+
+/** The + at the end of the tab bar: a new tab, in accent so it is the obvious next step. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun TabBarPlus(actions: ToolbarActions, itemSize: Dp) {
+    val colors = Evo.colors
+    Box(
+        Modifier
+            .size(itemSize - 4.dp)
+            .clip(CircleShape)
+            .background(colors.accent)
+            .testTag(TAB_BAR_PLUS_TAG)
+            .combinedClickable(role = Role.Button, onClick = actions.newTab)
+            .semantics { contentDescription = "New tab" },
+        contentAlignment = Alignment.Center,
+    ) {
+        EvoIcon(Glyphs.Plus, null, tint = colors.onAccent, size = 20.dp)
+    }
+}
+
+/** Test tag of the tab bar's + button. */
+const val TAB_BAR_PLUS_TAG = "tab-bar-plus"
+
+/**
+ * The open tabs in a row, latest calls the scroll: the active tab is brought into
+ * view whenever the selection changes, and the + stays pinned at the end.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun TabBarRow(state: ToolbarState, actions: ToolbarActions, itemSize: Dp, modifier: Modifier = Modifier) {
+    val tabs = state.tabBarTabs
+    val listState = rememberLazyListState()
+    val activeIndex = tabs.indexOfFirst { it.active }
+    LaunchedEffect(activeIndex, tabs.size) {
+        if (activeIndex >= 0) listState.animateScrollToItem(activeIndex)
+    }
+    Row(
+        modifier
+            .fillMaxWidth()
+            .semantics {
+                contentDescription = "Tab bar: ${tabs.size} tabs. Hold and drag to move it"
+                onLongClick("Open tabs") { actions.tabs(); true }
+            },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        LazyRow(
+            Modifier.weight(1f),
+            state = listState,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            items(tabs, key = { it.id }) { tab -> TabPill(tab, actions, itemSize, state.private) }
+        }
+        if (tabs.isNotEmpty()) {
+            Box(
+                Modifier
+                    .padding(horizontal = 6.dp)
+                    .width(1.dp)
+                    .height(itemSize - 14.dp)
+                    .background(Evo.colors.outline.copy(alpha = 0.55f)),
+            )
+        }
+        Box(Modifier.padding(end = 2.dp), contentAlignment = Alignment.Center) {
+            TabBarPlus(actions, itemSize)
+        }
+    }
+}
+
+/** The open tabs in a column, for a tab bar standing along the left or right edge. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun TabBarColumn(state: ToolbarState, actions: ToolbarActions, itemSize: Dp, modifier: Modifier = Modifier) {
+    val tabs = state.tabBarTabs
+    val listState = rememberLazyListState()
+    val activeIndex = tabs.indexOfFirst { it.active }
+    LaunchedEffect(activeIndex, tabs.size) {
+        if (activeIndex >= 0) listState.animateScrollToItem(activeIndex)
+    }
+    Column(
+        modifier
+            .semantics {
+                contentDescription = "Tab bar: ${tabs.size} tabs. Hold and drag to move it"
+                onLongClick("Open tabs") { actions.tabs(); true }
+            },
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        LazyColumn(
+            Modifier.weight(1f, fill = false),
+            state = listState,
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            items(tabs, key = { it.id }) { tab -> TabPill(tab, actions, itemSize, state.private) }
+        }
+        if (tabs.isNotEmpty()) {
+            Box(
+                Modifier
+                    .padding(vertical = 6.dp)
+                    .height(1.dp)
+                    .width(itemSize - 14.dp)
+                    .background(Evo.colors.outline.copy(alpha = 0.55f)),
+            )
+        }
+        Box(Modifier.padding(bottom = 2.dp), contentAlignment = Alignment.Center) {
+            TabBarPlus(actions, itemSize)
+        }
+    }
+}
+
+/** What the tab bar shrinks to while reading: the tab that is showing, tap to bring the bar back. */
+@Composable
+private fun TabBarCompact(state: ToolbarState, actions: ToolbarActions, onExpand: () -> Unit) {
+    val active = state.tabBarTabs.firstOrNull { it.active }
+    Row(
+        Modifier
+            .holdGesture(actions.mover) { actions.tabs() }
+            .clickable(role = Role.Button, onClickLabel = "Show tab bar", onClick = onExpand)
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (active != null) {
+            SiteBadge(active.url, active.title, size = 30.dp)
+            Spacer(Modifier.width(8.dp))
+            Text(
+                active.label, style = Evo.type.caption, color = Evo.colors.text, maxLines = 1,
+                overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 150.dp),
+            )
+        } else {
+            Text("Tabs", style = Evo.type.caption, color = Evo.colors.text)
+        }
+    }
+}
+
 /** Over arbitrary page content the body keeps a floor, higher when nothing blurs it. */
 @Composable
 internal fun floatingFill(floating: Boolean, backdrop: Backdrop?): Float = when {
@@ -517,7 +715,10 @@ internal fun GlassPill(
         Morph(
             collapse,
             full = { FullPill(state, actions, look.style, content, metrics, Modifier.width(width)) },
-            compact = { CompactLabel(state, onExpand) },
+            compact = {
+                if (look.style == ToolbarStyle.TAB_BAR) TabBarCompact(state, actions, onExpand)
+                else CompactLabel(state, onExpand)
+            },
         )
     }
 }
@@ -532,6 +733,20 @@ private fun FullPill(
     modifier: Modifier,
 ) {
     when (style) {
+        // No address in a tab bar: the open tabs, then +. Holding the bar and dragging
+        // carries it to another edge; holding it still opens the tab overview.
+        ToolbarStyle.TAB_BAR -> Row(
+            modifier.height(metrics.height).padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            TabBarRow(
+                state, actions, tabItemSize(metrics),
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .holdGesture(actions.mover) { actions.tabs() },
+            )
+        }
         ToolbarStyle.EXPANDED -> Column(modifier.padding(horizontal = 4.dp, vertical = 4.dp)) {
             Row(Modifier.fillMaxWidth().heightIn(min = metrics.height - 8.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 AddressField(state, actions, Modifier.weight(1f), filled = true, minHeight = min(44.dp, metrics.height - 8.dp))

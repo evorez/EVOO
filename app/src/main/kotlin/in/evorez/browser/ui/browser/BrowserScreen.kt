@@ -136,6 +136,11 @@ fun BrowserScreen() {
         handMode = settings.handMode,
         loadMillis = page.loadMillis.takeIf { look.showLoadTime && !newTabPage && error == null && !page.loading },
         bookmarked = bookmarked,
+        tabBarTabs = if (look.style == ToolbarStyle.TAB_BAR) {
+            tabs.visibleTabs.map { TabBarTab(it.id, it.url, it.title, it.id == tabs.selectedId) }
+        } else {
+            emptyList()
+        },
     )
 
     fun openTabs() {
@@ -163,8 +168,16 @@ fun BrowserScreen() {
     val snap = with(LocalDensity.current) { TOOLBAR_SNAP.toPx() }
     mover.enabled = look.isMovable
     mover.free = free
-    mover.onDrop = { center, area ->
-        val moved = ToolbarPlacement.drop(look, center.x, center.y, area.width, area.height, snap)
+    mover.onDrop = { dropped, area ->
+        // The tab bar docks to the nearest edge wherever it is dropped; the address
+        // pills dock only at the top and bottom and float free in between.
+        val moved = if (look.style == ToolbarStyle.TAB_BAR) {
+            ToolbarPlacement.dropTabBar(
+                look, dropped.left, dropped.top, dropped.right, dropped.bottom, area.width, area.height,
+            )
+        } else {
+            ToolbarPlacement.drop(look, dropped.center.x, dropped.center.y, area.width, area.height, snap)
+        }
         if (moved != look) {
             scope.container.updateSettings { it.withToolbar { bar -> bar.copy(position = moved.position, freeX = moved.freeX, freeY = moved.freeY) } }
         }
@@ -203,6 +216,8 @@ fun BrowserScreen() {
         hold = { addressMenu = true },
         bookmark = vm::toggleBookmark,
         mover = mover,
+        selectTab = vm::select,
+        closeTab = { vm.closeTab(it) },
     )
 
     // Back walks the tab's history, then returns to the opener; at the root it leaves the app.
@@ -324,7 +339,8 @@ fun BrowserScreen() {
                 Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().onSizeChanged { chromeHeight = it.height }) {
                     when {
                         findOpen -> FindBar(session, onClose = { findOpen = false })
-                        keyboard || top || minimized || free -> {}
+                        // A side tab bar stands along its edge over the page instead.
+                        keyboard || top || minimized || free || look.isSideBar -> {}
                         look.style == ToolbarStyle.BAR -> BarChrome(look, state, actions, band, collapsed, ::expand, top = false)
                         else -> GlassChrome(
                             look, state, actions, top = false, collapse = { collapse.value }, onExpand = ::expand,
@@ -343,6 +359,9 @@ fun BrowserScreen() {
             }
         }
         if (look.isMovable && !free) MovableArea(mover)
+        if (look.isSideBar && !minimized && !keyboard && !findOpen) {
+            SideTabBar(state, actions, look, mover, blurred, matchingTheme)
+        }
         if (minimized && !keyboard) {
             ToolbarDot(
                 state, look, progress = { pageState.value.progress / 100f }, backdrop = blurred,
