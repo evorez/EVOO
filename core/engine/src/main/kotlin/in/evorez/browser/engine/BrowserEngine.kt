@@ -25,6 +25,11 @@ data class EngineCapabilities(
     val engineVersion: String,
 )
 
+/** Google sign-in pages refuse to run inside WebViews; their flows belong in a Custom Tab. */
+fun isGoogleSignInUrl(url: String): Boolean =
+    url.startsWith("http", ignoreCase = true) &&
+        Uri.parse(url).host?.lowercase()?.startsWith("accounts.google.") == true
+
 enum class SecurityLevel { NONE, SECURE, INSECURE, DANGEROUS }
 
 data class CertificateInfo(
@@ -180,6 +185,8 @@ interface SessionDelegate {
     fun onExitFullscreen(session: EngineSession) {}
     fun onJsDialog(session: EngineSession, dialog: JsDialogRequest) { dialog.cancel() }
     fun onContextMenu(session: EngineSession, target: ContextTarget) {}
+    /** Text selection appeared or went away; coordinates are in the session view's pixels. */
+    fun onSelectionChanged(session: EngineSession, active: Boolean, x: Float, y: Float, width: Float, height: Float, editable: Boolean) {}
     fun onRendererGone(session: EngineSession, crashed: Boolean) {}
     fun onScroll(session: EngineSession, scrollY: Int, delta: Int) {}
     /** Pull-down distance in pixels while overscrolled at the top; -1 means released. */
@@ -223,6 +230,10 @@ interface EngineSession {
     fun clearFind()
 
     fun sendMediaCommand(command: String)
+    fun selectionCopy()
+    fun selectionCut()
+    fun selectionPaste(text: String)
+    fun selectionSelectAll()
 
     fun saveState(): ByteArray?
     fun restoreState(state: ByteArray): Boolean

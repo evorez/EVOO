@@ -187,6 +187,7 @@ class WebViewEngine(context: Context) : BrowserEngine {
     ): DocumentView {
         require(profile == ProfileKind.Normal || capabilities.privateProfiles) { "Private profiles are not supported" }
         val webView = WebView(context)
+        webView.importantForAutofill = android.view.View.IMPORTANT_FOR_AUTOFILL_YES
         when (profile) {
             ProfileKind.Private -> bindPrivateProfile(webView)
             is ProfileKind.Named -> bindNamedProfile(webView, profile.storeName)

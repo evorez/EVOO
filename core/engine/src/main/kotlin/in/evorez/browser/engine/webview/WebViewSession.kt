@@ -55,6 +55,7 @@ import `in`.evorez.browser.engine.PageErrorKind
 import `in`.evorez.browser.engine.PageState
 import `in`.evorez.browser.engine.PermissionPrompt
 import `in`.evorez.browser.engine.ProfileKind
+import `in`.evorez.browser.engine.isGoogleSignInUrl
 import `in`.evorez.browser.engine.ResourceRequest
 import `in`.evorez.browser.engine.SecurityLevel
 import `in`.evorez.browser.engine.SessionConfig
@@ -120,6 +121,13 @@ internal class WebViewSession(
             is ProfileKind.Named -> engine.bindNamedProfile(webView, profile.storeName)
             ProfileKind.Normal -> Unit
         }
+        // EVO draws its own selection capsule; the platform floating menu stays off.
+        webView.setCustomSelectionActionModeCallback(object : android.view.ActionMode.Callback {
+            override fun onCreateActionMode(mode: android.view.ActionMode?, menu: android.view.Menu?) = false
+            override fun onPrepareActionMode(mode: android.view.ActionMode?, menu: android.view.Menu?) = false
+            override fun onActionItemClicked(mode: android.view.ActionMode?, item: android.view.MenuItem?) = false
+            override fun onDestroyActionMode(mode: android.view.ActionMode?) {}
+        })
         applyStaticSettings()
         configure(config)
         webView.webViewClient = Client()
@@ -141,6 +149,7 @@ internal class WebViewSession(
         webView.scrollListener = { y, delta -> delegate.onScroll(this, y, delta) }
         webView.pullListener = { distance, released -> delegate.onPull(this, distance, released) }
         installMediaBridge()
+        installSelectionBridge()
     }
 
     // REQUESTED_WITH_HEADER_ALLOW_LIST is restricted API in androidx.webkit, but it is guarded by a runtime
@@ -277,6 +286,26 @@ internal class WebViewSession(
     @SuppressLint("RequiresFeature")
     override fun sendMediaCommand(command: String) {
         mediaReply?.postMessage(command)
+    }
+
+    override fun selectionCopy() {
+        evaluate("document.execCommand('copy')")
+    }
+
+    override fun selectionCut() {
+        evaluate("document.execCommand('cut')")
+    }
+
+    override fun selectionPaste(text: String) {
+        if (text.isEmpty()) return
+        evaluate("document.execCommand('insertText', false, " + JSONObject.quote(text) + ")")
+    }
+
+    override fun selectionSelectAll() {
+        evaluate(
+            "(function(){try{if(document.execCommand('selectAll'))return;}catch(_){}" +
+                "try{window.getSelection().selectAllChildren(document.body);}catch(_){}})()",
+        )
     }
 
     override fun saveState(): ByteArray? {
@@ -456,6 +485,36 @@ internal class WebViewSession(
         }
     }
 
+    /** Forwards page text selection to the delegate, scaled into this view's pixels. */
+    private fun installSelectionBridge() {
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) return
+        WebViewCompat.addWebMessageListener(webView, Scripts.SELECTION_BRIDGE, setOf("*")) { _, message, _, _, _ ->
+            val data = message.data ?: return@addWebMessageListener
+            if (data.length > 2_000) return@addWebMessageListener
+            val json = runCatching { JSONObject(data) }.getOrNull() ?: return@addWebMessageListener
+            if (!json.optBoolean("active") || webView.width == 0 || webView.height == 0) {
+                delegate.onSelectionChanged(this, false, 0f, 0f, 0f, 0f, false)
+                return@addWebMessageListener
+            }
+            val innerWidth = json.optDouble("vw", 0.0)
+            val innerHeight = json.optDouble("vh", 0.0)
+            if (innerWidth <= 0.0 || innerHeight <= 0.0) return@addWebMessageListener
+            val scaleX = webView.width / innerWidth.toFloat()
+            val scaleY = webView.height / innerHeight.toFloat()
+            delegate.onSelectionChanged(
+                this, true,
+                json.optDouble("x").toFloat() * scaleX,
+                json.optDouble("y").toFloat() * scaleY,
+                json.optDouble("w").toFloat() * scaleX,
+                json.optDouble("h").toFloat() * scaleY,
+                json.optBoolean("editable"),
+            )
+        }
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+            WebViewCompat.addDocumentStartJavaScript(webView, Scripts.selectionWatcher, setOf("*"))
+        }
+    }
+
     private fun handleLongPress(): Boolean {
         val hit = webView.hitTestResult
         val extra = hit.extra
@@ -508,6 +567,13 @@ internal class WebViewSession(
                 pendingMainFrameUrl = info.url
                 // Form posts and scripted navigations are only seen here.
                 if (requestedAt == 0L) requestedAt = SystemClock.elapsedRealtime()
+                // Google sign-in refuses WebViews (including popup and form-post flows);
+                // the delegate hands those to a Custom Tab and the load stops here.
+                if (isGoogleSignInUrl(info.url) &&
+                    delegate.onNavigationRequest(this@WebViewSession, info.url, true, request.isRedirect, false)
+                ) {
+                    return WebViewEngine.blockedResponse()
+                }
             }
             return when (delegate.intercept(this@WebViewSession, info)) {
                 InterceptDecision.Allow -> null
@@ -555,6 +621,7 @@ internal class WebViewSession(
                 applyDesktopViewport()
                 applyForceZoom()
                 if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) evaluate(Scripts.mediaHooks)
+                evaluate(Scripts.selectionWatcher)
             } else {
                 update { copy(loading = false, progress = 100) }
             }
