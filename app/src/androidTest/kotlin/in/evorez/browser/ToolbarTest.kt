@@ -110,6 +110,7 @@ class ToolbarTest : BrowserTest() {
     fun swipingTheToolbarSwitchesTabsAndOpensThePanelAndOverview() {
         // The page panel is off by default now; this checks it and the overview chain.
         ui { container.updateSettings { it.withToolbar { bar -> bar.copy(dragToExpand = true) } } }
+        ui { container.updateSettings { it.copy(swipeUpOverview = true) } }
         load("/home", "EVO test home")
         openNewTab()
         load("/second", "Second page")
@@ -131,7 +132,7 @@ class ToolbarTest : BrowserTest() {
         waitForText("Done")
         waitForText("EVO test home")
         screenshot("24-overview-from-swipe")
-        ui { container.updateSettings { it.copy(savedToolbar = null) } }
+        ui { container.updateSettings { it.copy(savedToolbar = null, swipeUpOverview = false) } }
     }
 
     @Test
