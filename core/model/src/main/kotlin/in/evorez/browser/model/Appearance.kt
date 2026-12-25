@@ -27,10 +27,10 @@ import kotlinx.serialization.Serializable
 /** The tab bar: the open tabs in their own glass pill, apart from the toolbar's address pill. */
 @Serializable
 data class TabBarSettings(
-    val enabled: Boolean = false,
-    val position: TabBarPosition = TabBarPosition.BOTTOM,
+    val enabled: Boolean = true,
+    val position: TabBarPosition = TabBarPosition.RIGHT,
     /** Pill thickness in dp. */
-    val height: Int = 52,
+    val height: Int = 46,
 ) {
     fun sanitized() = copy(height = height.coerceIn(ToolbarRanges.height))
 }
@@ -44,28 +44,28 @@ data class TabBarSettings(
 @Serializable
 data class GlassSettings(
     /** 0 is opaque; 100 leaves only blur, tint, light and edges. */
-    val transparency: Int = 40,
+    val transparency: Int = 100,
     val blur: Boolean = true,
     /** Blur radius in dp. */
-    val blurRadius: Int = 28,
+    val blurRadius: Int = 16,
     val tint: GlassTint = GlassTint.ACCENT,
     val tintStrength: Int = 0,
     /** Lightens (positive) or darkens what shows through. */
     val brightness: Int = 0,
     /** Colour intensity of what shows through; 100 is unchanged. */
-    val saturation: Int = 160,
+    val saturation: Int = 126,
     /** Bending of the page around the rim. */
-    val refraction: Int = 50,
-    val edgeHighlight: Int = 75,
+    val refraction: Int = 82,
+    val edgeHighlight: Int = 50,
     /** In tenths of a dp, so the stored value stays exact. */
-    val borderWidth: Int = 7,
-    val borderOpacity: Int = 14,
-    val specular: Int = 25,
-    val shadowStrength: Int = 18,
+    val borderWidth: Int = 0,
+    val borderOpacity: Int = 62,
+    val specular: Int = 0,
+    val shadowStrength: Int = 47,
     /** Blur radius of the shadow, in dp. */
-    val shadowSize: Int = 20,
+    val shadowSize: Int = 9,
     /** How far the shadow falls below the glass, in dp. */
-    val shadowOffset: Int = 4,
+    val shadowOffset: Int = 5,
     /** 0 is square corners; 100 is a capsule. */
     val rounding: Int = 100,
 ) {
@@ -111,13 +111,13 @@ data class ToolbarSettings(
     val position: PillPosition = PillPosition.BOTTOM,
     val alignment: PillAlignment = PillAlignment.CENTER,
     /** In dp. */
-    val height: Int = 50,
+    val height: Int = 53,
     /** Of the screen width left between the side margins. */
     val widthPercent: Int = 100,
     val sideMargin: Int = 16,
     /** Space between the pill and the screen edge (or navigation bar). */
-    val edgeGap: Int = 8,
-    val iconSize: Int = 21,
+    val edgeGap: Int = 7,
+    val iconSize: Int = 24,
     /** Space between the pill's buttons. */
     val spacing: Int = 2,
     val content: PillContent = PillContent.FULL,
@@ -126,13 +126,13 @@ data class ToolbarSettings(
     /** Bring the pill back as soon as the page is scrolled up. */
     val expandOnScrollUp: Boolean = true,
     /** Float over pages with their own bottom bar instead of sitting below them. */
-    val floatOverPageBars: Boolean = false,
+    val floatOverPageBars: Boolean = true,
     /** Dragging the pill up opens its panel. */
-    val dragToExpand: Boolean = true,
+    val dragToExpand: Boolean = false,
     /** How long the page took to load, under its address. */
-    val showLoadTime: Boolean = true,
+    val showLoadTime: Boolean = false,
     /** The bookmark star beside the address; Reload then stays in the menu when space is short. */
-    val showBookmarkStar: Boolean = true,
+    val showBookmarkStar: Boolean = false,
     /** The shield with the app emblem in Islands, opening the privacy dashboard; off shows Back there instead. */
     val showPrivacyShield: Boolean = true,
     /** Centre of a [PillPosition.FREE] pill, in thousandths of the screen it can move over. */
@@ -228,11 +228,11 @@ object ToolbarPlacement {
 /** Springs and gestures. Reduced-motion settings still take priority. */
 @Serializable
 data class MotionSettings(
-    val stiffness: Int = 420,
+    val stiffness: Int = 1500,
     /** Damping ratio in percent: low is bouncy, 100 settles without overshoot. */
-    val damping: Int = 82,
+    val damping: Int = 100,
     /** Percent; higher needs shorter swipes. */
-    val gestureSensitivity: Int = 100,
+    val gestureSensitivity: Int = 200,
 ) {
     fun sanitized() = copy(
         stiffness = stiffness.coerceIn(MotionRanges.stiffness),

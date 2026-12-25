@@ -113,7 +113,7 @@ data class BrowserSettings(
     val accent: AccentColor = AccentColor.SAPPHIRE,
     /** An ARGB colour chosen by the user, used instead of [accent]. */
     val customAccent: Long? = null,
-    val density: UiDensity = UiDensity.COMFORTABLE,
+    val density: UiDensity = UiDensity.COMPACT,
     val toolbarLayout: ToolbarLayout = ToolbarLayout.COMPACT_PILL,
     /** Null until changed; read through [glass]. */
     @SerialName("glass") val savedGlass: GlassSettings? = null,
@@ -127,8 +127,8 @@ data class BrowserSettings(
     val glassRefraction: Float = 0.5f,
     val blurQuality: BlurQuality = BlurQuality.BALANCED,
     val cornerRadiusDp: Float = 28f,
-    val adaptiveTint: Boolean = true,
-    val iconStyle: IconStyle = IconStyle.REGULAR,
+    val adaptiveTint: Boolean = false,
+    val iconStyle: IconStyle = IconStyle.BOLD,
     val typography: TypographyStyle = TypographyStyle.MODERN,
     val tabOverviewStyle: TabOverviewStyle = TabOverviewStyle.GRID,
     val animationIntensity: AnimationIntensity = AnimationIntensity.FULL,
@@ -140,7 +140,7 @@ data class BrowserSettings(
     // Navigation and gestures
     val handMode: HandMode = HandMode.RIGHT,
     val swipeTabs: Boolean = true,
-    val swipeUpOverview: Boolean = true,
+    val swipeUpOverview: Boolean = false,
     val swipeDownCollapse: Boolean = true,
     val edgeHistorySwipe: Boolean = true,
     val pullToRefresh: Boolean = true,
@@ -153,7 +153,7 @@ data class BrowserSettings(
     val restoreTabs: Boolean = true,
     val openLinksInBackground: Boolean = false,
     // Home
-    val homeSections: List<HomeSection> = HomeSection.entries.toList(),
+    val homeSections: List<HomeSection> = listOf(HomeSection.SHORTCUTS, HomeSection.RECENTLY_CLOSED, HomeSection.PRIVACY_STATS),
     /** The address bar is always at hand, so the page doesn't repeat it unless asked to. */
     val hiddenHomeSections: Set<HomeSection> = setOf(HomeSection.SEARCH),
     val greeting: String = "",
@@ -161,7 +161,7 @@ data class BrowserSettings(
     val wallpaperFile: String? = null,
     val shortcuts: List<QuickLink> = emptyList(),
     // Search
-    val searchEngineId: String = "duckduckgo",
+    val searchEngineId: String = "google",
     val customSearchEngines: List<SearchEngine> = emptyList(),
     val remoteSuggestions: Boolean = false,
     val localSuggestions: Boolean = true,
