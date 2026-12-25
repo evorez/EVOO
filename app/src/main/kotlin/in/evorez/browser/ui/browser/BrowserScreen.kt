@@ -372,7 +372,7 @@ fun BrowserScreen() {
                         // A tap anywhere on the page toggles the bars; scrolling, swiping and
                         // the page's own touches are left alone (see FullscreenTapTarget).
                         FullscreenTapTarget(
-                            onTap = { vm.toolbarCollapsed = !isToolbarVisible },
+                            onTap = { vm.toolbarCollapsed = isToolbarVisible },
                             modifier = Modifier.fillMaxSize().testTag(FULLSCREEN_TAP_TAG),
                         )
                     }
