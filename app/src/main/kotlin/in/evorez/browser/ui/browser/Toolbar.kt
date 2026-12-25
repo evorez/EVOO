@@ -49,6 +49,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asComposePath
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.CompositingStrategy
@@ -411,7 +412,7 @@ private fun PrivacyShieldButton(onPrivacyDashboard: () -> Unit, metrics: Toolbar
         contentAlignment = Alignment.Center,
     ) {
         val accent = Evo.colors.accent
-        Canvas(Modifier.size(metrics.button)) {
+        Canvas(Modifier.size(metrics.button).clip(CircleShape)) {
             val w = size.width
             val h = size.height
             val shield = Path().apply {
@@ -422,13 +423,14 @@ private fun PrivacyShieldButton(onPrivacyDashboard: () -> Unit, metrics: Toolbar
                 cubicTo(w * 0.17f, h * 0.13f, w * 0.33f, h * 0.11f, w * 0.5f, h * 0.04f)
                 close()
             }
-            drawPath(shield, accent)
+            // Inset so the shield sits inside its piece like a badge, never spilling over the edge.
+            withTransform({ scale(0.84f, 0.84f, Offset(w * 0.5f, h * 0.5f)) }) { drawPath(shield, accent) }
         }
         Image(
             painterResource(R.mipmap.ic_launcher_foreground_monochrome),
             contentDescription = null,
             colorFilter = ColorFilter.tint(Evo.colors.onAccent),
-            modifier = Modifier.padding(bottom = metrics.button * 0.05f).size(metrics.button * 0.66f),
+            modifier = Modifier.padding(bottom = metrics.button * 0.05f).size(metrics.button * 0.72f),
             contentScale = ContentScale.FillBounds,
         )
     }
@@ -555,9 +557,9 @@ private fun TabPill(tab: TabBarTab, actions: ToolbarActions, itemSize: Dp, priva
                 Image(
                     painterResource(R.mipmap.ic_launcher_foreground_monochrome),
                     contentDescription = null,
-                    modifier = Modifier.size((itemSize - 6.dp) * 0.62f),
+                    modifier = Modifier.size((itemSize - 6.dp) * 0.66f),
                     contentScale = ContentScale.FillBounds,
-                    colorFilter = ColorFilter.tint(if (tab.active) colors.accent else colors.textMuted),
+                    colorFilter = ColorFilter.tint(if (tab.active) colors.accent else colors.text),
                 )
             } else {
                 SiteBadge(tab.url, tab.title, size = itemSize - 6.dp)
@@ -567,14 +569,15 @@ private fun TabPill(tab: TabBarTab, actions: ToolbarActions, itemSize: Dp, priva
             Box(
                 Modifier
                     .align(Alignment.TopEnd)
-                    .size(17.dp)
+                    .offset(x = (-2).dp, y = 2.dp)
+                    .size(14.dp)
                     .clip(CircleShape)
                     .background(colors.accent)
                     .combinedClickable(role = Role.Button, onClick = { actions.closeTab(tab.id) })
                     .semantics { contentDescription = "Close tab: " + tab.label },
                 contentAlignment = Alignment.Center,
             ) {
-                EvoIcon(Glyphs.Close, null, tint = colors.onAccent, size = 9.dp)
+                EvoIcon(Glyphs.Close, null, tint = colors.onAccent, size = 8.dp)
             }
         }
     }

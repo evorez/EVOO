@@ -1,4 +1,6 @@
-EVO 0.3.0-legacy.1 brings browsing profiles, a fresh default look,
+EVO 0.3.1-legacy.1 polishes the shield, the tab-bar close badge and
+the fresh-tab emblem from 0.3.0. 0.3.0 brought browsing profiles,
+a fresh default look,
 capsule chrome with border loading progress, and proper login and
 text-selection handling — on top of the legacy restoration with the
 separate tab bar. Existing installs keep every saved setting; the
