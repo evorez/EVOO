@@ -42,6 +42,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -132,11 +133,9 @@ fun BrowserMenuPopup(
                 Modifier
                     .fillMaxWidth()
                     .clickable(enabled = enabled, role = Role.Button, onClickLabel = label) { onClick() }
-                    .clearAndSetSemantics {
-                        contentDescription = description
-                        role = Role.Button
-                        if (enabled) onClick { onClick(); true } else disabled()
-                    }
+                    // Merged into the clickable node (which merges its descendants'
+                    // text already); only the spoken name needs saying out loud here.
+                    .semantics(mergeDescendants = true) { contentDescription = description }
                     .alpha(if (enabled) 1f else 0.4f)
                     .padding(horizontal = 16.dp, vertical = 11.dp),
                 verticalAlignment = Alignment.CenterVertically,

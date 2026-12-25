@@ -6,8 +6,6 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.LargeTest
-import androidx.test.platform.app.InstrumentationRegistry
-import androidx.test.uiautomator.UiDevice
 import `in`.evorez.browser.ui.browser.FULLSCREEN_PILL_TAG
 import `in`.evorez.browser.ui.browser.FULLSCREEN_TAP_TAG
 import `in`.evorez.browser.ui.browser.TOOLBAR_TAG
@@ -27,6 +25,9 @@ class FullscreenModeTest : BrowserTest() {
         load("/article", "The quiet science of tides")
         try {
             ui { container.updateSettings { it.copy(isFullscreenMode = true) } }
+            waitFor("the fullscreen setting to reach the view model") {
+                container.settingsOrNull.value?.isFullscreenMode == true
+            }
             compose.waitForIdle()
             // The toolbar starts out whole, on the page as on any other.
             waitFor("the toolbar whole at first") { vm.toolbarCollapse < 0.5f }
@@ -83,16 +84,9 @@ class FullscreenModeTest : BrowserTest() {
         compose.waitForIdle()
     }
 
-    /** Swipes the page: finger up scrolls down the page, finger down scrolls back up. */
+    /** Scrolls the page itself, which the WebView reports like any other scroll. */
     private fun scrollPage(down: Boolean) {
-        val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
-        val upper = device.displayHeight / 3
-        val lower = device.displayHeight * 2 / 3
-        if (down) {
-            device.swipe(device.displayWidth / 2, lower, device.displayWidth / 2, upper, 30)
-        } else {
-            device.swipe(device.displayWidth / 2, upper, device.displayWidth / 2, lower, 30)
-        }
+        evaluate("window.scrollBy(0, ${if (down) 1600 else -1600})")
         compose.waitForIdle()
     }
 }
