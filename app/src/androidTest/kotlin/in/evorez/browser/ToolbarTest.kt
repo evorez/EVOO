@@ -95,13 +95,21 @@ class ToolbarTest : BrowserTest() {
 
     @Test
     fun pagesWithBottomBarsKeepThemAboveTheToolbar() {
-        load("/fixedbar", "Fixed bar")
-        waitFor("the toolbar to dock below the page") { pageBottom() <= pillBounds().first }
-        screenshot("23-docked-toolbar")
+        // The default toolbar floats over page bars; this checks the docked kind.
+        ui { container.updateSettings { it.withToolbar { bar -> bar.copy(floatOverPageBars = false) } } }
+        try {
+            load("/fixedbar", "Fixed bar")
+            waitFor("the toolbar to dock below the page") { pageBottom() <= pillBounds().first }
+            screenshot("23-docked-toolbar")
+        } finally {
+            ui { container.updateSettings { it.copy(savedToolbar = null) } }
+        }
     }
 
     @Test
     fun swipingTheToolbarSwitchesTabsAndOpensThePanelAndOverview() {
+        // The page panel is off by default now; this checks it and the overview chain.
+        ui { container.updateSettings { it.withToolbar { bar -> bar.copy(dragToExpand = true) } } }
         load("/home", "EVO test home")
         openNewTab()
         load("/second", "Second page")
@@ -123,6 +131,7 @@ class ToolbarTest : BrowserTest() {
         waitForText("Done")
         waitForText("EVO test home")
         screenshot("24-overview-from-swipe")
+        ui { container.updateSettings { it.copy(savedToolbar = null) } }
     }
 
     @Test
@@ -160,7 +169,7 @@ class ToolbarTest : BrowserTest() {
     @Test
     fun aToolbarAtTheTopFloatsOverThePageButNotOverSiteHeaders() {
         try {
-            ui { container.updateSettings { it.withToolbar { bar -> bar.copy(position = PillPosition.TOP) } } }
+            ui { container.updateSettings { it.withToolbar { bar -> bar.copy(position = PillPosition.TOP, floatOverPageBars = false) } } }
             waitFor("the toolbar to move up") { container.settings.toolbar.position == PillPosition.TOP }
             load("/stripes", "Stripes")
             waitFor("the page to reach under the pill") { pageTop() <= pillBounds().first }
@@ -318,12 +327,15 @@ class ToolbarTest : BrowserTest() {
 
     @Test
     fun theStarBookmarksThePageAndTheLoadTimeShows() {
+        // Both are off by default now; this checks them switched on.
+        ui { container.updateSettings { it.withToolbar { bar -> bar.copy(showBookmarkStar = true, showLoadTime = true) } } }
         load("/second", "Second page")
         waitFor("the page to finish") { vm.session.value?.state?.value?.loadMillis != null }
         compose.onNodeWithContentDescription("Add bookmark").performClick()
         waitFor("the filled star") { compose.onAllNodesWithContentDescription("Delete bookmark").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithContentDescription("Delete bookmark").performClick()
         waitFor("the empty star") { compose.onAllNodesWithContentDescription("Add bookmark").fetchSemanticsNodes().isNotEmpty() }
+        ui { container.updateSettings { it.copy(savedToolbar = null) } }
     }
 
     private fun menuIsGone() = compose.onAllNodesWithContentDescription("Menu").fetchSemanticsNodes().isEmpty()
