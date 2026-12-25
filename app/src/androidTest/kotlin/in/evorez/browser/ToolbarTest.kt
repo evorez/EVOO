@@ -242,13 +242,17 @@ class ToolbarTest : BrowserTest() {
         openNewTab()
         load("/second", "Second page")
         try {
+            // Tabs from earlier tests are still open with the same titles, so pick this
+            // test's by id (they are the newest) and tap by tag, as a finger would.
+            val home = vm.tabs.value.tabs.filter { it.title == "EVO test home" }.maxBy { it.createdAt }
+            val second = vm.tabs.value.tabs.filter { it.title == "Second page" }.maxBy { it.createdAt }
             ui { container.updateSettings { it.withTabBar { bar -> bar.copy(enabled = true, position = TabBarPosition.BOTTOM) } } }
             waitFor("the tab bar") { container.settings.tabBar.enabled && container.settings.tabBar.position == TabBarPosition.BOTTOM }
             waitFor("the tabs in the bar") {
-                compose.onAllNodesWithContentDescription("Current tab: Second page").fetchSemanticsNodes().isNotEmpty() &&
-                    compose.onAllNodesWithContentDescription("Tab: EVO test home").fetchSemanticsNodes().isNotEmpty()
+                compose.onAllNodesWithTag("tabbar-tab-" + home.id).fetchSemanticsNodes().isNotEmpty() &&
+                    compose.onAllNodesWithTag("tabbar-tab-" + second.id).fetchSemanticsNodes().isNotEmpty()
             }
-            compose.onNodeWithContentDescription("Tab: EVO test home").performClick()
+            compose.onNodeWithTag("tabbar-tab-" + home.id).performTouchInput { click() }
             waitForTitle("EVO test home")
             compose.onNodeWithContentDescription("Current tab: EVO test home").assertExists()
 
