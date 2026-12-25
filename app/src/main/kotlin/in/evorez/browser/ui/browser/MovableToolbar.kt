@@ -325,13 +325,17 @@ internal fun Modifier.tabBarHoldDrag(mover: ToolbarMover?, onHold: () -> Unit): 
                     val change = event.changes.firstOrNull { it.id == down.id } ?: break
                     val amount = change.positionChange()
                     if (!change.pressed) {
-                        change.consume()
-                        val m = mover
-                        if (activated && carried.getDistance() > viewConfiguration.touchSlop && m != null && m.enabled) {
-                            m.drop()
-                        } else if (activated) {
-                            m?.cancel()
-                            hold()
+                        // Only a gesture that became a hold takes the release; a plain
+                        // tap is left unconsumed for the tab or + it landed on.
+                        if (activated) {
+                            change.consume()
+                            val m = mover
+                            if (carried.getDistance() > viewConfiguration.touchSlop && m != null && m.enabled) {
+                                m.drop()
+                            } else {
+                                m?.cancel()
+                                hold()
+                            }
                         }
                         finished = true
                         break
