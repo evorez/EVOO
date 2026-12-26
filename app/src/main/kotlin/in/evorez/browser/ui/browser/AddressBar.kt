@@ -50,21 +50,12 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asComposePath
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.drawscope.clipPath
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.platform.LocalContext
-import androidx.core.content.ContextCompat
-import android.graphics.Bitmap
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.unit.IntSize
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.ContentScale
@@ -262,30 +253,15 @@ internal fun AddressBarSettings.metrics() = AddressBarMetrics(
     spacing = spacing.dp,
 )
 
-/** The EVO shield standing in for the lock on secure pages: accent-filled with the emblem, so it reads at a glance. */
+/** The EVO logo standing in for the lock on secure pages: same 17dp footprint, instantly recognisable. */
 @Composable
 private fun EvoShieldMark(size: Dp) {
-    Box(Modifier.size(size), contentAlignment = Alignment.Center) {
-        val accent = Evo.colors.accent
-        Canvas(Modifier.size(size).clip(CircleShape)) {
-            val w = this.size.width
-            val h = this.size.height
-            val shield = Path().apply {
-                moveTo(w * 0.5f, h * 0.04f)
-                cubicTo(w * 0.67f, h * 0.11f, w * 0.83f, h * 0.13f, w * 0.93f, h * 0.15f)
-                cubicTo(w * 0.93f, h * 0.48f, w * 0.87f, h * 0.76f, w * 0.5f, h * 0.96f)
-                cubicTo(w * 0.13f, h * 0.76f, w * 0.07f, h * 0.48f, w * 0.07f, h * 0.15f)
-                cubicTo(w * 0.17f, h * 0.13f, w * 0.33f, h * 0.11f, w * 0.5f, h * 0.04f)
-                close()
-            }
-            withTransform({ scale(0.92f, 0.92f, Offset(w * 0.5f, h * 0.5f)) }) { drawPath(shield, accent) }
-        }
+    Box(Modifier.height(size), contentAlignment = Alignment.Center) {
         Image(
-            painterResource(R.mipmap.ic_launcher_foreground_monochrome),
+            painterResource(R.drawable.evo_logo),
             contentDescription = null,
-            colorFilter = ColorFilter.tint(Evo.colors.onAccent),
-            modifier = Modifier.padding(bottom = size * 0.06f).size(size * 0.6f),
-            contentScale = ContentScale.FillBounds,
+            modifier = Modifier.height(size),
+            contentScale = ContentScale.FillHeight,
         )
     }
 }
@@ -452,21 +428,9 @@ private fun SiteSettingsButton(state: AddressBarState, actions: AddressBarAction
     }
 }
 
-/** The winged EVO badge that stands where Back would: tap it for the privacy dashboard. */
+/** The EVO logo badge that stands where Back would: tap it for the privacy dashboard. */
 @Composable
 private fun PrivacyPiece(onPrivacy: () -> Unit, metrics: AddressBarMetrics) {
-    val emblemContext = LocalContext.current
-    val emblem = remember {
-        ContextCompat.getDrawable(emblemContext, R.mipmap.ic_launcher_foreground_monochrome)?.let { drawable ->
-            val width = drawable.intrinsicWidth.coerceAtLeast(1)
-            val height = drawable.intrinsicHeight.coerceAtLeast(1)
-            val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-            drawable.setBounds(0, 0, width, height)
-            drawable.draw(android.graphics.Canvas(bitmap))
-            bitmap.asImageBitmap()
-        }
-    }
-    val edge = if (Evo.colors.isDark) Color.White.copy(alpha = 0.35f) else Color.Black.copy(alpha = 0.18f)
     Box(
         Modifier
             .size(metrics.button)
@@ -475,56 +439,12 @@ private fun PrivacyPiece(onPrivacy: () -> Unit, metrics: AddressBarMetrics) {
             .semantics { contentDescription = "Privacy dashboard" },
         contentAlignment = Alignment.Center,
     ) {
-        Canvas(Modifier.size(metrics.button * 0.84f)) {
-            val w = size.width
-            val h = size.height
-            val shield = Path().apply {
-                moveTo(w * 0.5f, h * 0.03f)
-                cubicTo(w * 0.68f, h * 0.13f, w * 0.82f, h * 0.17f, w * 0.93f, h * 0.19f)
-                lineTo(w * 0.93f, h * 0.46f)
-                cubicTo(w * 0.93f, h * 0.72f, w * 0.74f, h * 0.88f, w * 0.5f, h * 0.97f)
-                cubicTo(w * 0.26f, h * 0.88f, w * 0.07f, h * 0.72f, w * 0.07f, h * 0.46f)
-                lineTo(w * 0.07f, h * 0.19f)
-                cubicTo(w * 0.18f, h * 0.17f, w * 0.32f, h * 0.13f, w * 0.5f, h * 0.03f)
-                close()
-            }
-            drawPath(shield, Color.Black)
-            // Wings first, so the emblem sits over their roots.
-            val wing = Color.White.copy(alpha = 0.92f)
-            fun feathers(mirror: Boolean) {
-                val fx = { x: Float -> if (mirror) w - x else x }
-                drawPath(Path().apply {
-                    moveTo(fx(w * 0.54f), h * 0.40f)
-                    quadraticTo(fx(w * 0.74f), h * 0.26f, fx(w * 0.92f), h * 0.24f)
-                    quadraticTo(fx(w * 0.78f), h * 0.38f, fx(w * 0.60f), h * 0.48f)
-                    close()
-                }, wing)
-                drawPath(Path().apply {
-                    moveTo(fx(w * 0.54f), h * 0.51f)
-                    quadraticTo(fx(w * 0.72f), h * 0.41f, fx(w * 0.90f), h * 0.41f)
-                    quadraticTo(fx(w * 0.76f), h * 0.53f, fx(w * 0.60f), h * 0.57f)
-                    close()
-                }, wing)
-            }
-            feathers(mirror = false)
-            feathers(mirror = true)
-            emblem?.let { bmp ->
-                drawImage(
-                    bmp,
-                    dstOffset = IntOffset((w * 0.29f).roundToInt(), (h * 0.15f).roundToInt()),
-                    dstSize = IntSize((w * 0.42f).roundToInt(), (h * 0.42f).roundToInt()),
-                    colorFilter = ColorFilter.tint(Color.White),
-                )
-            }
-            clipPath(shield) {
-                drawOval(
-                    Color.White.copy(alpha = 0.16f),
-                    topLeft = Offset(w * 0.18f, -h * 0.18f),
-                    size = Size(w * 0.64f, h * 0.34f),
-                )
-            }
-            drawPath(shield, edge, style = Stroke(width = 1.2.dp.toPx()))
-        }
+        Image(
+            painterResource(R.drawable.evo_logo),
+            contentDescription = null,
+            modifier = Modifier.height(metrics.button * 0.40f),
+            contentScale = ContentScale.FillHeight,
+        )
     }
 }
 
