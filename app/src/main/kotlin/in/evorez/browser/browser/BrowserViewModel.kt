@@ -6,7 +6,6 @@ import android.app.Application
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
-import android.os.Handler
 import android.os.Looper
 import android.util.Base64
 import android.view.View
@@ -132,7 +131,6 @@ class BrowserViewModel @Inject constructor(
     private val filter = RequestFilter({ container.blocker.engine.value })
     private val cosmetics = Cosmetics()
     private val upgrades = UpgradeTracker()
-    private val handler = Handler(Looper.getMainLooper())
 
     private val mutableTabs = MutableStateFlow(TabsState())
     val tabs: StateFlow<TabsState> = mutableTabs.asStateFlow()
@@ -154,6 +152,7 @@ class BrowserViewModel @Inject constructor(
     val blockedTick = MutableStateFlow(0)
 
     val thumbnails = mutableStateMapOf<String, Bitmap>()
+    private var lastThumbnailAt = 0L
     val prompts = mutableStateListOf<Prompt>()
     var message by mutableStateOf<UiMessage?>(null)
 
@@ -206,6 +205,35 @@ class BrowserViewModel @Inject constructor(
     private val httpsFallbacks = HashMap<String, String>()
     private val httpAllowedHosts = HashSet<String>()
     private val popupOpeners = HashMap<EngineSession, String>()
+
+    private val navigationPolicy by lazy {
+        NavigationPolicy<EngineSession>(
+            pages = pages,
+            ownErrors = ownErrors,
+            httpAllowedHosts = httpAllowedHosts,
+            popupOpeners = popupOpeners,
+            tabIds = tabIds,
+            isGoogleSignIn = ::isGoogleSignInUrl,
+            tabFor = ::tabFor,
+            prepare = ::prepare,
+            policyFor = ::policyFor,
+            configFor = ::configFor,
+            load = ::load,
+            stopSession = { it.stop() },
+            configureSession = { session, config -> session.configure(config) },
+            openExternal = ::askExternal,
+            openGoogleSignIn = ::openGoogleSignIn,
+            announce = { message = UiMessage(it) },
+            matchPopup = { url, opener -> container.blocker.engine.value.matchPopup(url, opener) != null },
+            countAdBlocked = { count(it, BlockCategory.ADS) },
+            closeTabLater = { id ->
+                viewModelScope.launch(Dispatchers.Main.immediate) {
+                    closeTab(id, announce = false)
+                    message = UiMessage("Popup blocked")
+                }
+            },
+        )
+    }
     private val uncommittedPopups = HashSet<EngineSession>()
     private val dialogCounts = HashMap<EngineSession, Int>()
     private val suppressedDialogs = HashSet<EngineSession>()
@@ -346,8 +374,13 @@ class BrowserViewModel @Inject constructor(
             else -> null
         }?.take(8_000) ?: return
         val result = omnibox.classify(input, SearchEngines.all(settings), SearchEngines.selected(settings))
-        if (result is OmniboxResult.Navigate || result is OmniboxResult.Search) {
-            openExternalUrl(result.url)
+        when (result) {
+            is OmniboxResult.Search -> openExternalUrl(result.url)
+            is OmniboxResult.Navigate ->
+                if (result.url.startsWith("http://", true) || result.url.startsWith("https://", true) || result.url == "about:blank") {
+                    openExternalUrl(result.url)
+                }
+            else -> Unit
         }
     }
 
@@ -380,7 +413,7 @@ class BrowserViewModel @Inject constructor(
             if (playing && !playingInBackground) session.sendMediaCommand("pause")
             session.setActive(playing && playingInBackground)
         }
-        engine.flush()
+        viewModelScope.launch(Dispatchers.IO) { engine.flush() }
         viewModelScope.launch { flushStats() }
     }
 
@@ -628,6 +661,9 @@ class BrowserViewModel @Inject constructor(
             thumbnails.remove(tab.id)
             return
         }
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now - lastThumbnailAt < 300) return
+        lastThumbnailAt = now
         val bitmap = session.captureThumbnail(360) ?: return
         thumbnails[tab.id] = bitmap
         if (!tab.isPrivate && settings.restoreTabs) files.saveThumbnail(tab.id, bitmap)
@@ -665,7 +701,9 @@ class BrowserViewModel @Inject constructor(
         if (tab.isPrivate && !engine.capabilities.privateProfiles) return null
         val policy = policyFor(tab.url)
         val profile = profileKindFor(tab)
-        val created = engine.createSession(hostContext, profile, configFor(tab, policy), this)
+        val created = runCatching { engine.createSession(hostContext, profile, configFor(tab, policy), this) }
+            .onFailure { message = UiMessage("WebView isn't available on this device") }
+            .getOrNull() ?: return null
         sessions[tab.id] = created
         tabIds[created] = tab.id
         pages[created] = PageContext(policy).also { it.pending = tab.url }
@@ -1254,7 +1292,7 @@ class BrowserViewModel @Inject constructor(
     private fun openGoogleSignIn(url: String) {
         // The request interceptor calls from a background thread; keep the launch on the main one.
         if (android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) {
-            handler.post { openGoogleSignIn(url) }
+            viewModelScope.launch(Dispatchers.Main.immediate) { openGoogleSignIn(url) }
             return
         }
         val now = System.currentTimeMillis()
@@ -1276,59 +1314,10 @@ class BrowserViewModel @Inject constructor(
         message = UiMessage("Sign-in opens in your browser. This page may not know you signed in.")
     }
 
-    override fun onNavigationRequest(session: EngineSession, url: String, isMainFrame: Boolean, isRedirect: Boolean, hasGesture: Boolean): Boolean {
-        if (isMainFrame && isGoogleSignInUrl(url)) {
-            openGoogleSignIn(url)
-            return true
-        }
-        val tab = tabFor(session) ?: return false
-        when (ExternalSchemes.classify(url, isMainFrame)) {
-            SchemeAction.BLOCK -> {
-                if (isMainFrame) message = UiMessage("Blocked an unsafe link")
-                return true
-            }
-            SchemeAction.EXTERNAL -> {
-                if (hasGesture || (isRedirect && isMainFrame)) askExternal(url, session)
-                return true
-            }
-            SchemeAction.LOAD -> Unit
-        }
-        if (!isMainFrame) return false
-        val page = pages[session] ?: return false
-        if (blockPopupNavigation(session, url)) return true
-        val target = prepare(url)
-        if (target != url) {
-            load(target, tab.id)
-            return true
-        }
-        val policy = policyFor(url)
-        if (policy.toggles.httpsMode == HttpsMode.HTTPS_ONLY && HttpsPolicy.shouldUpgrade(url, HttpsMode.HTTPS_ONLY, httpAllowedHosts)) {
-            // The secure server sent us back to HTTP: refuse instead of looping.
-            ownErrors[tab.id] = PageError(PageErrorKind.HTTPS_ONLY, url)
-            session.stop()
-            return true
-        }
-        page.policy = policy
-        page.pending = url
-        session.configure(configFor(tab, policy))
-        return false
-    }
+    override fun onNavigationRequest(session: EngineSession, url: String, isMainFrame: Boolean, isRedirect: Boolean, hasGesture: Boolean): Boolean =
+        navigationPolicy.onNavigationRequest(session, url, isMainFrame, isRedirect, hasGesture)
 
-    private fun blockPopupNavigation(session: EngineSession, url: String): Boolean {
-        val opener = popupOpeners[session] ?: return false
-        if (url == "about:blank") return false
-        popupOpeners.remove(session)
-        val blocked = policyFor(opener).toggles.blockPopups && container.blocker.engine.value.matchPopup(url, opener) != null
-        if (blocked) {
-            count(pages[session], BlockCategory.ADS)
-            val tabId = tabIds[session]
-            handler.post {
-                if (tabId != null) closeTab(tabId, announce = false)
-                message = UiMessage("Popup blocked")
-            }
-        }
-        return blocked
-    }
+    private fun blockPopupNavigation(session: EngineSession, url: String) = navigationPolicy.blockPopup(session, url)
 
     override fun onPageStarted(session: EngineSession, url: String) {
         val tab = tabFor(session) ?: return
@@ -1372,7 +1361,7 @@ class BrowserViewModel @Inject constructor(
             session.evaluate(ArticleExtractor.probeScript) { result -> readerAvailable[tab.id] = result == "true" }
         }
         if (session === mutableSession.value) {
-            handler.postDelayed({ if (session === mutableSession.value) captureThumbnail() }, 900)
+            viewModelScope.launch { delay(900); if (session === mutableSession.value) captureThumbnail() }
         }
     }
 
@@ -1409,10 +1398,10 @@ class BrowserViewModel @Inject constructor(
         if (hostOf(error.url)?.let(container.dns::failureFor) != null) return false
         if (policyFor(original).toggles.httpsMode == HttpsMode.HTTPS_ONLY) {
             ownErrors[tab.id] = PageError(PageErrorKind.HTTPS_ONLY, original, error.description)
-            handler.post { session.stop() }
+            viewModelScope.launch(Dispatchers.Main.immediate) { session.stop() }
         } else {
             hostOf(original)?.let(httpAllowedHosts::add)
-            handler.post {
+            viewModelScope.launch(Dispatchers.Main.immediate) {
                 mutableTabs.update { TabReducer.update(it, tab.id, url = original) }
                 session.load(original)
                 message = UiMessage("This site has no working HTTPS; loaded over HTTP")
@@ -1432,7 +1421,9 @@ class BrowserViewModel @Inject constructor(
         if (select) captureThumbnail()
         val tab = newTabModel("", opener.isPrivate, opener.id)
         val profile = profileKindFor(opener)
-        val created = engine.createSession(hostContext, profile, configFor(tab, policy), this)
+        val created = runCatching { engine.createSession(hostContext, profile, configFor(tab, policy), this) }
+            .onFailure { message = UiMessage("WebView isn't available on this device") }
+            .getOrNull() ?: return null
         sessions[tab.id] = created
         tabIds[created] = tab.id
         pages[created] = PageContext(policy)
@@ -1446,7 +1437,7 @@ class BrowserViewModel @Inject constructor(
 
     override fun onCloseWindow(session: EngineSession) {
         val tab = tabFor(session) ?: return
-        handler.post { closeTab(tab.id, announce = false) }
+        viewModelScope.launch(Dispatchers.Main.immediate) { closeTab(tab.id, announce = false) }
     }
 
     override fun onFileChooser(session: EngineSession, request: FileChooserRequest): Boolean =
@@ -1472,7 +1463,7 @@ class BrowserViewModel @Inject constructor(
         requestDownload(session, request)
         val id = tabIds[session] ?: return
         // Posted because a session mustn't be destroyed inside its own callback.
-        handler.post { leaveDownload(session, id, request.url) }
+        viewModelScope.launch(Dispatchers.Main.immediate) { leaveDownload(session, id, request.url) }
     }
 
     /** A link that turned out to be a download leaves the page it was on, or the new tab page. */
