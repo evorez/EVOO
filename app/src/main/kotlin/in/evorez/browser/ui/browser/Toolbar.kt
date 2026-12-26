@@ -164,7 +164,7 @@ class ToolbarActions(
     /** Closes the tab with this id; only the tab bar uses it. */
     val closeTab: (String) -> Unit = {},
     /** Opens the privacy dashboard; Islands shows it there instead of Back while this is set. */
-    val privacyDashboard: (() -> Unit)? = null,
+    val siteSettingsPiece: (() -> Unit)? = null,
 )
 
 /** "840 ms", or "2.4 s" once a second has passed. */
@@ -402,13 +402,13 @@ private fun SiteSettingsButton(state: ToolbarState, actions: ToolbarActions, met
 
 /** Site settings as a tune icon; Islands' version of Back while the shield piece is on. */
 @Composable
-private fun SiteSettingsPiece(onPrivacyDashboard: () -> Unit, metrics: ToolbarMetrics) {
+private fun SiteSettingsPiece(onSiteSettings: () -> Unit, metrics: ToolbarMetrics) {
     Box(
         Modifier
             .size(metrics.button)
             .clip(CircleShape)
-            .clickable(role = Role.Button, onClickLabel = "Privacy dashboard", onClick = onPrivacyDashboard)
-            .semantics { contentDescription = "Privacy dashboard" },
+            .clickable(role = Role.Button, onClickLabel = "Site settings", onClick = onSiteSettings)
+            .semantics { contentDescription = "Site settings" },
         contentAlignment = Alignment.Center,
     ) {
         EvoIcon(Glyphs.Sliders, null, tint = Evo.colors.text, size = 20.dp)
@@ -515,6 +515,7 @@ internal fun tabItemSize(barHeight: Dp): Dp = (barHeight - 6.dp).coerceIn(38.dp,
 private fun TabPill(tab: TabBarTab, actions: ToolbarActions, itemSize: Dp, privateMode: Boolean) {
     val colors = Evo.colors
     val ring = if (tab.active) (if (privateMode) colors.privateAccent else colors.accent) else colors.separator
+    val freshTab = UrlDisplay.isNewTab(tab.url)
     // The showing tab's bubble springs up a touch larger, like the other watery indicators.
     val bubble by animateFloatAsState(if (tab.active) 1f else 0.9f, Evo.motion.spatial(0.001f), label = "tab-bubble")
     Box(Modifier.size(itemSize).testTag("tabbar-tab-" + tab.id), contentAlignment = Alignment.Center) {
@@ -526,23 +527,23 @@ private fun TabPill(tab: TabBarTab, actions: ToolbarActions, itemSize: Dp, priva
                     scaleY = bubble
                 }
                 .clip(CircleShape)
-                .background(Color.Black)
+                .background(if (freshTab) Color.Black else Color.Transparent)
                 .border(if (tab.active) 2.dp else 1.dp, ring, CircleShape)
                 .combinedClickable(role = Role.Tab, onClick = { actions.selectTab(tab.id) })
                 .semantics { contentDescription = (if (tab.active) "Current tab: " else "Tab: ") + tab.label },
             contentAlignment = Alignment.Center,
         ) {
-            if (UrlDisplay.isNewTab(tab.url)) {
+            if (freshTab) {
                 // A fresh tab has no site yet: the app emblem stands in for the globe.
                 Image(
                     painterResource(R.mipmap.ic_launcher_foreground_monochrome),
                     contentDescription = null,
-                    modifier = Modifier.size((itemSize - 6.dp) * 0.66f),
+                    modifier = Modifier.size((itemSize - 6.dp) * 0.84f),
                     contentScale = ContentScale.FillBounds,
                     colorFilter = ColorFilter.tint(if (tab.active) colors.accent else Color.White),
                 )
             } else {
-                SiteBadge(tab.url, tab.title, size = itemSize - 6.dp, darkCircle = true)
+                SiteBadge(tab.url, tab.title, size = itemSize - 6.dp, circleShape = true)
             }
         }
         if (tab.active) {
@@ -843,8 +844,8 @@ private fun Islands(
     val back: @Composable () -> Unit = {
         if (whole && content != PillContent.MINIMAL) {
             piece {
-                val privacy = actions.privacyDashboard
-                if (privacy != null) SiteSettingsPiece(privacy, round) else BackButton(state, actions, round)
+                val sitePiece = actions.siteSettingsPiece
+                if (sitePiece != null) SiteSettingsPiece(sitePiece, round) else BackButton(state, actions, round)
             }
         }
     }

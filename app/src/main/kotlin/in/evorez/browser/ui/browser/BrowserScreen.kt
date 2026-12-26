@@ -227,8 +227,8 @@ fun BrowserScreen() {
         mover = mover,
         selectTab = vm::select,
         closeTab = { vm.closeTab(it) },
-        // Islands shows its shield piece while the privacy shield is on.
-        privacyDashboard = if (look.showPrivacyShield) ({ nav.open(Screen.Privacy) }) else null,
+        // Islands shows the site settings piece while the privacy shield is on.
+        siteSettingsPiece = if (look.showPrivacyShield) ({ if (!newTabPage) siteOpen = true }) else null,
     )
 
     // Back walks the tab's history, then returns to the opener; at the root it leaves the app.

@@ -1,3 +1,6 @@
+EVO 0.3.3-legacy.1 opens the actual site settings sheet from the
+Islands tune piece, restores the old circular tab-bar favicons and
+gives the new-tab emblem a bigger logo on a black background only.
 EVO 0.3.2-legacy.1 swaps the Islands shield for a tune (site
 settings) icon and puts every tab-bar favicon on a fixed black
 circle, so white logos stay visible on light glass. 0.3.1-legacy.1

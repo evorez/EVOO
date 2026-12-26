@@ -6,7 +6,6 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -20,7 +19,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.Dp
@@ -45,7 +43,7 @@ import kotlinx.coroutines.withContext
  * shortcuts) shows this instead.
  */
 @Composable
-fun FaviconIcon(url: String, size: Dp, modifier: Modifier = Modifier, darkCircle: Boolean = false) {
+fun FaviconIcon(url: String, size: Dp, modifier: Modifier = Modifier, circleShape: Boolean = false) {
     val host = remember(url) { hostOf(url)?.let(::asciiHost).orEmpty() }
     var bitmap by remember(host) { mutableStateOf(FaviconCache.get(host)) }
     LaunchedEffect(host) {
@@ -58,42 +56,29 @@ fun FaviconIcon(url: String, size: Dp, modifier: Modifier = Modifier, darkCircle
     Box(
         modifier
             .size(size)
-            .clip(if (darkCircle) CircleShape else RoundedCornerShape(size * 0.26f))
-            .background(if (darkCircle) Color.Black else Evo.colors.surfaceRaised)
+            .clip(if (circleShape) CircleShape else RoundedCornerShape(size * 0.26f))
+            .background(Evo.colors.surfaceRaised)
             .clearAndSetSemantics {},
         contentAlignment = Alignment.Center,
     ) {
-        // On black the logo insets a little and the globe fallback turns white,
-        // so neither washes out on light glass.
-        Box(
-            Modifier
-                .fillMaxSize()
-                .then(if (darkCircle) Modifier.padding(size * 0.16f) else Modifier),
-            contentAlignment = Alignment.Center,
-        ) {
-            val icon = bitmap
-            if (icon != null) {
-                Image(
-                    icon.asImageBitmap(),
-                    contentDescription = null,
-                    modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Crop,
-                )
-            } else {
-                EvoIcon(
-                    Glyphs.Globe, null,
-                    tint = if (darkCircle) Color.White else Evo.colors.textMuted,
-                    size = size * 0.62f,
-                )
-            }
+        val icon = bitmap
+        if (icon != null) {
+            Image(
+                icon.asImageBitmap(),
+                contentDescription = null,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop,
+            )
+        } else {
+            EvoIcon(Glyphs.Globe, null, tint = Evo.colors.textMuted, size = size * 0.62f)
         }
     }
 }
 
 /** A site's favicon in a squircle; used wherever a site is named by a small emblem. */
 @Composable
-fun SiteBadge(url: String, title: String, modifier: Modifier = Modifier, size: Dp = 40.dp, darkCircle: Boolean = false) {
-    FaviconIcon(url, size, modifier, darkCircle)
+fun SiteBadge(url: String, title: String, modifier: Modifier = Modifier, size: Dp = 40.dp, circleShape: Boolean = false) {
+    FaviconIcon(url, size, modifier, circleShape)
 }
 
 /** Favicons fetched this run, by host, including the ones that failed to answer. */
