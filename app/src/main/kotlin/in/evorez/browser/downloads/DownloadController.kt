@@ -38,6 +38,8 @@ import java.util.concurrent.atomic.AtomicReference
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -48,7 +50,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 
 data class Transfer(val bytes: Long, val total: Long, val bytesPerSecond: Long)
 
@@ -74,6 +75,9 @@ class DownloadController @Inject constructor(
 
     /** Writes the first record of each transfer, so queued downloads are listed immediately. */
     private val recordWriter = Executors.newSingleThreadExecutor()
+    /** Serialized record writes: ordered like the old blocking saves, but never blocking a worker. */
+    private val writerDispatcher = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
+    private val writerScope = CoroutineScope(SupervisorJob() + writerDispatcher)
     private val stops = ConcurrentHashMap<String, AtomicReference<Stop?>>()
     private val privateRecords = MutableStateFlow<List<DownloadRecord>>(emptyList())
     private val privateIds: MutableSet<String> = ConcurrentHashMap.newKeySet()
@@ -198,7 +202,7 @@ class DownloadController @Inject constructor(
             deleteParts(record)
             chunkParts.remove(record.id)
             if (privateIds.remove(record.id)) privateRecords.update { list -> list.filterNot { it.id == record.id } }
-            else runBlocking { repository.delete(record.id) }
+            else writerScope.launch { repository.delete(record.id) }
         }
     }
 
@@ -489,7 +493,9 @@ class DownloadController @Inject constructor(
         if (record.id in privateIds) {
             privateRecords.update { list -> listOf(record) + list.filterNot { it.id == record.id } }
         } else {
-            runBlocking { repository.save(record) }
+            writerScope.launch {
+                if (record.id !in removedIds) repository.save(record)
+            }
         }
     }
 
