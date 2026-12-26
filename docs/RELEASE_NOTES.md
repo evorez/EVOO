@@ -1,4 +1,7 @@
-EVO 0.3.1-legacy.1 polishes the shield, the tab-bar close badge and
+EVO 0.3.2-legacy.1 swaps the Islands shield for a tune (site
+settings) icon and puts every tab-bar favicon on a fixed black
+circle, so white logos stay visible on light glass. 0.3.1-legacy.1
+polished the shield, the tab-bar close badge and
 the fresh-tab emblem from 0.3.0. 0.3.0 brought browsing profiles,
 a fresh default look,
 capsule chrome with border loading progress, and proper login and

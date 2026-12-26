@@ -4,7 +4,6 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -50,7 +49,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asComposePath
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.CompositingStrategy
@@ -380,10 +378,11 @@ private fun MenuButton(actions: ToolbarActions, metrics: ToolbarMetrics) {
 }
 
 @Composable
-private fun ShieldButton(state: ToolbarState, actions: ToolbarActions, metrics: ToolbarMetrics) {
+/** Site settings shortcut in the pill rows, with the blocked count riding along. */
+private fun SiteSettingsButton(state: ToolbarState, actions: ToolbarActions, metrics: ToolbarMetrics) {
     Box(contentAlignment = Alignment.TopEnd) {
         EvoIconButton(
-            if (state.blockingEnabled) Glyphs.Shield else Glyphs.ShieldOff,
+            Glyphs.Sliders,
             if (state.blockingEnabled) "Protection: ${state.blocked} blocked" else "Protection off for this site",
             actions.site,
             tint = if (state.blocked > 0) Evo.colors.accent else Evo.colors.text,
@@ -401,9 +400,9 @@ private fun ShieldButton(state: ToolbarState, actions: ToolbarActions, metrics: 
     }
 }
 
-/** The privacy dashboard as a shield with the app emblem inside it; Islands' version of Back. */
+/** Site settings as a tune icon; Islands' version of Back while the shield piece is on. */
 @Composable
-private fun PrivacyShieldButton(onPrivacyDashboard: () -> Unit, metrics: ToolbarMetrics) {
+private fun SiteSettingsPiece(onPrivacyDashboard: () -> Unit, metrics: ToolbarMetrics) {
     Box(
         Modifier
             .size(metrics.button)
@@ -412,28 +411,7 @@ private fun PrivacyShieldButton(onPrivacyDashboard: () -> Unit, metrics: Toolbar
             .semantics { contentDescription = "Privacy dashboard" },
         contentAlignment = Alignment.Center,
     ) {
-        val accent = Evo.colors.accent
-        Canvas(Modifier.size(metrics.button).clip(CircleShape)) {
-            val w = size.width
-            val h = size.height
-            val shield = Path().apply {
-                moveTo(w * 0.5f, h * 0.04f)
-                cubicTo(w * 0.67f, h * 0.11f, w * 0.83f, h * 0.13f, w * 0.93f, h * 0.15f)
-                cubicTo(w * 0.93f, h * 0.48f, w * 0.87f, h * 0.76f, w * 0.5f, h * 0.96f)
-                cubicTo(w * 0.13f, h * 0.76f, w * 0.07f, h * 0.48f, w * 0.07f, h * 0.15f)
-                cubicTo(w * 0.17f, h * 0.13f, w * 0.33f, h * 0.11f, w * 0.5f, h * 0.04f)
-                close()
-            }
-            // Inset so the shield sits inside its piece like a badge, never spilling over the edge.
-            withTransform({ scale(0.84f, 0.84f, Offset(w * 0.5f, h * 0.5f)) }) { drawPath(shield, accent) }
-        }
-        Image(
-            painterResource(R.mipmap.ic_launcher_foreground_monochrome),
-            contentDescription = null,
-            colorFilter = ColorFilter.tint(Evo.colors.onAccent),
-            modifier = Modifier.padding(bottom = metrics.button * 0.05f).size(metrics.button * 0.72f),
-            contentScale = ContentScale.FillBounds,
-        )
+        EvoIcon(Glyphs.Sliders, null, tint = Evo.colors.text, size = 20.dp)
     }
 }
 
@@ -479,7 +457,7 @@ private fun RowScope.PillControls(
         state.handMode,
         start = {
             if (content != PillContent.MINIMAL) BackButton(state, actions, metrics)
-            if (content == PillContent.FULL) ShieldButton(state, actions, metrics)
+            if (content == PillContent.FULL) SiteSettingsButton(state, actions, metrics)
         },
         middle = {
             AddressField(
@@ -516,7 +494,7 @@ private fun NavigationRow(
             }
             if (content == PillContent.FULL) {
                 add { EvoIconButton(Glyphs.Plus, "New tab", actions.newTab, size = metrics.button, iconSize = metrics.icon) }
-                add { ShieldButton(state, actions, metrics) }
+                add { SiteSettingsButton(state, actions, metrics) }
             }
             add { TabsButton(state, actions, metrics) }
             add { MenuButton(actions, metrics) }
@@ -548,6 +526,7 @@ private fun TabPill(tab: TabBarTab, actions: ToolbarActions, itemSize: Dp, priva
                     scaleY = bubble
                 }
                 .clip(CircleShape)
+                .background(Color.Black)
                 .border(if (tab.active) 2.dp else 1.dp, ring, CircleShape)
                 .combinedClickable(role = Role.Tab, onClick = { actions.selectTab(tab.id) })
                 .semantics { contentDescription = (if (tab.active) "Current tab: " else "Tab: ") + tab.label },
@@ -560,10 +539,10 @@ private fun TabPill(tab: TabBarTab, actions: ToolbarActions, itemSize: Dp, priva
                     contentDescription = null,
                     modifier = Modifier.size((itemSize - 6.dp) * 0.66f),
                     contentScale = ContentScale.FillBounds,
-                    colorFilter = ColorFilter.tint(if (tab.active) colors.accent else colors.text),
+                    colorFilter = ColorFilter.tint(if (tab.active) colors.accent else Color.White),
                 )
             } else {
-                SiteBadge(tab.url, tab.title, size = itemSize - 6.dp)
+                SiteBadge(tab.url, tab.title, size = itemSize - 6.dp, darkCircle = true)
             }
         }
         if (tab.active) {
@@ -840,7 +819,7 @@ private val ISLAND_GAP = 8.dp
 private val BADGE = TextStyle(fontWeight = FontWeight.SemiBold, fontSize = 10.sp, lineHeight = 13.sp)
 
 /**
- * The toolbar in pieces, each its own [piece] of glass: back — or the privacy shield, while
+ * The toolbar in pieces, each its own [piece] of glass: back — or site settings, while
  * it is on — the address, and tabs with the menu.
  * While reading, the outer ones melt into the address as that shrinks to the site name.
  */
@@ -865,7 +844,7 @@ private fun Islands(
         if (whole && content != PillContent.MINIMAL) {
             piece {
                 val privacy = actions.privacyDashboard
-                if (privacy != null) PrivacyShieldButton(privacy, round) else BackButton(state, actions, round)
+                if (privacy != null) SiteSettingsPiece(privacy, round) else BackButton(state, actions, round)
             }
         }
     }
