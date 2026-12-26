@@ -32,6 +32,7 @@ object ExternalLinks {
         if (intent.data?.scheme in setOf("file", "content")) return Target(null, null, fallback)
 
         val info = context.packageManager.resolveActivity(intent, PackageManager.MATCH_DEFAULT_ONLY)
+        if (info?.activityInfo?.packageName == context.packageName) return Target(null, null, fallback)
         val name = info?.takeIf { it.activityInfo.packageName != context.packageName && it.activityInfo.name != RESOLVER }
             ?.loadLabel(context.packageManager)?.toString()
         return Target(intent, name, fallback)

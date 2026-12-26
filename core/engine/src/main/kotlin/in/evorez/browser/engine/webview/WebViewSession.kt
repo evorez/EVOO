@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.MutableContextWrapper
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.net.Uri
 import android.net.http.SslCertificate
 import android.net.http.SslError
 import android.os.Build
@@ -154,6 +155,8 @@ internal class WebViewSession(
             javaScriptCanOpenWindowsAutomatically = false
             allowFileAccess = false
             allowContentAccess = false
+            allowFileAccessFromFileURLs = false
+            allowUniversalAccessFromFileURLs = false
             mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
             builtInZoomControls = true
             displayZoomControls = false
@@ -302,9 +305,13 @@ internal class WebViewSession(
     override fun restoreState(state: ByteArray): Boolean = runCatching {
         val bundle = Bundle()
         DataInputStream(ByteArrayInputStream(state)).use { input ->
-            repeat(input.readInt()) {
+            val count = input.readInt()
+            require(count in 0..MAX_STATE_ENTRIES) { "Too many tab-state entries" }
+            repeat(count) {
                 val key = input.readUTF()
-                val value = ByteArray(input.readInt())
+                val size = input.readInt()
+                require(size in 0..MAX_STATE_ENTRY_BYTES) { "Tab-state entry too large" }
+                val value = ByteArray(size)
                 input.readFully(value)
                 bundle.putByteArray(key, value)
             }
@@ -384,6 +391,13 @@ internal class WebViewSession(
 
     private fun refreshNavigation() = update { copy(canGoBack = webView.canGoBack(), canGoForward = webView.canGoForward()) }
 
+    private fun originOf(url: String?): String? {
+        val uri = url?.let { runCatching { Uri.parse(it) }.getOrNull() } ?: return null
+        val host = uri.host ?: return null
+        val scheme = uri.scheme?.lowercase() ?: return null
+        return if (uri.port > 0) "$scheme://$host:${uri.port}" else "$scheme://$host"
+    }
+
     private fun securityFor(url: String): SecurityLevel = when {
         url.startsWith("https:", true) -> SecurityLevel.SECURE
         url.startsWith("http:", true) -> SecurityLevel.INSECURE
@@ -438,7 +452,11 @@ internal class WebViewSession(
 
     private fun installMediaBridge() {
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) return
-        WebViewCompat.addWebMessageListener(webView, Scripts.MEDIA_BRIDGE, setOf("*")) { _, message, _, _, replyProxy ->
+        WebViewCompat.addWebMessageListener(webView, Scripts.MEDIA_BRIDGE, setOf("*")) { _, message, sourceOrigin, isMainFrame, replyProxy ->
+            // Only the committed main frame may drive the media controls; a framed ad must not fake them.
+            if (!isMainFrame) return@addWebMessageListener
+            val origin = originOf(webView.url) ?: return@addWebMessageListener
+            if (originOf(sourceOrigin.toString()) != origin) return@addWebMessageListener
             val data = message.data ?: return@addWebMessageListener
             if (data.length > 2_000) return@addWebMessageListener
             val json = runCatching { JSONObject(data) }.getOrNull() ?: return@addWebMessageListener
@@ -765,5 +783,8 @@ internal class WebViewSession(
     private companion object {
         /** Android's WebView has no switch for these, so they go out only with pages EVO itself opens. */
         val PRIVACY_HEADERS = mapOf("DNT" to "1", "Sec-GPC" to "1")
+
+        private const val MAX_STATE_ENTRIES = 512
+        private const val MAX_STATE_ENTRY_BYTES = 32 * 1024 * 1024
     }
 }
