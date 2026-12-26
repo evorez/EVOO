@@ -157,11 +157,6 @@ class BrowserViewModel @Inject constructor(
     val prompts = mutableStateListOf<Prompt>()
     var message by mutableStateOf<UiMessage?>(null)
 
-    /** The page's text selection, as EVO's selection capsule draws it. */
-    var selectionUi by mutableStateOf<SelectionUi?>(null)
-        private set
-
-    data class SelectionUi(val x: Float, val y: Float, val width: Float, val height: Float, val editable: Boolean)
     var fullscreen by mutableStateOf<Fullscreen?>(null)
         private set
 
@@ -649,7 +644,6 @@ class BrowserViewModel @Inject constructor(
         // over normal tabs.
         if (fullscreen != null && fullscreen?.session !== next) dismissFullscreen()
         if (contextTarget != null && contextTarget?.first !== next) contextTarget = null
-        if (selectionUi != null && previous !== next) selectionUi = null
         if (previous != null && previous !== next && previous in tabIds) {
             previous.setActive(previous.state.value.media.playing)
             tabIds[previous]?.let { leftAt[it] = System.currentTimeMillis() }
@@ -1269,39 +1263,6 @@ class BrowserViewModel @Inject constructor(
         message = UiMessage("Sign-in opens in your browser. This page may not know you signed in.")
     }
 
-    override fun onSelectionChanged(session: EngineSession, active: Boolean, x: Float, y: Float, width: Float, height: Float, editable: Boolean) {
-        if (session !== mutableSession.value) return
-        selectionUi = if (active) SelectionUi(x, y, width, height, editable) else null
-    }
-
-    fun dismissSelection() {
-        selectionUi = null
-    }
-
-    fun selectionCopy() {
-        mutableSession.value?.selectionCopy()
-        selectionUi = null
-    }
-
-    fun selectionCut() {
-        mutableSession.value?.selectionCut()
-    }
-
-    fun selectionPaste() {
-        val clipboard = hostContext.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
-        val text = clipboard?.primaryClip
-            ?.takeIf { it.itemCount > 0 }
-            ?.getItemAt(0)
-            ?.coerceToText(hostContext)
-            ?.toString()
-            .orEmpty()
-        if (text.isNotEmpty()) mutableSession.value?.selectionPaste(text)
-    }
-
-    fun selectionSelectAll() {
-        mutableSession.value?.selectionSelectAll()
-    }
-
     override fun onNavigationRequest(session: EngineSession, url: String, isMainFrame: Boolean, isRedirect: Boolean, hasGesture: Boolean): Boolean {
         if (isMainFrame && isGoogleSignInUrl(url)) {
             openGoogleSignIn(url)
@@ -1357,7 +1318,6 @@ class BrowserViewModel @Inject constructor(
     }
 
     override fun onPageStarted(session: EngineSession, url: String) {
-        selectionUi = null
         val tab = tabFor(session) ?: return
         val page = pages[session] ?: return
         // The previous page's media is gone, so its system controls go too.
@@ -1585,7 +1545,6 @@ class BrowserViewModel @Inject constructor(
      */
     override fun onScroll(session: EngineSession, scrollY: Int, delta: Int) {
         if (session !== mutableSession.value) return
-        if (selectionUi != null) selectionUi = null
         if (!settings.collapseToolbarOnScroll) return
         val density = getApplication<Application>().resources.displayMetrics.density
         if (scrollY <= 40 * density) {

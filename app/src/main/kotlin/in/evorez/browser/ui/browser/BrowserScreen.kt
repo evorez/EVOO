@@ -335,7 +335,6 @@ fun BrowserScreen() {
                             }
                         }
                     }
-                    SelectionCapsule(vm, blurred)
                     SwipePreview(swipe, tabs, thumbnail = { vm.thumbnails[it] })
                 }
 

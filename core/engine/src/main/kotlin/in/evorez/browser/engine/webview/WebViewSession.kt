@@ -142,7 +142,6 @@ internal class WebViewSession(
         webView.scrollListener = { y, delta -> delegate.onScroll(this, y, delta) }
         webView.pullListener = { distance, released -> delegate.onPull(this, distance, released) }
         installMediaBridge()
-        installSelectionBridge()
     }
 
     // REQUESTED_WITH_HEADER_ALLOW_LIST is restricted API in androidx.webkit, but it is guarded by a runtime
@@ -279,26 +278,6 @@ internal class WebViewSession(
     @SuppressLint("RequiresFeature")
     override fun sendMediaCommand(command: String) {
         mediaReply?.postMessage(command)
-    }
-
-    override fun selectionCopy() {
-        evaluate("document.execCommand('copy')")
-    }
-
-    override fun selectionCut() {
-        evaluate("document.execCommand('cut')")
-    }
-
-    override fun selectionPaste(text: String) {
-        if (text.isEmpty()) return
-        evaluate("document.execCommand('insertText', false, " + JSONObject.quote(text) + ")")
-    }
-
-    override fun selectionSelectAll() {
-        evaluate(
-            "(function(){try{if(document.execCommand('selectAll'))return;}catch(_){}" +
-                "try{window.getSelection().selectAllChildren(document.body);}catch(_){}})()",
-        )
     }
 
     override fun saveState(): ByteArray? {
@@ -478,39 +457,6 @@ internal class WebViewSession(
         }
     }
 
-    /** Forwards page text selection to the delegate, scaled into this view's pixels. */
-    private fun installSelectionBridge() {
-        if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) return
-        WebViewCompat.addWebMessageListener(webView, Scripts.SELECTION_BRIDGE, setOf("*")) { _, message, _, _, _ ->
-            val data = message.data ?: return@addWebMessageListener
-            if (data.length > 2_000) return@addWebMessageListener
-            val json = runCatching { JSONObject(data) }.getOrNull() ?: return@addWebMessageListener
-            if (!json.optBoolean("active") || webView.width == 0 || webView.height == 0) {
-                delegate.onSelectionChanged(this, false, 0f, 0f, 0f, 0f, false)
-                return@addWebMessageListener
-            }
-            val innerWidth = json.optDouble("vw", 0.0)
-            val innerHeight = json.optDouble("vh", 0.0)
-            if (innerWidth <= 0.0 || innerHeight <= 0.0) return@addWebMessageListener
-            val scaleX = webView.width / innerWidth.toFloat()
-            val scaleY = webView.height / innerHeight.toFloat()
-            val selX = json.optDouble("x").toFloat() * scaleX
-            val selY = json.optDouble("y").toFloat() * scaleY
-            val selW = json.optDouble("w").toFloat() * scaleX
-            val selH = json.optDouble("h").toFloat() * scaleY
-            if (!selX.isFinite() || !selY.isFinite() || !selW.isFinite() || !selH.isFinite()) {
-                return@addWebMessageListener
-            }
-            delegate.onSelectionChanged(
-                this, true, selX, selY, selW, selH,
-                json.optBoolean("editable"),
-            )
-        }
-        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
-            WebViewCompat.addDocumentStartJavaScript(webView, Scripts.selectionWatcher, setOf("*"))
-        }
-    }
-
     private fun handleLongPress(): Boolean {
         val hit = webView.hitTestResult
         val extra = hit.extra
@@ -617,7 +563,6 @@ internal class WebViewSession(
                 applyDesktopViewport()
                 applyForceZoom()
                 if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) evaluate(Scripts.mediaHooks)
-                evaluate(Scripts.selectionWatcher)
             } else {
                 update { copy(loading = false, progress = 100) }
             }
