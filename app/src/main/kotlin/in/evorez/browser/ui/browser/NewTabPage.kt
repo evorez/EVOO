@@ -3,6 +3,7 @@ package `in`.evorez.browser.ui.browser
 import android.graphics.BitmapFactory
 import android.text.format.DateFormat
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.border
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -130,7 +131,7 @@ fun NewTabPage(onSearch: () -> Unit, topInset: Dp = 0.dp, bottomInset: Dp = 0.dp
             ) {
                 Column(Modifier.widthIn(max = 600.dp).fillMaxWidth()) {
                     GlassSurface(
-                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
                         cornerRadius = Evo.glass.corner(28.dp), backdrop = backdrop, shadow = 0.4f,
                     ) {
                         SegmentedControl(
@@ -190,7 +191,7 @@ private fun Wallpaper(fileName: String?) {
 /** The titles of the start page are larger than those in lists: they stand on their own. */
 @Composable
 private fun StartHeader(text: String, action: String? = null, onAction: () -> Unit = {}) {
-    Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 18.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 24.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(
             text, style = Evo.type.title.copy(fontWeight = FontWeight.Bold), color = Evo.colors.text,
             modifier = Modifier.weight(1f).padding(vertical = 6.dp).semantics { heading() },
@@ -261,7 +262,7 @@ private fun StartSections(onSearch: () -> Unit, backdrop: Backdrop?, onAdd: () -
             "Edit", style = Evo.type.label, color = Evo.colors.text,
             modifier = Modifier.clip(CircleShape).background(LocalCardColor.current ?: Evo.colors.surface)
                 .clickable(role = Role.Button, onClickLabel = "Edit this page") { scope.nav.open(Screen.Settings("home")) }
-                .padding(horizontal = 22.dp, vertical = 11.dp),
+                .padding(horizontal = 24.dp, vertical = 12.dp),
         )
     }
 }
@@ -270,11 +271,11 @@ private fun StartSections(onSearch: () -> Unit, backdrop: Backdrop?, onAdd: () -
 @Composable
 private fun SiteRow(title: String, url: String, detail: String = UrlDisplay.hostLabel(url), onClick: () -> Unit) {
     Row(
-        Modifier.cell(66.dp).fillMaxWidth().clickable(role = Role.Button, onClick = onClick).padding(horizontal = 16.dp, vertical = 11.dp),
+        Modifier.cell(66.dp).fillMaxWidth().clickable(role = Role.Button, onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        SiteBadge(url, title, size = 36.dp)
-        Spacer(Modifier.width(14.dp))
+        SiteBadge(url, title, size = 40.dp)
+        Spacer(Modifier.width(16.dp))
         Column(Modifier.weight(1f)) {
             Text(UrlDisplay.titleOr(title, url), style = Evo.type.body, color = Evo.colors.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(detail, style = Evo.type.caption, color = Evo.colors.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -344,7 +345,7 @@ private fun Greeting(custom: String) {
     }
     val locale = LocalLocale.current.platformLocale
     val date = remember(locale) { SimpleDateFormat(DateFormat.getBestDateTimePattern(locale, "EEEEdMMMM"), locale).format(now.time) }
-    Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 14.dp)) {
+    Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 22.dp)) {
         Text(date, style = Evo.type.label, color = Evo.colors.textMuted)
         Text(greeting, style = Evo.type.display, color = Evo.colors.text, modifier = Modifier.semantics { heading() })
     }
@@ -353,13 +354,13 @@ private fun Greeting(custom: String) {
 @Composable
 private fun SearchPill(onSearch: () -> Unit, backdrop: Backdrop?) {
     val settings = settingsState()
-    GlassSurface(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), backdrop = backdrop, shadow = 0.6f) {
+    GlassSurface(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 16.dp), backdrop = backdrop, shadow = 0.6f) {
         Row(
             Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "Search", onClick = onSearch)
-                .padding(horizontal = 16.dp, vertical = 13.dp),
+                .padding(horizontal = 18.dp, vertical = 15.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            EvoIcon(Glyphs.Search, null, tint = Evo.colors.textMuted, size = 19.dp)
+            EvoIcon(Glyphs.Search, null, tint = Evo.colors.text.copy(alpha = 0.72f), size = 20.dp)
             Spacer(Modifier.width(10.dp))
             Text(
                 "Search with ${SearchEngines.selected(settings).name}",
@@ -385,17 +386,17 @@ private fun TileGrid(tiles: List<Tile>) {
             Column(
                 Modifier.weight(1f).clip(RoundedCornerShape(Evo.glass.corner(20.dp)))
                     .combinedClickable(role = Role.Button, onClick = tile.onClick, onLongClick = tile.onLongClick)
-                    .padding(vertical = 9.dp, horizontal = 4.dp),
+                    .padding(vertical = 12.dp, horizontal = 4.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 if (tile.glyph != null) {
-                    Box(Modifier.size(TILE).clip(RoundedCornerShape(TILE * 0.26f)).background(LocalCardColor.current ?: Evo.colors.surface), Alignment.Center) {
+                    Box(Modifier.size(TILE).clip(RoundedCornerShape(TILE * 0.32f)).background(LocalCardColor.current ?: Evo.colors.surface).border(1.dp, Evo.colors.outline.copy(alpha = 0.45f), RoundedCornerShape(TILE * 0.32f)), Alignment.Center) {
                         EvoIcon(tile.glyph, null, tint = Evo.colors.accent, size = 26.dp)
                     }
                 } else {
                     SiteBadge(tile.url, tile.title, size = TILE)
                 }
-                Spacer(Modifier.height(7.dp))
+                Spacer(Modifier.height(9.dp))
                 Text(tile.title, style = Evo.type.caption, color = Evo.colors.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
@@ -411,11 +412,11 @@ private fun PrivacySummary(blocked: Long, upgrades: Long, onClick: () -> Unit) {
     GroupedList {
         Row(
             Modifier.cell().fillMaxWidth().clickable(role = Role.Button, onClickLabel = "Open privacy dashboard", onClick = onClick)
-                .padding(horizontal = 16.dp, vertical = 14.dp),
+                .padding(horizontal = 16.dp, vertical = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconTile(Glyphs.ShieldCheck, EvoPalette.Tiles.Blue, size = 40.dp)
-            Spacer(Modifier.width(14.dp))
+            IconTile(Glyphs.ShieldCheck, EvoPalette.Tiles.Blue, size = 44.dp)
+            Spacer(Modifier.width(16.dp))
             Text(
                 buildAnnotatedString {
                     if (blocked == 0L) {

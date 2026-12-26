@@ -13,6 +13,10 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.heading
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
@@ -271,13 +275,31 @@ private fun ThemeSection(settings: BrowserSettings, update: Update) {
     )
 }
 
+/** A section header that folds its rows away; the section starts folded. */
+@Composable
+private fun CollapsibleHeader(title: String, open: Boolean, onToggle: () -> Unit) {
+    val rotation by animateFloatAsState(if (open) 180f else 0f, spring(stiffness = 300f), label = "sectionChevron")
+    Row(
+        Modifier.fillMaxWidth()
+            .clickable(role = Role.Button, onClickLabel = title) { onToggle() }
+            .padding(start = 32.dp, end = 32.dp, top = 24.dp, bottom = 9.dp)
+            .semantics { heading() },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(title, style = Evo.type.overline, color = Evo.colors.textMuted, modifier = Modifier.weight(1f))
+        EvoIcon(Glyphs.Down, null, tint = Evo.colors.textMuted, size = 16.dp, modifier = Modifier.graphicsLayer(rotationZ = rotation))
+    }
+}
+
 @Composable
 private fun GlassSection(settings: BrowserSettings, update: Update, preview: Preview) {
+    var open by remember { mutableStateOf(false) }
     val glass = settings.glass
     fun glassOf(change: GlassSettings.(Int) -> GlassSettings): BrowserSettings.(Int) -> BrowserSettings =
         { value -> withGlass { it.change(value) } }
 
-    SectionHeader("Glass")
+    CollapsibleHeader("Glass", open) { open = !open }
+    if (open) {
     Note(
         when {
             Build.VERSION.SDK_INT < 31 -> "Blur needs Android 12 and refraction Android 13; on this device glass is drawn with a tint."
@@ -305,6 +327,7 @@ private fun GlassSection(settings: BrowserSettings, update: Update, preview: Pre
     LiveSlider("Roundness", glass.rounding, GlassRanges.rounding, ::percentText, preview, update, glassOf { copy(rounding = it) })
     SwitchRow("Adapt colour to the page", settings.adaptiveTint, { on -> update { it.copy(adaptiveTint = on) } })
     ListRow("Reset glass", titleColor = Evo.colors.accent, onClick = { update { it.copy(savedGlass = GlassSettings()) } })
+    }
 }
 
 @Composable
@@ -333,13 +356,15 @@ private fun TintRow(current: GlassTint, onSelect: (GlassTint) -> Unit) {
 
 @Composable
 private fun ToolbarSection(settings: BrowserSettings, update: Update, preview: Preview) {
+    var open by remember { mutableStateOf(false) }
     val look = settings.addressBar
     fun set(change: AddressBarSettings.() -> AddressBarSettings) = update { it.withAddressBar { t -> t.change() } }
     fun addressBarOf(change: AddressBarSettings.(Int) -> AddressBarSettings): BrowserSettings.(Int) -> BrowserSettings =
         { value -> withAddressBar { it.change(value) } }
     val pill = look.style != AddressBarStyle.BAR
 
-    SectionHeader("Address bar")
+    CollapsibleHeader("Address bar", open) { open = !open }
+    if (open) {
     ChoiceRow("Style", AddressBarStyle.entries, look.style, { it.label() }) { chosen -> set { copy(style = chosen) } }
     if (look.style != AddressBarStyle.SPLIT) {
         PositionRow(look) { chosen -> set { copy(position = chosen) } }
@@ -476,17 +501,20 @@ internal fun AddressBarPreview(settings: BrowserSettings) {
             }
         }
     }
+    }
 }
 
 /** The tab bar's own card, apart from the addressBar above: it comes and goes without touching the address pill. */
 @Composable
 private fun TabBarSection(settings: BrowserSettings, update: Update, preview: Preview) {
+    var open by remember { mutableStateOf(false) }
     val tabBar = settings.tabBar
     fun set(change: TabBarSettings.() -> TabBarSettings) = update { it.withTabBar { b -> b.change() } }
     fun tabBarOf(change: TabBarSettings.(Int) -> TabBarSettings): BrowserSettings.(Int) -> BrowserSettings =
         { value -> withTabBar { it.change(value) } }
 
-    SectionHeader("Tab bar")
+    CollapsibleHeader("Tab bar", open) { open = !open }
+    if (open) {
     SwitchRow(
         "Show tab bar", tabBar.enabled, { on -> set { copy(enabled = on) } },
         subtitle = "The open tabs in their own glass pill, apart from the addressBar — any addressBar style keeps its address pill while this is on",
@@ -495,6 +523,7 @@ private fun TabBarSection(settings: BrowserSettings, update: Update, preview: Pr
         ChoiceRow("Tab bar position", TabBarPosition.entries, tabBar.position, { it.label() }) { chosen -> set { copy(position = chosen) } }
         LiveSlider("Tab bar height", tabBar.height, AddressBarRanges.height, ::dpText, preview, update, tabBarOf { copy(height = it) })
         Note("Hold the tab bar — by a tab, say — and drag to move it to any edge; it docks wherever you drop it. Tap a tab to switch to it, × to close it, + for a new tab.")
+    }
     }
 }
 

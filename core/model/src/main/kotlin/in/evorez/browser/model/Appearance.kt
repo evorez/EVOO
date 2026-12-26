@@ -48,11 +48,11 @@ data class GlassSettings(
     val transparency: Int = 100,
     val blur: Boolean = true,
     /** Blur radius in dp. */
-    val blurRadius: Int = 16,
+    val blurRadius: Int = 1,
     val tint: GlassTint = GlassTint.ACCENT,
     val tintStrength: Int = 0,
     /** Lightens (positive) or darkens what shows through. */
-    val brightness: Int = 0,
+    val brightness: Int = -17,
     /** Colour intensity of what shows through; 100 is unchanged. */
     val saturation: Int = 126,
     /** Bending of the page around the rim. */

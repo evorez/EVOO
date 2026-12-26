@@ -248,7 +248,7 @@ fun ListRow(
             )
             .alpha(if (enabled) 1f else 0.4f)
             .defaultMinSize(minHeight = 52.dp)
-            .padding(horizontal = ROW_PADDING, vertical = 10.dp),
+            .padding(horizontal = ROW_PADDING, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (leading != null) {

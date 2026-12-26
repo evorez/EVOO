@@ -44,6 +44,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -227,8 +228,8 @@ fun BrowserScreen() {
         mover = mover,
         selectTab = vm::select,
         closeTab = { vm.closeTab(it) },
-        // Islands shows the site settings piece while the privacy shield is on.
-        siteSettingsPiece = if (look.showPrivacyShield) ({ if (!newTabPage) siteOpen = true }) else null,
+        // Islands shows the winged privacy badge while the privacy shield is on.
+        privacyPiece = if (look.showPrivacyShield) ({ nav.open(Screen.Privacy) }) else null,
     )
 
     // Back walks the tab's history, then returns to the opener; at the root it leaves the app.
@@ -536,6 +537,8 @@ private fun WebContent(session: EngineSession?, vm: BrowserViewModel, edgeSwipe:
         factory = { context -> FrameLayout(context) },
         update = { frame ->
             val view = session?.view
+            // Pages paint over this; matching the theme keeps loads from flashing white.
+            if (view != null) view.setBackgroundColor(Evo.colors.background.toArgb())
             if (view == null) {
                 frame.removeAllViews()
             } else if (view.parent !== frame) {

@@ -159,7 +159,7 @@ fun ToolbarPopup(
                     // text already); only the spoken name needs saying out loud here.
                     .semantics(mergeDescendants = true) { contentDescription = description }
                     .alpha(if (enabled) 1f else 0.4f)
-                    .padding(horizontal = 16.dp, vertical = 11.dp),
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 EvoIcon(glyph, null, tint = Evo.colors.textMuted, size = 20.dp)

@@ -1252,15 +1252,27 @@ class BrowserViewModel @Inject constructor(
      * instead. Nothing carries back: the page here won't know the user signed in.
      */
     private fun openGoogleSignIn(url: String) {
+        // The request interceptor calls from a background thread; keep the launch on the main one.
+        if (android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) {
+            handler.post { openGoogleSignIn(url) }
+            return
+        }
         val now = System.currentTimeMillis()
         if (url == lastOAuthUrl && now - lastOAuthAt < 10_000) return
-        lastOAuthUrl = url
-        lastOAuthAt = now
-        val intent = androidx.browser.customtabs.CustomTabsIntent.Builder().build().intent.apply {
-            data = android.net.Uri.parse(url)
+        val uri = android.net.Uri.parse(url)
+        val customTabs = androidx.browser.customtabs.CustomTabsIntent.Builder().build().intent.apply {
+            data = uri
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        if (bridge?.launch(intent) != true) runCatching { hostContext.startActivity(intent) }
+        val plainView = Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        fun launch(intent: Intent): Boolean =
+            bridge?.launch(intent) == true || runCatching { hostContext.startActivity(intent); true }.getOrDefault(false)
+        if (!launch(customTabs) && !launch(plainView)) {
+            message = UiMessage("No other browser found to open sign-in")
+            return
+        }
+        lastOAuthUrl = url
+        lastOAuthAt = now
         message = UiMessage("Sign-in opens in your browser. This page may not know you signed in.")
     }
 

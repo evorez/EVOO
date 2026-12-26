@@ -161,6 +161,8 @@ internal class WebViewSession(
             loadWithOverviewMode = true
             mediaPlaybackRequiresUserGesture = true
         }
+        // No edge glow: pull-to-refresh and the collapsing bar do the talking.
+        webView.overScrollMode = View.OVER_SCROLL_NEVER
         if (WebViewFeature.isFeatureSupported(WebViewFeature.REQUESTED_WITH_HEADER_ALLOW_LIST)) {
             // An empty allow list: send X-Requested-With to no origin.
             WebSettingsCompat.setRequestedWithHeaderOriginAllowList(webView.settings, emptySet())

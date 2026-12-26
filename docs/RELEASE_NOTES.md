@@ -1,4 +1,11 @@
-EVO 0.3.5-legacy.1 adds select-all and clear tools to Downloads and
+EVO 0.3.6-legacy.1 replaces the Islands shield with a winged EVO badge
+on black that opens the privacy dashboard, adds a Block ads switch at
+the top of the dashboard, polishes the start page, lists and menus
+with airier spacing and softer tiles, starts the Glass, address bar
+and tab bar settings folded, tunes the glass defaults (blur radius
+1dp, brightness -17), stops pages flashing white while loading,
+drops the overscroll glow, and makes Google sign-in open reliably
+in a Custom Tab or the default browser. EVO 0.3.5-legacy.1 adds select-all and clear tools to Downloads and
 fixes the crash when leaving Downloads, adds optional chunked
 two-times-faster downloads, renames the address bar in code to
 AddressBar, gives the Toolbar removable shortcuts in Settings, puts

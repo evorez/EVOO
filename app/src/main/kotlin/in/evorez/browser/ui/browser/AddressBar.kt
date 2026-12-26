@@ -57,6 +57,11 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.res.imageResource
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.ContentScale
@@ -166,7 +171,7 @@ class AddressBarActions(
     /** Closes the tab with this id; only the tab bar uses it. */
     val closeTab: (String) -> Unit = {},
     /** Opens the privacy dashboard; Islands shows it there instead of Back while this is set. */
-    val siteSettingsPiece: (() -> Unit)? = null,
+    val privacyPiece: (() -> Unit)? = null,
 )
 
 /** "840 ms", or "2.4 s" once a second has passed. */
@@ -446,16 +451,67 @@ private fun SiteSettingsButton(state: AddressBarState, actions: AddressBarAction
 
 /** Site settings as a tune icon; Islands' version of Back while the shield piece is on. */
 @Composable
-private fun SiteSettingsPiece(onSiteSettings: () -> Unit, metrics: AddressBarMetrics) {
+/** The winged EVO badge that stands where Back would: tap it for the privacy dashboard. */
+@Composable
+private fun PrivacyPiece(onPrivacy: () -> Unit, metrics: AddressBarMetrics) {
+    val emblem = imageResource(R.mipmap.ic_launcher_foreground_monochrome)
+    val edge = if (Evo.colors.isDark) Color.White.copy(alpha = 0.35f) else Color.Black.copy(alpha = 0.18f)
     Box(
         Modifier
             .size(metrics.button)
             .clip(CircleShape)
-            .clickable(role = Role.Button, onClickLabel = "Site settings", onClick = onSiteSettings)
-            .semantics { contentDescription = "Site settings" },
+            .clickable(role = Role.Button, onClickLabel = "Privacy dashboard", onClick = onPrivacy)
+            .semantics { contentDescription = "Privacy dashboard" },
         contentAlignment = Alignment.Center,
     ) {
-        EvoIcon(Glyphs.Sliders, null, tint = Evo.colors.text, size = 20.dp)
+        Canvas(Modifier.size(metrics.button * 0.84f)) {
+            val w = size.width
+            val h = size.height
+            val shield = Path().apply {
+                moveTo(w * 0.5f, h * 0.03f)
+                cubicTo(w * 0.68f, h * 0.13f, w * 0.82f, h * 0.17f, w * 0.93f, h * 0.19f)
+                lineTo(w * 0.93f, h * 0.46f)
+                cubicTo(w * 0.93f, h * 0.72f, w * 0.74f, h * 0.88f, w * 0.5f, h * 0.97f)
+                cubicTo(w * 0.26f, h * 0.88f, w * 0.07f, h * 0.72f, w * 0.07f, h * 0.46f)
+                lineTo(w * 0.07f, h * 0.19f)
+                cubicTo(w * 0.18f, h * 0.17f, w * 0.32f, h * 0.13f, w * 0.5f, h * 0.03f)
+                close()
+            }
+            drawPath(shield, Color.Black)
+            // Wings first, so the emblem sits over their roots.
+            val wing = Color.White.copy(alpha = 0.92f)
+            fun feathers(mirror: Boolean) {
+                val fx = { x: Float -> if (mirror) w - x else x }
+                drawPath(Path().apply {
+                    moveTo(fx(w * 0.54f), h * 0.40f)
+                    quadraticTo(fx(w * 0.74f), h * 0.26f, fx(w * 0.92f), h * 0.24f)
+                    quadraticTo(fx(w * 0.78f), h * 0.38f, fx(w * 0.60f), h * 0.48f)
+                    close()
+                }, wing)
+                drawPath(Path().apply {
+                    moveTo(fx(w * 0.54f), h * 0.51f)
+                    quadraticTo(fx(w * 0.72f), h * 0.41f, fx(w * 0.90f), h * 0.41f)
+                    quadraticTo(fx(w * 0.76f), h * 0.53f, fx(w * 0.60f), h * 0.57f)
+                    close()
+                }, wing)
+            }
+            feathers(mirror = false)
+            feathers(mirror = true)
+            drawImage(
+                emblem,
+                dstOffset = IntOffset((w * 0.29f).roundToInt(), (h * 0.15f).roundToInt()),
+                dstSize = IntSize((w * 0.42f).roundToInt(), (h * 0.42f).roundToInt()),
+                colorFilter = ColorFilter.tint(Color.White),
+            )
+            clipPath(shield) {
+                drawOval(
+                    Color.White.copy(alpha = 0.16f),
+                    topLeft = Offset(w * 0.18f, -h * 0.18f),
+                    size = Size(w * 0.64f, h * 0.34f),
+                )
+            }
+            drawPath(shield, edge, style = Stroke(width = 1.2.dp.toPx()))
+        }
     }
 }
 
@@ -888,8 +944,8 @@ private fun Islands(
     val back: @Composable () -> Unit = {
         if (whole && content != PillContent.MINIMAL) {
             piece {
-                val sitePiece = actions.siteSettingsPiece
-                if (sitePiece != null) SiteSettingsPiece(sitePiece, round) else BackButton(state, actions, round)
+                val privacyPiece = actions.privacyPiece
+                if (privacyPiece != null) PrivacyPiece(privacyPiece, round) else BackButton(state, actions, round)
             }
         }
     }
