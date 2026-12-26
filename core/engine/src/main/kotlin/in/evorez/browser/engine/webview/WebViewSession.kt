@@ -79,7 +79,7 @@ internal class WebViewSession(
     private val engine: WebViewEngine,
     context: Context,
     override val profile: ProfileKind,
-    config: SessionConfig,
+    private val config: SessionConfig,
     override var delegate: SessionDelegate,
 ) : EngineSession {
     private val contextWrapper = MutableContextWrapper(context)
