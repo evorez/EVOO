@@ -57,8 +57,11 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.res.imageResource
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
+import android.graphics.Bitmap
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.IntOffset
@@ -449,12 +452,20 @@ private fun SiteSettingsButton(state: AddressBarState, actions: AddressBarAction
     }
 }
 
-/** Site settings as a tune icon; Islands' version of Back while the shield piece is on. */
-@Composable
 /** The winged EVO badge that stands where Back would: tap it for the privacy dashboard. */
 @Composable
 private fun PrivacyPiece(onPrivacy: () -> Unit, metrics: AddressBarMetrics) {
-    val emblem = imageResource(R.mipmap.ic_launcher_foreground_monochrome)
+    val emblemContext = LocalContext.current
+    val emblem = remember {
+        ContextCompat.getDrawable(emblemContext, R.mipmap.ic_launcher_foreground_monochrome)?.let { drawable ->
+            val width = drawable.intrinsicWidth.coerceAtLeast(1)
+            val height = drawable.intrinsicHeight.coerceAtLeast(1)
+            val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+            drawable.setBounds(0, 0, width, height)
+            drawable.draw(android.graphics.Canvas(bitmap))
+            bitmap.asImageBitmap()
+        }
+    }
     val edge = if (Evo.colors.isDark) Color.White.copy(alpha = 0.35f) else Color.Black.copy(alpha = 0.18f)
     Box(
         Modifier
@@ -497,12 +508,14 @@ private fun PrivacyPiece(onPrivacy: () -> Unit, metrics: AddressBarMetrics) {
             }
             feathers(mirror = false)
             feathers(mirror = true)
-            drawImage(
-                emblem,
-                dstOffset = IntOffset((w * 0.29f).roundToInt(), (h * 0.15f).roundToInt()),
-                dstSize = IntSize((w * 0.42f).roundToInt(), (h * 0.42f).roundToInt()),
-                colorFilter = ColorFilter.tint(Color.White),
-            )
+            emblem?.let { bmp ->
+                drawImage(
+                    bmp,
+                    dstOffset = IntOffset((w * 0.29f).roundToInt(), (h * 0.15f).roundToInt()),
+                    dstSize = IntSize((w * 0.42f).roundToInt(), (h * 0.42f).roundToInt()),
+                    colorFilter = ColorFilter.tint(Color.White),
+                )
+            }
             clipPath(shield) {
                 drawOval(
                     Color.White.copy(alpha = 0.16f),

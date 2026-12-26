@@ -533,12 +533,13 @@ private fun BarChrome(
 /** Hosts the current engine view, swapping it when the selected tab changes. */
 @Composable
 private fun WebContent(session: EngineSession?, vm: BrowserViewModel, edgeSwipe: Boolean) {
+    val pageBg = Evo.colors.background
     AndroidView(
         factory = { context -> FrameLayout(context) },
         update = { frame ->
             val view = session?.view
             // Pages paint over this; matching the theme keeps loads from flashing white.
-            if (view != null) view.setBackgroundColor(Evo.colors.background.toArgb())
+            if (view != null) view.setBackgroundColor(pageBg.toArgb())
             if (view == null) {
                 frame.removeAllViews()
             } else if (view.parent !== frame) {

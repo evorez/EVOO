@@ -30,8 +30,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import `in`.evorez.browser.design.Evo
-import `in`.evorez.browser.model.ProtectionLevel`
-import `in`.evorez.browser.design.SwitchRow`
+import `in`.evorez.browser.ui.settings.SwitchRow
+import `in`.evorez.browser.model.ProtectionLevel
 import `in`.evorez.browser.design.EvoPalette
 import `in`.evorez.browser.design.Glyphs
 import `in`.evorez.browser.design.GroupBreak

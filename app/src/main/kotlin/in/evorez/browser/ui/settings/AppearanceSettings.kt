@@ -413,6 +413,7 @@ private fun ToolbarSection(settings: BrowserSettings, update: Update, preview: P
     )
     ListRow("Reset address bar", titleColor = Evo.colors.accent, onClick = { update { it.copy(savedAddressBar = AddressBarSettings()) } })
     if (look.isMovable) Note("Hold the address and drag to move the addressBar anywhere. Dropped at the top or bottom, it docks there.")
+    }
 }
 
 @Composable
@@ -500,7 +501,6 @@ internal fun AddressBarPreview(settings: BrowserSettings) {
                 FloatingTabBar(state, previewActions, settings.tabBar, previewMover, backdrop.takeIf { glassSamples() }, tint = null)
             }
         }
-    }
     }
 }
 
