@@ -16,5 +16,7 @@ kotlin {
 
 dependencies {
     api(libs.kotlinx.serialization.json)
+    implementation(platform(libs.compose.bom))
+    implementation(libs.compose.runtime)
     testImplementation(libs.junit)
 }

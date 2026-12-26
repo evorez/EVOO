@@ -1,5 +1,6 @@
 package `in`.evorez.browser.model
 
+import androidx.compose.runtime.Immutable
 import kotlin.math.roundToInt
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerialName
@@ -107,6 +108,7 @@ data class SearchEngine(
 )
 
 @Serializable
+@Immutable
 data class DnsProfile(
     val id: String,
     val name: String,
@@ -166,6 +168,7 @@ enum class ToolbarShortcut(val title: String) {
 }
 
 @Serializable
+@Immutable
 data class BrowserSettings(
     // Appearance
     val theme: ThemeId = ThemeId.SYSTEM,
