@@ -97,18 +97,18 @@ private class NoOpActionMode(context: Context) : ActionMode() {
         override fun inflate(resource: Int, menu: Menu?) {}
     }
 
-    override fun onDestroyActionMode() {}
     override fun getMenu(): Menu = NoOpMenu
     override fun getMenuInflater(): MenuInflater = inflater
     override fun getTitle(): CharSequence = ""
     override fun setTitle(title: CharSequence?) {}
+    override fun setTitle(titleRes: Int) {}
     override fun getSubtitle(): CharSequence = ""
     override fun setSubtitle(subtitle: CharSequence?) {}
+    override fun setSubtitle(subtitleRes: Int) {}
     override fun getCustomView(): View? = null
     override fun setCustomView(view: View?) {}
     override fun invalidate() {}
     override fun finish() {}
-    override fun isFinished(): Boolean = true
     override fun setTitleOptionalHint(titleOptional: Boolean) {}
     override fun getTitleOptionalHint(): Boolean = false
 }
