@@ -153,7 +153,7 @@ class WebViewEngine(context: Context) : BrowserEngine {
         if (cookies) {
             val manager = named?.cookieManager ?: CookieManager.getInstance()
             manager.removeAllCookies(null)
-            manager.flush()
+            flushExecutor.execute { manager.flush() }
         }
         if (storage) {
             if (named != null) {
@@ -215,7 +215,7 @@ class WebViewEngine(context: Context) : BrowserEngine {
             val scope = if (domain == null) "" else "; Domain=$domain"
             manager.setCookie(url, "$name=; Max-Age=0; Path=/$scope")
         }
-        manager.flush()
+        flushExecutor.execute { manager.flush() }
         val origin = "${uri.scheme}://${uri.encodedAuthority}"
         when (profile) {
             ProfileKind.Normal -> WebStorage.getInstance().deleteOrigin(origin)
@@ -236,6 +236,10 @@ class WebViewEngine(context: Context) : BrowserEngine {
         val store = ProfileStore.getInstance()
         if (name !in store.allProfileNames) return true
         return runCatching { store.deleteProfile(name) }.getOrDefault(false)
+    }
+
+    private val flushExecutor = java.util.concurrent.Executors.newSingleThreadExecutor { task ->
+        Thread(task, "evo-cookie-flush").apply { isDaemon = true }
     }
 
     override fun flush() = CookieManager.getInstance().flush()

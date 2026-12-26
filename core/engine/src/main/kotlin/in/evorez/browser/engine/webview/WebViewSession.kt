@@ -116,6 +116,16 @@ internal class WebViewSession(
     private var destroyed = false
 
     init {
+        try {
+            initSession()
+        } catch (t: Throwable) {
+            // A WebView whose setup threw must not leak its native side.
+            runCatching { webView.destroy() }
+            throw t
+        }
+    }
+
+    private fun initSession() {
         // The profile must be assigned before the WebView is used for anything else.
         when (profile) {
             ProfileKind.Private -> engine.bindPrivateProfile(webView)
