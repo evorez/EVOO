@@ -494,12 +494,15 @@ internal class WebViewSession(
             if (innerWidth <= 0.0 || innerHeight <= 0.0) return@addWebMessageListener
             val scaleX = webView.width / innerWidth.toFloat()
             val scaleY = webView.height / innerHeight.toFloat()
+            val selX = json.optDouble("x").toFloat() * scaleX
+            val selY = json.optDouble("y").toFloat() * scaleY
+            val selW = json.optDouble("w").toFloat() * scaleX
+            val selH = json.optDouble("h").toFloat() * scaleY
+            if (!selX.isFinite() || !selY.isFinite() || !selW.isFinite() || !selH.isFinite()) {
+                return@addWebMessageListener
+            }
             delegate.onSelectionChanged(
-                this, true,
-                json.optDouble("x").toFloat() * scaleX,
-                json.optDouble("y").toFloat() * scaleY,
-                json.optDouble("w").toFloat() * scaleX,
-                json.optDouble("h").toFloat() * scaleY,
+                this, true, selX, selY, selW, selH,
                 json.optBoolean("editable"),
             )
         }

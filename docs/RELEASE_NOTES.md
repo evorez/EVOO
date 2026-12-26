@@ -1,3 +1,6 @@
+EVO 0.3.4-legacy.1 fixes the crash on text selection: the WebView
+now returns a harmless stand-in selection action mode instead of
+null, and the capsule no longer blocks the selection handles.
 EVO 0.3.3-legacy.1 opens the actual site settings sheet from the
 Islands tune piece, restores the old circular tab-bar favicons and
 gives the new-tab emblem a bigger logo on a black background only.

@@ -28,17 +28,15 @@ import `in`.evorez.browser.design.GlassSurface
 /**
  * EVO's own text-selection menu, in place of the platform floating toolbar: a glass
  * capsule floating just over the selection — Cut and Paste only where text can be
- * edited, Copy and Select all always. Tapping anywhere else dismisses it.
+ * edited, Copy and Select all always. Tapping the page clears the selection,
+ * which hides the capsule; there is deliberately no full-screen dismiss
+ * overlay, so the selection handles stay draggable.
  */
 @Composable
 internal fun SelectionCapsule(vm: BrowserViewModel, backdrop: Backdrop?) {
     val selection = vm.selectionUi ?: return
     val density = LocalDensity.current
     BoxWithConstraints(Modifier.fillMaxSize().testTag("selection-capsule")) {
-        Box(
-            Modifier.fillMaxSize()
-                .clickable(interactionSource = null, indication = null, onClickLabel = "Dismiss selection") { vm.dismissSelection() },
-        )
         val widthPx = with(density) { 272.dp.toPx() }
         val heightPx = with(density) { 44.dp.toPx() }
         val gapPx = with(density) { 8.dp.toPx() }
