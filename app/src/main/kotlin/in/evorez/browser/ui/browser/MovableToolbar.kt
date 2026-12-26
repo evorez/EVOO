@@ -466,7 +466,9 @@ private fun TabBarSurface(
         minFill = floatingFill(true, backdrop),
     ) {
         if (vertical) {
-            Column(Modifier.padding(4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            // fillMaxWidth: the bar is itemSize + 16dp wide, so without it the
+            // column hugs the start edge and the pills sit off-centre.
+            Column(Modifier.padding(4.dp).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                 TabBarColumn(
                     state, actions, itemSize,
                     modifier = Modifier.tabBarHoldDrag(mover) { actions.tabs() },
