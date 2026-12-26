@@ -38,27 +38,33 @@ class AddressBarTest : BrowserTest() {
     @Test
     fun glassPillBlursTheScrollingPageBehindIt() {
         assumeTrue("Blur needs Android 12", Build.VERSION.SDK_INT >= 31)
-        load("/stripes", "Stripes")
-        waitFor("the page to reach under the pill") { pageBottom() >= pillBounds().second }
-        waitFor("the stripes to be drawn") { pageIsDrawn() }
-        screenshot("22-glass-over-page")
+        // The default blur radius is 1dp now; this checks that real blur mixes the page, so turn it up.
+        ui { container.updateSettings { it.withGlass { g -> g.copy(blur = true, blurRadius = 24) } } }
+        try {
+            load("/stripes", "Stripes")
+            waitFor("the page to reach under the pill") { pageBottom() >= pillBounds().second }
+            waitFor("the stripes to be drawn") { pageIsDrawn() }
+            screenshot("22-glass-over-page")
 
-        // A row inside the pill's top padding, clear of its icons, and one in the page above it.
-        val (top, bottom) = pillBounds()
-        val bitmap = checkNotNull(InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot())
-        // Across the address: the page shows sharply between the addressBar's pieces.
-        val piece = address().fetchSemanticsNode().boundsInWindow
-        val columns = piece.left.roundToInt()..piece.right.roundToInt()
-        fun reds(y: Int) = columns.map { Color.red(bitmap.getPixel(it, y)) }
-        val above = reds(top - 80)
-        val inside = reds(top + 8)
-        assertTrue("Stripes should be sharp above the pill: ${above.min()}..${above.max()}", above.max() - above.min() > 180)
-        assertTrue("The pill should blur them: ${inside.min()}..${inside.max()} at $top..$bottom", inside.max() - inside.min() < 60)
-        val pixel = bitmap.getPixel(piece.center.x.roundToInt(), top + 8)
-        assertTrue(
-            "The blurred page should show through: ${Integer.toHexString(pixel)}",
-            Color.red(pixel) > Color.green(pixel) + 20 && Color.blue(pixel) > Color.green(pixel) + 20,
-        )
+            // A row inside the pill's top padding, clear of its icons, and one in the page above it.
+            val (top, bottom) = pillBounds()
+            val bitmap = checkNotNull(InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot())
+            // Across the address: the page shows sharply between the addressBar's pieces.
+            val piece = address().fetchSemanticsNode().boundsInWindow
+            val columns = piece.left.roundToInt()..piece.right.roundToInt()
+            fun reds(y: Int) = columns.map { Color.red(bitmap.getPixel(it, y)) }
+            val above = reds(top - 80)
+            val inside = reds(top + 8)
+            assertTrue("Stripes should be sharp above the pill: ${above.min()}..${above.max()}", above.max() - above.min() > 180)
+            assertTrue("The pill should blur them: ${inside.min()}..${inside.max()} at $top..$bottom", inside.max() - inside.min() < 60)
+            val pixel = bitmap.getPixel(piece.center.x.roundToInt(), top + 8)
+            assertTrue(
+                "The blurred page should show through: ${Integer.toHexString(pixel)}",
+                Color.red(pixel) > Color.green(pixel) + 20 && Color.blue(pixel) > Color.green(pixel) + 20,
+            )
+        } finally {
+            ui { container.updateSettings { it.copy(savedGlass = null) } }
+        }
     }
 
     /** The glass draws the page a second time to blur it, which must never blank the page itself. */
