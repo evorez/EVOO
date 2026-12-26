@@ -21,7 +21,7 @@ class AppearanceTest {
     fun valuesChangedInPreviewOneCarryOver() {
         val settings = decode(
             """{"glassOpacity":0.9,"glassBlurDp":10.0,"glassRefraction":0.2,"blurQuality":"OFF",
-               "cornerRadiusDp":14.0,"addressBarLayout":"IMMERSIVE"}""",
+               "cornerRadiusDp":14.0,"toolbarLayout":"IMMERSIVE"}""",
         )
         assertNull(settings.savedGlass)
         assertEquals(10, settings.glass.transparency)
@@ -41,7 +41,7 @@ class AppearanceTest {
 
     @Test
     fun previewOneLayoutsKeepTheirShapeAndEdge() {
-        fun addressBar(layout: String) = decode("""{"addressBarLayout":"$layout"}""").addressBar
+        fun addressBar(layout: String) = decode("""{"toolbarLayout":"$layout"}""").addressBar
         assertEquals(AddressBarStyle.BAR to PillPosition.TOP, addressBar("TOP_BAR").let { it.style to it.position })
         assertEquals(AddressBarStyle.BAR to PillPosition.BOTTOM, addressBar("BOTTOM_BAR").let { it.style to it.position })
         assertEquals(AddressBarStyle.EXPANDED, addressBar("EXPANDED").style)

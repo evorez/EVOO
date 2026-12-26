@@ -499,7 +499,7 @@ private fun TabBarSection(settings: BrowserSettings, update: Update, preview: Pr
 }
 
 private val previewActions = AddressBarActions(
-    edit = {}, site = {}, reload = {}, stop = {}, back = {}, forward = {}, history = {}, tabs = {}, newTab = {}, menu = {},
+    edit = {}, site = {}, reload = {}, stop = {}, back = {}, forward = {}, history = {}, tabs = {}, newTab = {}, toolbar = {},
     doubleTap = null,
     swipe = object : AddressBarSwipe {
         override fun onDrag(x: Float, y: Float) = Unit
