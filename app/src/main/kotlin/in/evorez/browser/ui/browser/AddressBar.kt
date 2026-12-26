@@ -153,7 +153,7 @@ class AddressBarActions(
     val history: () -> Unit,
     val tabs: () -> Unit,
     val newTab: () -> Unit,
-    val addressBar: () -> Unit,
+    val toolbar: () -> Unit,
     val doubleTap: (() -> Unit)?,
     val swipe: AddressBarSwipe,
     /** Holding the address without moving it. */
@@ -418,7 +418,7 @@ private fun BackButton(state: AddressBarState, actions: AddressBarActions, metri
 
 @Composable
 private fun ToolbarButton(actions: AddressBarActions, metrics: AddressBarMetrics) {
-    EvoIconButton(Glyphs.Menu, "AddressBar", actions.addressBar, size = metrics.button, iconSize = metrics.icon)
+    EvoIconButton(Glyphs.Menu, "Toolbar", actions.toolbar, size = metrics.button, iconSize = metrics.icon)
 }
 
 @Composable

@@ -219,7 +219,7 @@ fun BrowserScreen() {
         history = { nav.open(Screen.History) },
         tabs = ::openTabs,
         newTab = ::newTab,
-        addressBar = { toolbarOpen = true },
+        toolbar = { toolbarOpen = true },
         doubleTap = doubleTap,
         swipe = swipe,
         hold = { addressMenu = true },

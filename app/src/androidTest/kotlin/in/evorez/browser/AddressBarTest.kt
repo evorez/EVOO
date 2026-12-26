@@ -163,7 +163,7 @@ class AddressBarTest : BrowserTest() {
         screenshot("27-reading")
         device.swipe(x, high, x, low, 40)
         waitFor("the addressBar to come back") {
-            compose.onAllNodesWithContentDescription("AddressBar").fetchSemanticsNodes().isNotEmpty()
+            compose.onAllNodesWithContentDescription("Toolbar").fetchSemanticsNodes().isNotEmpty()
         }
     }
 
@@ -191,7 +191,7 @@ class AddressBarTest : BrowserTest() {
                 ui { container.updateSettings { it.withAddressBar { bar -> bar.copy(style = style) } } }
                 waitFor("the $style addressBar") { container.settings.addressBar.style == style }
                 compose.onNodeWithContentDescription("Address:", substring = true).assertExists()
-                compose.onNodeWithContentDescription("AddressBar").assertExists()
+                compose.onNodeWithContentDescription("Toolbar").assertExists()
                 screenshot("28-style-${style.name.lowercase()}")
             }
             ui { container.updateSettings { it.copy(savedAddressBar = null) } }
@@ -339,7 +339,7 @@ class AddressBarTest : BrowserTest() {
         ui { container.updateSettings { it.copy(savedAddressBar = null) } }
     }
 
-    private fun menuIsGone() = compose.onAllNodesWithContentDescription("AddressBar").fetchSemanticsNodes().isEmpty()
+    private fun menuIsGone() = compose.onAllNodesWithContentDescription("Toolbar").fetchSemanticsNodes().isEmpty()
 
     private fun address() = compose.onNodeWithContentDescription("Address:", substring = true)
 
