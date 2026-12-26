@@ -227,7 +227,7 @@ class BrowserViewModel @Inject constructor(
             matchPopup = { url, opener -> container.blocker.engine.value.matchPopup(url, opener) != null },
             countAdBlocked = { count(it, BlockCategory.ADS) },
             closeTabLater = { id ->
-                viewModelScope.launch(Dispatchers.Main.immediate) {
+                viewModelScope.launch(Dispatchers.Main) {
                     closeTab(id, announce = false)
                     message = UiMessage("Popup blocked")
                 }
@@ -1398,10 +1398,10 @@ class BrowserViewModel @Inject constructor(
         if (hostOf(error.url)?.let(container.dns::failureFor) != null) return false
         if (policyFor(original).toggles.httpsMode == HttpsMode.HTTPS_ONLY) {
             ownErrors[tab.id] = PageError(PageErrorKind.HTTPS_ONLY, original, error.description)
-            viewModelScope.launch(Dispatchers.Main.immediate) { session.stop() }
+            viewModelScope.launch(Dispatchers.Main) { session.stop() }
         } else {
             hostOf(original)?.let(httpAllowedHosts::add)
-            viewModelScope.launch(Dispatchers.Main.immediate) {
+            viewModelScope.launch(Dispatchers.Main) {
                 mutableTabs.update { TabReducer.update(it, tab.id, url = original) }
                 session.load(original)
                 message = UiMessage("This site has no working HTTPS; loaded over HTTP")
@@ -1437,7 +1437,7 @@ class BrowserViewModel @Inject constructor(
 
     override fun onCloseWindow(session: EngineSession) {
         val tab = tabFor(session) ?: return
-        viewModelScope.launch(Dispatchers.Main.immediate) { closeTab(tab.id, announce = false) }
+        viewModelScope.launch(Dispatchers.Main) { closeTab(tab.id, announce = false) }
     }
 
     override fun onFileChooser(session: EngineSession, request: FileChooserRequest): Boolean =
@@ -1463,7 +1463,7 @@ class BrowserViewModel @Inject constructor(
         requestDownload(session, request)
         val id = tabIds[session] ?: return
         // Posted because a session mustn't be destroyed inside its own callback.
-        viewModelScope.launch(Dispatchers.Main.immediate) { leaveDownload(session, id, request.url) }
+        viewModelScope.launch(Dispatchers.Main) { leaveDownload(session, id, request.url) }
     }
 
     /** A link that turned out to be a download leaves the page it was on, or the new tab page. */
