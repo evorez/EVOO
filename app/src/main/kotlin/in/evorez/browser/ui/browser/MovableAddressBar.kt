@@ -74,13 +74,13 @@ import `in`.evorez.browser.model.HandMode
 import `in`.evorez.browser.model.TabBarPosition
 import `in`.evorez.browser.model.TabBarSettings
 import `in`.evorez.browser.model.PillPosition
-import `in`.evorez.browser.model.ToolbarPlacement
-import `in`.evorez.browser.model.ToolbarSettings
+import `in`.evorez.browser.model.AddressBarPlacement
+import `in`.evorez.browser.model.AddressBarSettings
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-/** Test tag of the dot the toolbar shrinks to. */
-const val TOOLBAR_DOT_TAG = "toolbar-dot"
+/** Test tag of the dot the addressBar shrinks to. */
+const val ADDRESS_BAR_DOT_TAG = "toolbar-dot"
 
 /** How close to the top or bottom a dropped pill docks there. */
 internal val TOOLBAR_SNAP = 64.dp
@@ -92,7 +92,7 @@ private val DOT_SIZE = 52.dp
 
 /** Carries the pill under the finger, from picking it up until it is dropped somewhere. */
 @Stable
-class ToolbarMover {
+class AddressBarMover {
     /** Where the pill can go, in root coordinates. */
     var area = Rect.Zero
 
@@ -177,8 +177,8 @@ class ToolbarMover {
 
 /** [place] identifies where the pill now belongs; once that changes, its drag is over. */
 @Composable
-internal fun rememberToolbarMover(place: Any?): ToolbarMover {
-    val mover = remember { ToolbarMover() }
+internal fun rememberAddressBarMover(place: Any?): AddressBarMover {
+    val mover = remember { AddressBarMover() }
     val spec = Evo.motion.spatial(0.001f)
     DisposableEffect(place) {
         mover.settle()
@@ -189,7 +189,7 @@ internal fun rememberToolbarMover(place: Any?): ToolbarMover {
 }
 
 /** Lets [mover] carry a pill that rests at an edge. */
-internal fun Modifier.carriedBy(mover: ToolbarMover): Modifier = this
+internal fun Modifier.carriedBy(mover: AddressBarMover): Modifier = this
     .layout { measurable, constraints ->
         val placeable = measurable.measure(constraints)
         layout(placeable.width, placeable.height) {
@@ -203,7 +203,7 @@ internal fun Modifier.carriedBy(mover: ToolbarMover): Modifier = this
  * outside its children and takes the touch from them only once it has become a hold.
  */
 @Composable
-internal fun Modifier.holdGesture(mover: ToolbarMover?, onHold: () -> Unit): Modifier {
+internal fun Modifier.holdGesture(mover: AddressBarMover?, onHold: () -> Unit): Modifier {
     val hold by rememberUpdatedState(onHold)
     val haptics = LocalHapticFeedback.current
     return pointerInput(mover) {
@@ -254,15 +254,15 @@ private fun Modifier.centredAt(x: Int, y: Int, drag: () -> Offset): Modifier = l
     layout(constraints.maxWidth, constraints.maxHeight) {
         val moved = drag()
         placeable.place(
-            ToolbarPlacement.edge(x, placeable.width, constraints.maxWidth) + moved.x.roundToInt(),
-            ToolbarPlacement.edge(y, placeable.height, constraints.maxHeight) + moved.y.roundToInt(),
+            AddressBarPlacement.edge(x, placeable.width, constraints.maxWidth) + moved.x.roundToInt(),
+            AddressBarPlacement.edge(y, placeable.height, constraints.maxHeight) + moved.y.roundToInt(),
         )
     }
 }
 
 /** Tells [mover] which part of the screen the pill and the dot may use, clear of the system bars. */
 @Composable
-internal fun MovableArea(mover: ToolbarMover, content: @Composable () -> Unit = {}) {
+internal fun MovableArea(mover: AddressBarMover, content: @Composable () -> Unit = {}) {
     Box(
         Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(6.dp)
             .onGloballyPositioned { mover.area = it.boundsInRoot() },
@@ -271,11 +271,11 @@ internal fun MovableArea(mover: ToolbarMover, content: @Composable () -> Unit = 
 
 /** The pill resting wherever it was dropped, over the page. */
 @Composable
-internal fun FreeToolbar(
-    state: ToolbarState,
-    actions: ToolbarActions,
-    look: ToolbarSettings,
-    mover: ToolbarMover,
+internal fun FreeAddressBar(
+    state: AddressBarState,
+    actions: AddressBarActions,
+    look: AddressBarSettings,
+    mover: AddressBarMover,
     collapse: () -> Float,
     onExpand: () -> Unit,
     backdrop: Backdrop?,
@@ -308,7 +308,7 @@ private val TAB_BAR_DRIFT = 96.dp
  * Watches from outside its children and takes the touch only once it has become a hold.
  */
 @Composable
-internal fun Modifier.tabBarHoldDrag(mover: ToolbarMover?, onHold: () -> Unit): Modifier {
+internal fun Modifier.tabBarHoldDrag(mover: AddressBarMover?, onHold: () -> Unit): Modifier {
     val hold by rememberUpdatedState(onHold)
     val haptics = LocalHapticFeedback.current
     return pointerInput(mover) {
@@ -374,18 +374,18 @@ internal fun Modifier.tabBarHoldDrag(mover: ToolbarMover?, onHold: () -> Unit): 
 }
 
 /**
- * The tab bar on its own, apart from the toolbar: the open tabs in a glass pill docked to
+ * The tab bar on its own, apart from the addressBar: the open tabs in a glass pill docked to
  * one edge of the screen — along the top or bottom, or standing upright along the left or
- * right. [topOffset] and [bottomOffset] stack it beside the toolbar when both share an
+ * right. [topOffset] and [bottomOffset] stack it beside the addressBar when both share an
  * edge. Holding it and dragging carries it under the finger to another edge, where it
  * docks; holding it still opens the tab overview.
  */
 @Composable
 internal fun FloatingTabBar(
-    state: ToolbarState,
-    actions: ToolbarActions,
+    state: AddressBarState,
+    actions: AddressBarActions,
     tabBar: TabBarSettings,
-    mover: ToolbarMover,
+    mover: AddressBarMover,
     backdrop: Backdrop?,
     tint: Color?,
     topOffset: Dp = 8.dp,
@@ -418,10 +418,10 @@ internal fun FloatingTabBar(
 /** The tab bar lying along the top or bottom: as wide as the screen allows, up to a cap. */
 @Composable
 private fun HorizontalTabBar(
-    state: ToolbarState,
-    actions: ToolbarActions,
+    state: AddressBarState,
+    actions: AddressBarActions,
     tabBar: TabBarSettings,
-    mover: ToolbarMover,
+    mover: AddressBarMover,
     backdrop: Backdrop?,
     tint: Color?,
 ) {
@@ -436,10 +436,10 @@ private fun HorizontalTabBar(
 /** The tab bar's glass pill: tabs in a row, or in a column when it stands along a side. */
 @Composable
 private fun TabBarSurface(
-    state: ToolbarState,
-    actions: ToolbarActions,
+    state: AddressBarState,
+    actions: AddressBarActions,
     tabBar: TabBarSettings,
-    mover: ToolbarMover,
+    mover: AddressBarMover,
     backdrop: Backdrop?,
     tint: Color?,
     vertical: Boolean,
@@ -489,25 +489,25 @@ private fun TabBarSurface(
 }
 
 /**
- * All that is left of a minimised toolbar. A tap or an upward flick opens it again, a drag
+ * All that is left of a minimised addressBar. A tap or an upward flick opens it again, a drag
  * moves it, and holding it opens the page's quick actions.
  */
 @Composable
-internal fun ToolbarDot(
-    state: ToolbarState,
-    look: ToolbarSettings,
+internal fun AddressBarDot(
+    state: AddressBarState,
+    look: AddressBarSettings,
     progress: () -> Float,
     backdrop: Backdrop?,
     onOpen: () -> Unit,
     onHold: () -> Unit,
-    onMoved: (ToolbarSettings) -> Unit,
+    onMoved: (AddressBarSettings) -> Unit,
 ) {
     val open by rememberUpdatedState(onOpen)
     val hold by rememberUpdatedState(onHold)
     val current by rememberUpdatedState(look)
-    val mover = rememberToolbarMover(look.dotX to look.dotY)
+    val mover = rememberAddressBarMover(look.dotX to look.dotY)
     mover.onDrop = { dropped, area ->
-        val moved = ToolbarPlacement.dropDot(current, dropped.center.x, dropped.center.y, area.width, area.height)
+        val moved = AddressBarPlacement.dropDot(current, dropped.center.x, dropped.center.y, area.width, area.height)
         if (moved != current) onMoved(moved)
         moved != current
     }
@@ -522,15 +522,15 @@ internal fun ToolbarDot(
             Box(Modifier.centredAt(x, look.dotY) { mover.drag }) {
                 GlassSurface(
                     Modifier
-                        .testTag(TOOLBAR_DOT_TAG)
+                        .testTag(ADDRESS_BAR_DOT_TAG)
                         .onGloballyPositioned(mover::restsAt)
                         .graphicsLayer {
                             scaleX = appear.value
                             scaleY = appear.value
                         }
                         .semantics {
-                            contentDescription = "Toolbar, minimised"
-                            onClick("Show toolbar") { open(); true }
+                            contentDescription = "Address bar, minimised"
+                            onClick("Show address bar") { open(); true }
                             customActions = listOf(CustomAccessibilityAction("Page actions") { hold(); true })
                         }
                         .pointerInput(Unit) {
@@ -573,7 +573,7 @@ internal fun ToolbarDot(
 }
 
 @Composable
-private fun DotFace(state: ToolbarState, progress: () -> Float) {
+private fun DotFace(state: AddressBarState, progress: () -> Float) {
     Box(Modifier.size(DOT_SIZE), contentAlignment = Alignment.Center) {
         if (state.loading) {
             CircularProgressIndicator(
@@ -594,5 +594,5 @@ private fun DotFace(state: ToolbarState, progress: () -> Float) {
     }
 }
 
-/** Whether the toolbar is nearer the top of the screen than the bottom. */
-internal fun ToolbarSettings.nearTop(): Boolean = if (isFree) freeY < 500 else position == PillPosition.TOP
+/** Whether the addressBar is nearer the top of the screen than the bottom. */
+internal fun AddressBarSettings.nearTop(): Boolean = if (isFree) freeY < 500 else position == PillPosition.TOP

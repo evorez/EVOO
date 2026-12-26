@@ -20,9 +20,9 @@ import androidx.test.uiautomator.UiDevice
 import `in`.evorez.browser.model.GlassPreset
 import `in`.evorez.browser.model.PillPosition
 import `in`.evorez.browser.model.TabBarPosition
-import `in`.evorez.browser.model.ToolbarStyle
+import `in`.evorez.browser.model.AddressBarStyle
 import `in`.evorez.browser.ui.browser.TAB_BAR_PLUS_TAG
-import `in`.evorez.browser.ui.browser.TOOLBAR_DOT_TAG
+import `in`.evorez.browser.ui.browser.ADDRESS_BAR_DOT_TAG
 import java.io.File
 import kotlin.math.roundToInt
 import org.junit.Assert.assertEquals
@@ -34,7 +34,7 @@ import org.junit.runner.RunWith
 /** The floating glass pill over web pages, and the gestures on it. */
 @RunWith(AndroidJUnit4::class)
 @LargeTest
-class ToolbarTest : BrowserTest() {
+class AddressBarTest : BrowserTest() {
     @Test
     fun glassPillBlursTheScrollingPageBehindIt() {
         assumeTrue("Blur needs Android 12", Build.VERSION.SDK_INT >= 31)
@@ -46,7 +46,7 @@ class ToolbarTest : BrowserTest() {
         // A row inside the pill's top padding, clear of its icons, and one in the page above it.
         val (top, bottom) = pillBounds()
         val bitmap = checkNotNull(InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot())
-        // Across the address: the page shows sharply between the toolbar's pieces.
+        // Across the address: the page shows sharply between the addressBar's pieces.
         val piece = address().fetchSemanticsNode().boundsInWindow
         val columns = piece.left.roundToInt()..piece.right.roundToInt()
         fun reds(y: Int) = columns.map { Color.red(bitmap.getPixel(it, y)) }
@@ -94,22 +94,22 @@ class ToolbarTest : BrowserTest() {
     }
 
     @Test
-    fun pagesWithBottomBarsKeepThemAboveTheToolbar() {
-        // The default toolbar floats over page bars; this checks the docked kind.
-        ui { container.updateSettings { it.withToolbar { bar -> bar.copy(floatOverPageBars = false) } } }
+    fun pagesWithBottomBarsKeepThemAboveTheAddressBar() {
+        // The default addressBar floats over page bars; this checks the docked kind.
+        ui { container.updateSettings { it.withAddressBar { bar -> bar.copy(floatOverPageBars = false) } } }
         try {
             load("/fixedbar", "Fixed bar")
-            waitFor("the toolbar to dock below the page") { pageBottom() <= pillBounds().first }
-            screenshot("23-docked-toolbar")
+            waitFor("the addressBar to dock below the page") { pageBottom() <= pillBounds().first }
+            screenshot("23-docked-addressBar")
         } finally {
-            ui { container.updateSettings { it.copy(savedToolbar = null) } }
+            ui { container.updateSettings { it.copy(savedAddressBar = null) } }
         }
     }
 
     @Test
-    fun swipingTheToolbarSwitchesTabsAndOpensThePanelAndOverview() {
+    fun swipingTheAddressBarSwitchesTabsAndOpensThePanelAndOverview() {
         // The page panel is off by default now; this checks it and the overview chain.
-        ui { container.updateSettings { it.withToolbar { bar -> bar.copy(dragToExpand = true) } } }
+        ui { container.updateSettings { it.withAddressBar { bar -> bar.copy(dragToExpand = true) } } }
         ui { container.updateSettings { it.copy(swipeUpOverview = true) } }
         load("/home", "EVO test home")
         openNewTab()
@@ -120,7 +120,7 @@ class ToolbarTest : BrowserTest() {
         swipeAddress(x = -0.45f, y = 0f)
         waitForTitle("Second page")
 
-        // A short swipe away from the toolbar pulls out the page panel.
+        // A short swipe away from the addressBar pulls out the page panel.
         swipeAddress(x = 0f, y = -3f)
         waitForText("All tabs")
         screenshot("24-page-panel")
@@ -132,11 +132,11 @@ class ToolbarTest : BrowserTest() {
         waitForText("Done")
         waitForText("EVO test home")
         screenshot("24-overview-from-swipe")
-        ui { container.updateSettings { it.copy(savedToolbar = null, swipeUpOverview = false) } }
+        ui { container.updateSettings { it.copy(savedAddressBar = null, swipeUpOverview = false) } }
     }
 
     @Test
-    fun scrollingDownTucksTheToolbarAwayAndScrollingUpBringsItBack() {
+    fun scrollingDownTucksTheAddressBarAwayAndScrollingUpBringsItBack() {
         load("/stripes", "Stripes")
         waitFor("the page to reach under the pill") { pageBottom() >= pillBounds().second }
         // Let the page draw before touching it.
@@ -146,7 +146,7 @@ class ToolbarTest : BrowserTest() {
         val high = device.displayHeight / 3
         val low = device.displayHeight * 2 / 3
         // Swipe again only if the page itself never moved, as when the emulator drops the touch.
-        // A page that scrolls under a toolbar that stays put is a failure.
+        // A page that scrolls under a addressBar that stays put is a failure.
         var scrolled = 0.0
         var swipes = 0
         while (scrolled == 0.0 && swipes < 4) {
@@ -156,65 +156,65 @@ class ToolbarTest : BrowserTest() {
             scrolled = evaluate("window.scrollY").toDouble()
         }
         InstrumentationRegistry.getArguments().getString("additionalTestOutputDir")?.let {
-            File(it, "device-info-scroll-api${Build.VERSION.SDK_INT}.txt").writeText("Toolbar scroll test: $swipes swipe(s), page moved $scrolled px\n")
+            File(it, "device-info-scroll-api${Build.VERSION.SDK_INT}.txt").writeText("AddressBar scroll test: $swipes swipe(s), page moved $scrolled px\n")
         }
         assertTrue("The page never scrolled", scrolled > 0)
-        waitFor("the toolbar to tuck away after the page moved $scrolled px") { menuIsGone() }
+        waitFor("the addressBar to tuck away after the page moved $scrolled px") { menuIsGone() }
         screenshot("27-reading")
         device.swipe(x, high, x, low, 40)
-        waitFor("the toolbar to come back") {
-            compose.onAllNodesWithContentDescription("Menu").fetchSemanticsNodes().isNotEmpty()
+        waitFor("the addressBar to come back") {
+            compose.onAllNodesWithContentDescription("AddressBar").fetchSemanticsNodes().isNotEmpty()
         }
     }
 
     @Test
-    fun aToolbarAtTheTopFloatsOverThePageButNotOverSiteHeaders() {
+    fun aAddressBarAtTheTopFloatsOverThePageButNotOverSiteHeaders() {
         try {
-            ui { container.updateSettings { it.withToolbar { bar -> bar.copy(position = PillPosition.TOP, floatOverPageBars = false) } } }
-            waitFor("the toolbar to move up") { container.settings.toolbar.position == PillPosition.TOP }
+            ui { container.updateSettings { it.withAddressBar { bar -> bar.copy(position = PillPosition.TOP, floatOverPageBars = false) } } }
+            waitFor("the addressBar to move up") { container.settings.addressBar.position == PillPosition.TOP }
             load("/stripes", "Stripes")
             waitFor("the page to reach under the pill") { pageTop() <= pillBounds().first }
             screenshot("25-glass-at-top")
             load("/fixedheader", "Fixed header")
-            waitFor("the toolbar to sit above the site header") { pageTop() >= pillBounds().second }
+            waitFor("the addressBar to sit above the site header") { pageTop() >= pillBounds().second }
             screenshot("26-docked-at-top")
         } finally {
-            ui { container.updateSettings { it.copy(savedToolbar = null) } }
+            ui { container.updateSettings { it.copy(savedAddressBar = null) } }
         }
     }
 
     @Test
-    fun everyToolbarStyleAndGlassPresetKeepsTheAddressAndMenu() {
+    fun everyAddressBarStyleAndGlassPresetKeepsTheAddressAndMenu() {
         load("/article", "The quiet science of tides")
         try {
-            for (style in ToolbarStyle.entries) {
-                ui { container.updateSettings { it.withToolbar { bar -> bar.copy(style = style) } } }
-                waitFor("the $style toolbar") { container.settings.toolbar.style == style }
+            for (style in AddressBarStyle.entries) {
+                ui { container.updateSettings { it.withAddressBar { bar -> bar.copy(style = style) } } }
+                waitFor("the $style addressBar") { container.settings.addressBar.style == style }
                 compose.onNodeWithContentDescription("Address:", substring = true).assertExists()
-                compose.onNodeWithContentDescription("Menu").assertExists()
+                compose.onNodeWithContentDescription("AddressBar").assertExists()
                 screenshot("28-style-${style.name.lowercase()}")
             }
-            ui { container.updateSettings { it.copy(savedToolbar = null) } }
-            waitFor("the default toolbar") { container.settings.toolbar.style == ToolbarStyle.ISLANDS }
+            ui { container.updateSettings { it.copy(savedAddressBar = null) } }
+            waitFor("the default addressBar") { container.settings.addressBar.style == AddressBarStyle.ISLANDS }
             for (preset in GlassPreset.entries) {
                 ui { container.updateSettings { it.withGlass { preset.glass } } }
                 waitFor("the $preset glass") { container.settings.glass == preset.glass }
                 screenshot("29-glass-${preset.name.lowercase()}")
             }
         } finally {
-            ui { container.updateSettings { it.copy(savedToolbar = null, savedGlass = null) } }
+            ui { container.updateSettings { it.copy(savedAddressBar = null, savedGlass = null) } }
         }
     }
 
     @Test
-    fun doubleTappingShrinksTheToolbarToADotUntilItIsTapped() {
+    fun doubleTappingShrinksTheAddressBarToADotUntilItIsTapped() {
         load("/home", "EVO test home")
         address().performTouchInput { doubleClick() }
-        waitFor("the dot") { compose.onAllNodesWithTag(TOOLBAR_DOT_TAG).fetchSemanticsNodes().isNotEmpty() }
-        assertTrue("The toolbar should be gone", compose.onAllNodesWithTag("toolbar").fetchSemanticsNodes().isEmpty())
+        waitFor("the dot") { compose.onAllNodesWithTag(ADDRESS_BAR_DOT_TAG).fetchSemanticsNodes().isNotEmpty() }
+        assertTrue("The addressBar should be gone", compose.onAllNodesWithTag("addressBar").fetchSemanticsNodes().isEmpty())
         screenshot("30-dot")
-        compose.onNodeWithTag(TOOLBAR_DOT_TAG).performTouchInput { click() }
-        waitFor("the toolbar to come back") { compose.onAllNodesWithTag("toolbar").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag(ADDRESS_BAR_DOT_TAG).performTouchInput { click() }
+        waitFor("the addressBar to come back") { compose.onAllNodesWithTag("addressBar").fetchSemanticsNodes().isNotEmpty() }
     }
 
     @Test
@@ -229,20 +229,20 @@ class ToolbarTest : BrowserTest() {
     }
 
     @Test
-    fun theToolbarStaysWhereItIsDraggedAndDocksAtTheEdges() {
+    fun theAddressBarStaysWhereItIsDraggedAndDocksAtTheEdges() {
         try {
             load("/stripes", "Stripes")
             val start = pillBounds().first
             carryAddress(-activity.window.decorView.height / 3f)
-            waitFor("the toolbar to float free") { container.settings.toolbar.position == PillPosition.FREE }
-            waitFor("the toolbar to stay there") { pillBounds().first < start - 200 }
-            screenshot("32-free-toolbar")
+            waitFor("the addressBar to float free") { container.settings.addressBar.position == PillPosition.FREE }
+            waitFor("the addressBar to stay there") { pillBounds().first < start - 200 }
+            screenshot("32-free-addressBar")
 
             // Once free, a plain drag moves it; at the top it docks again.
             swipeAddress(x = 0f, y = -40f)
-            waitFor("the toolbar to dock at the top") { container.settings.toolbar.position == PillPosition.TOP }
+            waitFor("the addressBar to dock at the top") { container.settings.addressBar.position == PillPosition.TOP }
         } finally {
-            ui { container.updateSettings { it.copy(savedToolbar = null) } }
+            ui { container.updateSettings { it.copy(savedAddressBar = null) } }
         }
     }
 
@@ -274,13 +274,13 @@ class ToolbarTest : BrowserTest() {
             waitFor("a new tab from the +") { vm.tabs.value.visibleTabs.size == before + 1 }
             screenshot("34-tab-bar")
             back()
-            waitFor("the tab bar to come back") { compose.onAllNodesWithTag("toolbar").fetchSemanticsNodes().isNotEmpty() }
+            waitFor("the tab bar to come back") { compose.onAllNodesWithTag("addressBar").fetchSemanticsNodes().isNotEmpty() }
 
             // The × on the current tab closes it.
             compose.onNodeWithContentDescription("Close tab:", substring = true).performClick()
             waitFor("the new tab to close") { vm.tabs.value.visibleTabs.size == before }
         } finally {
-            ui { container.updateSettings { it.copy(savedToolbar = null, savedTabBar = null) } }
+            ui { container.updateSettings { it.copy(savedAddressBar = null, savedTabBar = null) } }
         }
     }
 
@@ -311,7 +311,7 @@ class ToolbarTest : BrowserTest() {
             waitFor("the tab bar to dock at the bottom") { container.settings.tabBar.position == TabBarPosition.BOTTOM }
             screenshot("38-tab-bar-bottom")
         } finally {
-            ui { container.updateSettings { it.copy(savedToolbar = null, savedTabBar = null) } }
+            ui { container.updateSettings { it.copy(savedAddressBar = null, savedTabBar = null) } }
         }
     }
 
@@ -329,17 +329,17 @@ class ToolbarTest : BrowserTest() {
     @Test
     fun theStarBookmarksThePageAndTheLoadTimeShows() {
         // Both are off by default now; this checks them switched on.
-        ui { container.updateSettings { it.withToolbar { bar -> bar.copy(showBookmarkStar = true, showLoadTime = true) } } }
+        ui { container.updateSettings { it.withAddressBar { bar -> bar.copy(showBookmarkStar = true, showLoadTime = true) } } }
         load("/second", "Second page")
         waitFor("the page to finish") { vm.session.value?.state?.value?.loadMillis != null }
         compose.onNodeWithContentDescription("Add bookmark").performClick()
         waitFor("the filled star") { compose.onAllNodesWithContentDescription("Delete bookmark").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithContentDescription("Delete bookmark").performClick()
         waitFor("the empty star") { compose.onAllNodesWithContentDescription("Add bookmark").fetchSemanticsNodes().isNotEmpty() }
-        ui { container.updateSettings { it.copy(savedToolbar = null) } }
+        ui { container.updateSettings { it.copy(savedAddressBar = null) } }
     }
 
-    private fun menuIsGone() = compose.onAllNodesWithContentDescription("Menu").fetchSemanticsNodes().isEmpty()
+    private fun menuIsGone() = compose.onAllNodesWithContentDescription("AddressBar").fetchSemanticsNodes().isEmpty()
 
     private fun address() = compose.onNodeWithContentDescription("Address:", substring = true)
 
@@ -368,7 +368,7 @@ class ToolbarTest : BrowserTest() {
 
     /** Top and bottom of the glass pill on screen. */
     private fun pillBounds(): Pair<Int, Int> {
-        val pill = compose.onNodeWithTag("toolbar").fetchSemanticsNode().boundsInWindow
+        val pill = compose.onNodeWithTag("addressBar").fetchSemanticsNode().boundsInWindow
         return pill.top.roundToInt() to pill.bottom.roundToInt()
     }
 

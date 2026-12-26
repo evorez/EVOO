@@ -30,7 +30,7 @@ class ScreensTest : BrowserTest() {
         // Secure DNS lives inside Privacy and security now, so it is no longer
         // a screen of its own in this list.
         listOf(
-            "Appearance", "Home page", "Gestures and navigation", "Search", "Privacy and security",
+            "Appearance", "Home page", "Gestures and navigation", "Search", "Toolbar", "Privacy and security",
             "Content blocking", "Site permissions", "Downloads", "Media",
             "Performance and advanced", "Backup and restore", "About EVO",
         ).forEachIndexed { index, title ->
@@ -161,7 +161,7 @@ class ScreensTest : BrowserTest() {
             waitFor("the $theme theme") { container.settings.theme == theme }
             screenshot("20-theme-${theme.name.lowercase()}")
         }
-        ui { container.updateSettings { it.copy(theme = ThemeId.LIQUID_GLASS) } }
-        waitFor("the default theme") { container.settings.theme == ThemeId.LIQUID_GLASS }
+        ui { container.updateSettings { it.copy(theme = ThemeId.SYSTEM) } }
+        waitFor("the default theme") { container.settings.theme == ThemeId.SYSTEM }
     }
 }

@@ -24,7 +24,7 @@ internal fun shouldCaptureBrowserBackdrop(
 /**
  * Whether the floating glass pill would hide something the page can't move out of its
  * way: a bar fixed to the pill's edge (cookie banners, site headers, app-like navigation)
- * or a page that doesn't scroll. Such pages get the toolbar docked beside them instead.
+ * or a page that doesn't scroll. Such pages get the addressBar docked beside them instead.
  * Pages that do scroll get space at that edge, so their end can be scrolled clear of the
  * pill. With [floatOver] the pill never docks, but the space is still added.
  */
@@ -34,7 +34,7 @@ internal fun rememberDocked(
     url: String,
     active: Boolean,
     javaScript: Boolean,
-    toolbarDp: Float,
+    addressBarDp: Float,
     widthDp: Float,
     top: Boolean,
     floatOver: Boolean,
@@ -43,8 +43,8 @@ internal fun rememberDocked(
     var docked by remember(session) { mutableStateOf(false) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val isLoading by rememberUpdatedState(loading)
-    LaunchedEffect(session, url, active, javaScript, toolbarDp, widthDp, top, floatOver) {
-        if (session == null || !active || !javaScript || toolbarDp <= 0f || widthDp <= 0f) return@LaunchedEffect
+    LaunchedEffect(session, url, active, javaScript, addressBarDp, widthDp, top, floatOver) {
+        if (session == null || !active || !javaScript || addressBarDp <= 0f || widthDp <= 0f) return@LaunchedEffect
         // Late banners are common, so keep looking at a relaxed pace while visible.
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             var wait = 500L
@@ -54,7 +54,7 @@ internal fun rememberDocked(
                 waited += wait
                 wait = (wait * 2).coerceAtMost(4_000L)
                 if (isLoading() && waited < 3_000L) continue
-                session.evaluate(dockScript(toolbarDp, widthDp, docked, top, floatOver)) { result ->
+                session.evaluate(dockScript(addressBarDp, widthDp, docked, top, floatOver)) { result ->
                     if (result == "true" || result == "false") docked = result == "true"
                 }
             }
@@ -68,7 +68,7 @@ internal fun rememberDocked(
  * Returns true to dock. [docked] tells the script whether the viewport currently excludes
  * the pill, [top] which edge it floats at.
  */
-internal fun dockScript(toolbarDp: Float, widthDp: Float, docked: Boolean, top: Boolean, floatOver: Boolean): String = """
+internal fun dockScript(addressBarDp: Float, widthDp: Float, docked: Boolean, top: Boolean, floatOver: Boolean): String = """
 (function(h, w, docked, top, over) {
   var body = document.body, root = document.documentElement;
   if (!body || !root) return false;
@@ -118,5 +118,5 @@ internal fun dockScript(toolbarDp: Float, widthDp: Float, docked: Boolean, top: 
     if (sheet.textContent !== css) sheet.textContent = css;
   }
   return dock;
-})($toolbarDp, $widthDp, $docked, $top, $floatOver)
+})($addressBarDp, $widthDp, $docked, $top, $floatOver)
 """

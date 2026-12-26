@@ -1,22 +1,23 @@
 package `in`.evorez.browser.model
 
 import kotlin.math.roundToInt
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 @Serializable enum class GlassTint { ACCENT, SKY, VIOLET, ROSE, MINT, AMBER, GRAPHITE, WHITE }
 
 /**
- * The shape of the toolbar: separate pieces of glass around the address, one floating pill, a
+ * The shape of the address bar: separate pieces of glass around the address, one floating pill, a
  * pill with two rows, a bar on the screen edge, or split between top and bottom. The tab bar
- * is separate from the toolbar (see [TabBarSettings]) and can accompany any of these.
+ * is separate from the addressBar (see [TabBarSettings]) and can accompany any of these.
  */
-@Serializable enum class ToolbarStyle { ISLANDS, FLOATING, EXPANDED, BAR, SPLIT }
+@Serializable enum class AddressBarStyle { ISLANDS, FLOATING, EXPANDED, BAR, SPLIT }
 
 /** What the start page is painted with when there is no wallpaper. */
 @Serializable enum class HomeBackdrop { AURORA, DAWN, LAGOON, MEADOW, DUSK, PLAIN }
 
 /**
- * Which edge the toolbar sits on; a split toolbar uses both. [FREE] rests wherever it was
+ * Which edge the addressBar sits on; a split addressBar uses both. [FREE] rests wherever it was
  * dropped, which only the pill styles can.
  */
 @Serializable enum class PillPosition { BOTTOM, TOP, FREE }
@@ -24,7 +25,7 @@ import kotlinx.serialization.Serializable
 /** Which edge the tab bar sticks to; on the sides it stands upright. */
 @Serializable enum class TabBarPosition { BOTTOM, TOP, LEFT, RIGHT }
 
-/** The tab bar: the open tabs in their own glass pill, apart from the toolbar's address pill. */
+/** The tab bar: the open tabs in their own glass pill, apart from the addressBar's address pill. */
 @Serializable
 data class TabBarSettings(
     val enabled: Boolean = true,
@@ -32,7 +33,7 @@ data class TabBarSettings(
     /** Pill thickness in dp. */
     val height: Int = 46,
 ) {
-    fun sanitized() = copy(height = height.coerceIn(ToolbarRanges.height))
+    fun sanitized() = copy(height = height.coerceIn(AddressBarRanges.height))
 }
 
 @Serializable enum class PillAlignment { LEFT, CENTER, RIGHT }
@@ -40,7 +41,7 @@ data class TabBarSettings(
 /** Which buttons the pill carries besides the address. */
 @Serializable enum class PillContent { FULL, COMPACT, MINIMAL }
 
-/** The glass material of the toolbar, its panel, sheets and messages. */
+/** The glass material of the addressBar, its panel, sheets and messages. */
 @Serializable
 data class GlassSettings(
     /** 0 is opaque; 100 leaves only blur, tint, light and edges. */
@@ -106,8 +107,8 @@ object GlassRanges {
 
 /** Size, placement and behaviour of the floating pill. */
 @Serializable
-data class ToolbarSettings(
-    val style: ToolbarStyle = ToolbarStyle.ISLANDS,
+data class AddressBarSettings(
+    val style: AddressBarStyle = AddressBarStyle.ISLANDS,
     val position: PillPosition = PillPosition.BOTTOM,
     val alignment: PillAlignment = PillAlignment.CENTER,
     /** In dp. */
@@ -138,29 +139,29 @@ data class ToolbarSettings(
     /** Centre of a [PillPosition.FREE] pill, in thousandths of the screen it can move over. */
     val freeX: Int = 500,
     val freeY: Int = 820,
-    /** Centre of the dot the toolbar shrinks to; X is null until it is first moved. */
+    /** Centre of the dot the addressBar shrinks to; X is null until it is first moved. */
     val dotX: Int? = null,
     val dotY: Int = 900,
 ) {
     /** Whether the pill rests away from the edges. The bar and split styles always dock. */
     val isFree: Boolean get() = position == PillPosition.FREE && isMovable
-    val isMovable: Boolean get() = style != ToolbarStyle.BAR && style != ToolbarStyle.SPLIT
+    val isMovable: Boolean get() = style != AddressBarStyle.BAR && style != AddressBarStyle.SPLIT
 
     fun sanitized() = copy(
-            freeX = freeX.coerceIn(ToolbarRanges.place),
-            freeY = freeY.coerceIn(ToolbarRanges.place),
-            dotX = dotX?.coerceIn(ToolbarRanges.place),
-            dotY = dotY.coerceIn(ToolbarRanges.place),
-            height = height.coerceIn(ToolbarRanges.height),
-            widthPercent = widthPercent.coerceIn(ToolbarRanges.widthPercent),
-            sideMargin = sideMargin.coerceIn(ToolbarRanges.sideMargin),
-            edgeGap = edgeGap.coerceIn(ToolbarRanges.edgeGap),
-            iconSize = iconSize.coerceIn(ToolbarRanges.iconSize),
-            spacing = spacing.coerceIn(ToolbarRanges.spacing),
+            freeX = freeX.coerceIn(AddressBarRanges.place),
+            freeY = freeY.coerceIn(AddressBarRanges.place),
+            dotX = dotX?.coerceIn(AddressBarRanges.place),
+            dotY = dotY.coerceIn(AddressBarRanges.place),
+            height = height.coerceIn(AddressBarRanges.height),
+            widthPercent = widthPercent.coerceIn(AddressBarRanges.widthPercent),
+            sideMargin = sideMargin.coerceIn(AddressBarRanges.sideMargin),
+            edgeGap = edgeGap.coerceIn(AddressBarRanges.edgeGap),
+            iconSize = iconSize.coerceIn(AddressBarRanges.iconSize),
+            spacing = spacing.coerceIn(AddressBarRanges.spacing),
     )
 }
 
-object ToolbarRanges {
+object AddressBarRanges {
     val height = 46..72
     val widthPercent = 60..100
     val sideMargin = 4..36
@@ -170,18 +171,18 @@ object ToolbarRanges {
     val place = 0..1000
 }
 
-/** Where a toolbar that is dragged across the screen comes to rest. */
-object ToolbarPlacement {
+/** Where a addressBar that is dragged across the screen comes to rest. */
+object AddressBarPlacement {
     /**
-     * [toolbar] after its pill was dropped with its centre at ([x], [y]) in an area of [width]
+     * [addressBar] after its pill was dropped with its centre at ([x], [y]) in an area of [width]
      * by [height]. Within [snap] of the top or bottom it docks there, as if it had never left.
      */
-    fun drop(toolbar: ToolbarSettings, x: Float, y: Float, width: Float, height: Float, snap: Float): ToolbarSettings {
-        if (width <= 0f || height <= 0f) return toolbar
+    fun drop(addressBar: AddressBarSettings, x: Float, y: Float, width: Float, height: Float, snap: Float): AddressBarSettings {
+        if (width <= 0f || height <= 0f) return addressBar
         return when {
-            y <= snap -> toolbar.copy(position = PillPosition.TOP)
-            y >= height - snap -> toolbar.copy(position = PillPosition.BOTTOM)
-            else -> toolbar.copy(position = PillPosition.FREE, freeX = permille(x, width), freeY = permille(y, height))
+            y <= snap -> addressBar.copy(position = PillPosition.TOP)
+            y >= height - snap -> addressBar.copy(position = PillPosition.BOTTOM)
+            else -> addressBar.copy(position = PillPosition.FREE, freeX = permille(x, width), freeY = permille(y, height))
         }
     }
 
@@ -214,15 +215,15 @@ object ToolbarPlacement {
         return settings.copy(position = position)
     }
 
-    /** [toolbar] after its dot was dropped with its centre at ([x], [y]). */
-    fun dropDot(toolbar: ToolbarSettings, x: Float, y: Float, width: Float, height: Float): ToolbarSettings =
-        if (width <= 0f || height <= 0f) toolbar else toolbar.copy(dotX = permille(x, width), dotY = permille(y, height))
+    /** [addressBar] after its dot was dropped with its centre at ([x], [y]). */
+    fun dropDot(addressBar: AddressBarSettings, x: Float, y: Float, width: Float, height: Float): AddressBarSettings =
+        if (width <= 0f || height <= 0f) addressBar else addressBar.copy(dotX = permille(x, width), dotY = permille(y, height))
 
     /** The left or top edge of something [size] long centred at [place], kept inside [available]. */
     fun edge(place: Int, size: Int, available: Int): Int =
         (place * available / 1000 - size / 2).coerceIn(0, (available - size).coerceAtLeast(0))
 
-    private fun permille(value: Float, total: Float) = (value / total * 1000).roundToInt().coerceIn(ToolbarRanges.place)
+    private fun permille(value: Float, total: Float) = (value / total * 1000).roundToInt().coerceIn(AddressBarRanges.place)
 }
 
 /** Springs and gestures. Reduced-motion settings still take priority. */
@@ -253,7 +254,7 @@ data class LookPreset(
     val id: String,
     val name: String,
     val glass: GlassSettings,
-    val toolbar: ToolbarSettings,
+    @SerialName("toolbar") val addressBar: AddressBarSettings,
     val motion: MotionSettings,
 )
 

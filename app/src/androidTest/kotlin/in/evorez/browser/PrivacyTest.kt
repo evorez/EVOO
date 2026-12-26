@@ -121,7 +121,7 @@ class PrivacyTest : BrowserTest() {
         } catch (e: ComposeTimeoutException) {
             throw AssertionError("Blocked: ${vm.adsOnPage()} ads, ${vm.trackersOnPage()} trackers", e)
         }
-        tapIcon("Menu")
+        tapIcon("AddressBar")
         screenshot("06-menu")
     }
 

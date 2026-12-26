@@ -1,4 +1,12 @@
-EVO 0.3.4-legacy.1 fixes the crash on text selection: the WebView
+EVO 0.3.5-legacy.1 adds select-all and clear tools to Downloads and
+fixes the crash when leaving Downloads, adds optional chunked
+two-times-faster downloads, renames the address bar in code to
+AddressBar, gives the Toolbar removable shortcuts in Settings, puts
+an EVO shield where the lock was on secure pages, keeps videos
+playing in picture-in-picture, reduces the looks to three themes
+(System, Obsidian, Light) with a glass bubble slider in the Toolbar
+to switch them, and drops the custom selection capsule for the
+system default while centring the vertical tab bar. EVO 0.3.4-legacy.1 fixes the crash on text selection: the WebView
 now returns a harmless stand-in selection action mode instead of
 null, and the capsule no longer blocks the selection handles.
 EVO 0.3.3-legacy.1 opens the actual site settings sheet from the

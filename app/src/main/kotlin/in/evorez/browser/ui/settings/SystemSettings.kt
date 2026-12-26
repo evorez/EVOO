@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.ConnectivityManager
 import android.net.Uri
 import android.os.Build
+import android.os.PowerManager
 import android.provider.DocumentsContract
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -62,6 +63,7 @@ import `in`.evorez.browser.dns.DnsTestResult
 import `in`.evorez.browser.dns.DnsTester
 import `in`.evorez.browser.dns.EncryptedDns
 import `in`.evorez.browser.model.BrowserSettings
+import `in`.evorez.browser.model.ToolbarShortcut
 import `in`.evorez.browser.model.DnsProfile
 import `in`.evorez.browser.model.ParsedUrl
 import `in`.evorez.browser.model.PerformancePreset
@@ -235,6 +237,35 @@ private fun folderName(tree: String): String = runCatching {
     DocumentsContract.getTreeDocumentId(tree.toUri()).substringAfter(':').ifEmpty { "Storage root" }
 }.getOrDefault("Chosen folder")
 
+/** The system's direct "allow" dialog excusing EVO from battery limits, so 2X transfers are not throttled in the background. */
+private fun requestIgnoreBatteryOptimizations(context: Context) {
+    val power = context.getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return
+    if (power.isIgnoringBatteryOptimizations(context.packageName)) return
+    val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS)
+        .setData(Uri.parse("package:${context.packageName}"))
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    runCatching { context.startActivity(intent) }
+}
+
+/** Which shortcuts the Toolbar (the 3-dots menu) shows. Settings and Exit always stay. */
+@Composable
+internal fun ToolbarMenuSettings(settings: BrowserSettings, update: Update) {
+    GroupBreak(8.dp)
+    ToolbarShortcut.entries.forEach { shortcut ->
+        SwitchRow(
+            shortcut.title, shortcut in settings.toolbarShortcuts,
+            { on ->
+                update { s ->
+                    s.copy(
+                        toolbarShortcuts = if (on) s.toolbarShortcuts + shortcut else s.toolbarShortcuts - shortcut,
+                    )
+                }
+            },
+        )
+    }
+    Note("Settings and Exit always stay in the Toolbar menu.")
+}
+
 @Composable
 internal fun DownloadSettings(settings: BrowserSettings, update: Update) {
     val context = LocalContext.current
@@ -254,6 +285,14 @@ internal fun DownloadSettings(settings: BrowserSettings, update: Update) {
     SwitchRow(
         "Ask before downloading", settings.confirmDownloads, { on -> update { it.copy(confirmDownloads = on) } },
         subtitle = "Files that can install software or run code always ask",
+    )
+    SwitchRow(
+        "2X download speed", settings.fastDownloads,
+        { on ->
+            update { it.copy(fastDownloads = on) }
+            if (on) requestIgnoreBatteryOptimizations(context)
+        },
+        subtitle = "Four parallel connections per file. Asks to ignore battery limits so downloads stay fast in the background",
     )
     ListRow(
         "Save to",

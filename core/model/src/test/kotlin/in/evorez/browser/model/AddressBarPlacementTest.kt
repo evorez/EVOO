@@ -6,10 +6,10 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-class ToolbarPlacementTest {
-    private val toolbar = ToolbarSettings()
+class AddressBarPlacementTest {
+    private val addressBar = AddressBarSettings()
 
-    private fun drop(x: Float, y: Float) = ToolbarPlacement.drop(toolbar, x, y, width = 1000f, height = 2000f, snap = 120f)
+    private fun drop(x: Float, y: Float) = AddressBarPlacement.drop(addressBar, x, y, width = 1000f, height = 2000f, snap = 120f)
 
     @Test
     fun staysWhereItIsDropped() {
@@ -29,23 +29,23 @@ class ToolbarPlacementTest {
     fun keepsItsPlaceWhenTheScreenTurns() {
         val moved = drop(500f, 1000f)
         // Centred before the turn, centred after it.
-        assertEquals(850, ToolbarPlacement.edge(moved.freeX, size = 300, available = 2000))
+        assertEquals(850, AddressBarPlacement.edge(moved.freeX, size = 300, available = 2000))
     }
 
     @Test
     fun neverLeavesTheScreen() {
-        assertEquals(0, ToolbarPlacement.edge(0, size = 300, available = 1000))
-        assertEquals(700, ToolbarPlacement.edge(1000, size = 300, available = 1000))
-        assertEquals(0, ToolbarPlacement.edge(500, size = 1400, available = 1000))
+        assertEquals(0, AddressBarPlacement.edge(0, size = 300, available = 1000))
+        assertEquals(700, AddressBarPlacement.edge(1000, size = 300, available = 1000))
+        assertEquals(0, AddressBarPlacement.edge(500, size = 1400, available = 1000))
     }
 
     @Test
     fun ignoresADropBeforeLayout() {
-        assertEquals(toolbar, ToolbarPlacement.drop(toolbar, 5f, 5f, width = 0f, height = 0f, snap = 10f))
+        assertEquals(addressBar, AddressBarPlacement.drop(addressBar, 5f, 5f, width = 0f, height = 0f, snap = 10f))
     }
 
     private fun dockTabBar(left: Float, top: Float, right: Float, bottom: Float) =
-        ToolbarPlacement.dropTabBar(TabBarSettings(enabled = true), left, top, right, bottom, width = 1000f, height = 2000f).position
+        AddressBarPlacement.dropTabBar(TabBarSettings(enabled = true), left, top, right, bottom, width = 1000f, height = 2000f).position
 
     @Test
     fun theTabBarDocksToTheEdgeItLandsNearest() {
@@ -67,7 +67,7 @@ class ToolbarPlacementTest {
     fun theTabBarAlwaysDocksAndKeepsItsOtherSettings() {
         val bar = TabBarSettings(enabled = true, height = 60)
         for (position in TabBarPosition.entries) {
-            val dropped = ToolbarPlacement.dropTabBar(bar.copy(position = position), 450f, 950f, 550f, 1050f, width = 1000f, height = 2000f)
+            val dropped = AddressBarPlacement.dropTabBar(bar.copy(position = position), 450f, 950f, 550f, 1050f, width = 1000f, height = 2000f)
             assertTrue(dropped.position in TabBarPosition.entries)
             assertEquals(true to 60, dropped.enabled to dropped.height)
         }
@@ -82,14 +82,14 @@ class ToolbarPlacementTest {
     @Test
     fun ignoresATabBarDropBeforeLayout() {
         val bar = TabBarSettings(enabled = true)
-        assertEquals(bar, ToolbarPlacement.dropTabBar(bar, 1f, 1f, 2f, 2f, width = 0f, height = 0f))
+        assertEquals(bar, AddressBarPlacement.dropTabBar(bar, 1f, 1f, 2f, 2f, width = 0f, height = 0f))
     }
 
     @Test
     fun onlyPillsMove() {
-        assertFalse(ToolbarSettings(style = ToolbarStyle.BAR, position = PillPosition.FREE).isFree)
-        assertFalse(ToolbarSettings(style = ToolbarStyle.SPLIT, position = PillPosition.FREE).isFree)
-        assertTrue(ToolbarSettings(style = ToolbarStyle.EXPANDED, position = PillPosition.FREE).isFree)
+        assertFalse(AddressBarSettings(style = AddressBarStyle.BAR, position = PillPosition.FREE).isFree)
+        assertFalse(AddressBarSettings(style = AddressBarStyle.SPLIT, position = PillPosition.FREE).isFree)
+        assertTrue(AddressBarSettings(style = AddressBarStyle.EXPANDED, position = PillPosition.FREE).isFree)
     }
 
     private fun mode(id: Int, hertz: Float, width: Int = 1080) = DisplayMode(id, width, 2400, hertz)

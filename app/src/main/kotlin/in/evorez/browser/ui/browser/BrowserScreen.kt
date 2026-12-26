@@ -68,9 +68,9 @@ import `in`.evorez.browser.engine.EngineSession
 import `in`.evorez.browser.model.DoubleTapAction
 import `in`.evorez.browser.model.PillPosition
 import `in`.evorez.browser.model.TabBarPosition
-import `in`.evorez.browser.model.ToolbarPlacement
-import `in`.evorez.browser.model.ToolbarSettings
-import `in`.evorez.browser.model.ToolbarStyle
+import `in`.evorez.browser.model.AddressBarPlacement
+import `in`.evorez.browser.model.AddressBarSettings
+import `in`.evorez.browser.model.AddressBarStyle
 import `in`.evorez.browser.navigation.UrlDisplay
 import `in`.evorez.browser.ui.Screen
 import `in`.evorez.browser.ui.app
@@ -98,7 +98,7 @@ fun BrowserScreen() {
     val tab = tabs.selected
 
     var editing by remember { mutableStateOf(false) }
-    var menuOpen by remember { mutableStateOf(false) }
+    var toolbarOpen by remember { mutableStateOf(false) }
     var siteOpen by remember { mutableStateOf(false) }
     var findOpen by remember(tab?.id) { mutableStateOf(false) }
     var addressMenu by remember { mutableStateOf(false) }
@@ -107,12 +107,12 @@ fun BrowserScreen() {
     val error = tab?.let { vm.ownErrors[it.id] } ?: page.error
     val collapsible = !newTabPage && error == null && !findOpen
     val collapsed = vm.toolbarCollapsed && collapsible
-    val look = settings.toolbar
+    val look = settings.addressBar
     val tabBar = settings.tabBar
-    // A split toolbar keeps its address at the top and its buttons at the bottom.
-    val top = look.position == PillPosition.TOP && look.style != ToolbarStyle.SPLIT
+    // A split addressBar keeps its address at the top and its buttons at the bottom.
+    val top = look.position == PillPosition.TOP && look.style != AddressBarStyle.SPLIT
     val free = look.isFree
-    // The new tab page has nothing to uncover, so the toolbar is always whole there.
+    // The new tab page has nothing to uncover, so the addressBar is always whole there.
     val minimized = vm.toolbarMinimized && collapsible
 
     val url = if (newTabPage) "" else error?.url ?: tab?.url.orEmpty()
@@ -123,7 +123,7 @@ fun BrowserScreen() {
         value = null
         if (look.showBookmarkStar && url.startsWith("http")) scope.container.bookmarks.isBookmarked(url).collect { value = it }
     }
-    val state = ToolbarState(
+    val state = AddressBarState(
         label = UrlDisplay.hostLabel(url),
         security = page.security,
         loading = page.loading,
@@ -168,23 +168,23 @@ fun BrowserScreen() {
         DoubleTapAction.READER -> ({ if (tab != null && vm.readerAvailable[tab.id] == true) nav.open(Screen.Reader()) })
         DoubleTapAction.SHARE -> ({ if (url.isNotEmpty()) context.shareText(url) })
     }
-    val mover = rememberToolbarMover(listOf(look.position, look.freeX, look.freeY, look.style, look.edgeGap))
+    val mover = rememberAddressBarMover(listOf(look.position, look.freeX, look.freeY, look.style, look.edgeGap))
     val snap = with(LocalDensity.current) { TOOLBAR_SNAP.toPx() }
     mover.enabled = look.isMovable
     mover.free = free
     mover.onDrop = { dropped, area ->
-        val moved = ToolbarPlacement.drop(look, dropped.center.x, dropped.center.y, area.width, area.height, snap)
+        val moved = AddressBarPlacement.drop(look, dropped.center.x, dropped.center.y, area.width, area.height, snap)
         if (moved != look) {
-            scope.container.updateSettings { it.withToolbar { bar -> bar.copy(position = moved.position, freeX = moved.freeX, freeY = moved.freeY) } }
+            scope.container.updateSettings { it.withAddressBar { bar -> bar.copy(position = moved.position, freeX = moved.freeX, freeY = moved.freeY) } }
         }
         moved != look
     }
     // The tab bar has its own mover: held and dragged, it docks to the nearest edge.
-    val tabBarMover = rememberToolbarMover(listOf(tabBar.position, tabBar.enabled, tabBar.height))
+    val tabBarMover = rememberAddressBarMover(listOf(tabBar.position, tabBar.enabled, tabBar.height))
     tabBarMover.enabled = tabBar.enabled
     val currentTabBar by rememberUpdatedState(tabBar)
     tabBarMover.onDrop = { dropped, area ->
-        val moved = ToolbarPlacement.dropTabBar(
+        val moved = AddressBarPlacement.dropTabBar(
             currentTabBar, dropped.left, dropped.top, dropped.right, dropped.bottom, area.width, area.height,
         )
         if (moved != currentTabBar) {
@@ -209,7 +209,7 @@ fun BrowserScreen() {
             thumbnail = { vm.thumbnails[it] },
         ),
     )
-    val actions = ToolbarActions(
+    val actions = AddressBarActions(
         edit = { editing = true },
         site = { if (!newTabPage) siteOpen = true },
         reload = vm::reload,
@@ -219,7 +219,7 @@ fun BrowserScreen() {
         history = { nav.open(Screen.History) },
         tabs = ::openTabs,
         newTab = ::newTab,
-        menu = { menuOpen = true },
+        addressBar = { toolbarOpen = true },
         doubleTap = doubleTap,
         swipe = swipe,
         hold = { addressMenu = true },
@@ -250,14 +250,14 @@ fun BrowserScreen() {
     var pillExtent by remember { mutableIntStateOf(0) }
     var chromeHeight by remember { mutableIntStateOf(0) }
     var pageWidth by remember { mutableIntStateOf(0) }
-    val floatingLayout = look.style != ToolbarStyle.BAR && !findOpen && !minimized && (top || !keyboard)
+    val floatingLayout = look.style != AddressBarStyle.BAR && !findOpen && !minimized && (top || !keyboard)
     val webPage = !newTabPage && error == null
     val docked = rememberDocked(
         session,
         url,
         active = floatingLayout && webPage && !free,
         javaScript = policy.javaScript,
-        toolbarDp = pillExtent / pixelsPerCssPixel,
+        addressBarDp = pillExtent / pixelsPerCssPixel,
         widthDp = pageWidth / pixelsPerCssPixel,
         top = top,
         floatOver = look.floatOverPageBars,
@@ -283,7 +283,7 @@ fun BrowserScreen() {
     fun expand() {
         vm.toolbarCollapsed = false
     }
-    val wholeScreen = newTabPage && look.style != ToolbarStyle.BAR && look.style != ToolbarStyle.SPLIT
+    val wholeScreen = newTabPage && look.style != AddressBarStyle.BAR && look.style != AddressBarStyle.SPLIT
     val statusBar = WindowInsets.statusBars.asPaddingValues().calculateTopPadding().takeIf { wholeScreen } ?: 0.dp
     val measure = Modifier.onSizeChanged { if (collapse.value == 0f) pillExtent = it.height }
 
@@ -294,10 +294,10 @@ fun BrowserScreen() {
                 // The start page paints its own background behind the status bar.
                 wholeScreen -> {}
                 minimized -> Spacer(Modifier.fillMaxWidth().background(band).windowInsetsTopHeight(WindowInsets.statusBars))
-                look.style == ToolbarStyle.SPLIT -> Box(Modifier.fillMaxWidth().background(band).statusBarsPadding()) {
+                look.style == AddressBarStyle.SPLIT -> Box(Modifier.fillMaxWidth().background(band).statusBarsPadding()) {
                     AddressBand(state, actions, band)
                 }
-                top && look.style == ToolbarStyle.BAR -> Box(Modifier.fillMaxWidth().background(band).statusBarsPadding()) {
+                top && look.style == AddressBarStyle.BAR -> Box(Modifier.fillMaxWidth().background(band).statusBarsPadding()) {
                     BarChrome(look, state, actions, band, collapsed, ::expand, top = true)
                 }
                 // Above the page, so a pill being dragged off its edge stays in sight.
@@ -342,7 +342,7 @@ fun BrowserScreen() {
                     when {
                         findOpen -> FindBar(session, onClose = { findOpen = false })
                         keyboard || top || minimized || free -> {}
-                        look.style == ToolbarStyle.BAR -> BarChrome(look, state, actions, band, collapsed, ::expand, top = false)
+                        look.style == AddressBarStyle.BAR -> BarChrome(look, state, actions, band, collapsed, ::expand, top = false)
                         else -> GlassChrome(
                             look, state, actions, top = false, collapse = { collapse.value }, onExpand = ::expand,
                             floating = floating, backdrop = blurred, tint = matchingTheme?.takeIf { floating },
@@ -361,25 +361,25 @@ fun BrowserScreen() {
         }
         if (look.isMovable && !free) MovableArea(mover)
         if (tabBar.enabled && !keyboard && !findOpen) {
-            // Stacked beside the toolbar when both share an edge, so neither covers the other.
+            // Stacked beside the addressBar when both share an edge, so neither covers the other.
             val extent = with(density) { pillExtent.toDp() }
             val tabBarBottom = 8.dp + if (tabBar.position == TabBarPosition.BOTTOM && !top && !free && !minimized) {
                 if (floating) extent else with(density) { chromeHeight.toDp() }
             } else 0.dp
-            val tabBarTop = 8.dp + if (tabBar.position == TabBarPosition.TOP && (top || look.style == ToolbarStyle.SPLIT) && !free && !minimized) {
+            val tabBarTop = 8.dp + if (tabBar.position == TabBarPosition.TOP && (top || look.style == AddressBarStyle.SPLIT) && !free && !minimized) {
                 if (floating && top) extent else (look.height + 8).dp
             } else 0.dp
             FloatingTabBar(state, actions, tabBar, tabBarMover, blurred, matchingTheme, topOffset = tabBarTop, bottomOffset = tabBarBottom)
         }
         if (minimized && !keyboard) {
-            ToolbarDot(
+            AddressBarDot(
                 state, look, progress = { pageState.value.progress / 100f }, backdrop = blurred,
                 onOpen = {
                     vm.toolbarMinimized = false
                     vm.toolbarCollapsed = false
                 },
                 onHold = { addressMenu = true },
-                onMoved = { moved -> scope.container.updateSettings { it.withToolbar { bar -> bar.copy(dotX = moved.dotX, dotY = moved.dotY) } } },
+                onMoved = { moved -> scope.container.updateSettings { it.withAddressBar { bar -> bar.copy(dotX = moved.dotX, dotY = moved.dotY) } } },
             )
         } else if (free && floating && !keyboard) {
             FreeChrome(look, state, actions, mover, { collapse.value }, ::expand, blurred, matchingTheme)
@@ -396,8 +396,8 @@ fun BrowserScreen() {
     }
 
     if (editing) AddressEditor(initial = url, onClose = { editing = false })
-    if (menuOpen) {
-        // The menu popup hangs from the 3-dots button's corner, clear of the toolbar.
+    if (toolbarOpen) {
+        // The menu popup hangs from the 3-dots button's corner, clear of the addressBar.
         val menuBottomOffset = 12.dp + when {
             free -> (look.height + 12).dp
             minimized -> 52.dp
@@ -409,8 +409,8 @@ fun BrowserScreen() {
             top && !free && !minimized -> if (floating) with(density) { pillExtent.toDp() } else (look.height + 12).dp
             else -> 0.dp
         }
-        BrowserMenuPopup(
-            onDismiss = { menuOpen = false },
+        ToolbarPopup(
+            onDismiss = { toolbarOpen = false },
             onFind = { findOpen = true },
             onSite = { siteOpen = true },
             backdrop = blurred,
@@ -427,17 +427,17 @@ fun BrowserScreen() {
 /** The free pill; while reading it shrinks, or fades away leaving a handle at the bottom. */
 @Composable
 private fun FreeChrome(
-    look: ToolbarSettings,
-    state: ToolbarState,
-    actions: ToolbarActions,
-    mover: ToolbarMover,
+    look: AddressBarSettings,
+    state: AddressBarState,
+    actions: AddressBarActions,
+    mover: AddressBarMover,
     collapse: () -> Float,
     onExpand: () -> Unit,
     backdrop: Backdrop?,
     tint: Color?,
 ) {
     if (!look.hideWhenScrolling) {
-        FreeToolbar(state, actions, look, mover, collapse, onExpand, backdrop, tint)
+        FreeAddressBar(state, actions, look, mover, collapse, onExpand, backdrop, tint)
         return
     }
     val current by rememberUpdatedState(collapse)
@@ -445,7 +445,7 @@ private fun FreeChrome(
     val hidden by remember { derivedStateOf { current() > 0.5f } }
     if (shown) {
         Box(Modifier.graphicsLayer { alpha = 1f - current().coerceIn(0f, 1f) }) {
-            FreeToolbar(state, actions, look, mover, { 0f }, onExpand, backdrop, tint)
+            FreeAddressBar(state, actions, look, mover, { 0f }, onExpand, backdrop, tint)
         }
     }
     if (hidden) {
@@ -458,9 +458,9 @@ private fun FreeChrome(
 /** The glass pill at one edge; while reading it shrinks, or slides away leaving a handle. */
 @Composable
 private fun GlassChrome(
-    look: ToolbarSettings,
-    state: ToolbarState,
-    actions: ToolbarActions,
+    look: AddressBarSettings,
+    state: AddressBarState,
+    actions: AddressBarActions,
     top: Boolean,
     collapse: () -> Float,
     onExpand: () -> Unit,
@@ -476,7 +476,7 @@ private fun GlassChrome(
         contentAlignment = if (top) Alignment.TopCenter else Alignment.BottomCenter,
     ) {
         if (!look.hideWhenScrolling) {
-            GlassToolbar(
+            GlassAddressBar(
                 state, actions, look, collapse = collapse, onExpand = onExpand,
                 modifier = spacing, backdrop = backdrop, floating = floating, tint = tint,
             )
@@ -486,7 +486,7 @@ private fun GlassChrome(
             val hidden by remember { derivedStateOf { current() > 0.5f } }
             if (shown) {
                 val travel = (look.height * 2 + look.edgeGap + 80).dp
-                GlassToolbar(
+                GlassAddressBar(
                     state, actions, look, collapse = { 0f }, onExpand = onExpand,
                     modifier = spacing
                         .offset {
@@ -505,9 +505,9 @@ private fun GlassChrome(
 /** The solid bar style; [top] bars sit under the status bar. */
 @Composable
 private fun BarChrome(
-    look: ToolbarSettings,
-    state: ToolbarState,
-    actions: ToolbarActions,
+    look: AddressBarSettings,
+    state: AddressBarState,
+    actions: AddressBarActions,
     color: Color,
     collapsed: Boolean,
     onExpand: () -> Unit,

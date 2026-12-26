@@ -97,7 +97,7 @@ private enum class StartTab(val title: String, val glyph: Glyph) {
     START("Favourites", Glyphs.Star), BOOKMARKS("Bookmarks", Glyphs.Bookmark), READING("Reading list", Glyphs.Reader), HISTORY("History", Glyphs.Clock)
 }
 
-/** [topInset] and [bottomInset] are room for the status bar and a toolbar floating over the page. */
+/** [topInset] and [bottomInset] are room for the status bar and a addressBar floating over the page. */
 @Composable
 fun NewTabPage(onSearch: () -> Unit, topInset: Dp = 0.dp, bottomInset: Dp = 0.dp) {
     val scope = app

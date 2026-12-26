@@ -132,7 +132,7 @@ private fun typography(style: TypographyStyle): EvoType {
     )
 }
 
-val LocalEvoColors = staticCompositionLocalOf { EvoPalette.colors(ThemeId.LIQUID_GLASS, AccentColor.SAPPHIRE, false, false) }
+val LocalEvoColors = staticCompositionLocalOf { EvoPalette.colors(ThemeId.SYSTEM, AccentColor.SAPPHIRE, false, false) }
 val LocalEvoType = staticCompositionLocalOf { typography(TypographyStyle.SYSTEM) }
 val LocalEvoMotion = staticCompositionLocalOf { EvoMotion(AnimationIntensity.FULL) }
 val LocalGlass = staticCompositionLocalOf { glassStyle(GlassSettings(), Color.Blue, dark = false, canBlur = true) }

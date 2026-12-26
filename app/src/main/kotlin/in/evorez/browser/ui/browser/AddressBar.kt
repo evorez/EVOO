@@ -7,6 +7,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -49,6 +50,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asComposePath
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.CompositingStrategy
@@ -90,15 +92,15 @@ import `in`.evorez.browser.navigation.UrlDisplay
 import `in`.evorez.browser.R
 import `in`.evorez.browser.ui.SiteBadge
 import `in`.evorez.browser.model.PillContent
-import `in`.evorez.browser.model.ToolbarSettings
-import `in`.evorez.browser.model.ToolbarStyle
+import `in`.evorez.browser.model.AddressBarSettings
+import `in`.evorez.browser.model.AddressBarStyle
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
-/** Test tag of whichever toolbar carries the controls. */
-const val TOOLBAR_TAG = "toolbar"
+/** Test tag of whichever addressBar carries the controls. */
+const val ADDRESS_BAR_TAG = "toolbar"
 
 /** One open tab as the tab bar shows it. */
 data class TabBarTab(
@@ -114,8 +116,8 @@ data class TabBarTab(
         }
 }
 
-/** Everything a toolbar shows and can do, so every style behaves the same. */
-data class ToolbarState(
+/** Everything a addressBar shows and can do, so every style behaves the same. */
+data class AddressBarState(
     val label: String,
     val security: SecurityLevel,
     val loading: Boolean,
@@ -141,7 +143,7 @@ data class ToolbarState(
     val rainbowProgress: Boolean = false,
 )
 
-class ToolbarActions(
+class AddressBarActions(
     val edit: () -> Unit,
     val site: () -> Unit,
     val reload: () -> Unit,
@@ -151,14 +153,14 @@ class ToolbarActions(
     val history: () -> Unit,
     val tabs: () -> Unit,
     val newTab: () -> Unit,
-    val menu: () -> Unit,
+    val addressBar: () -> Unit,
     val doubleTap: (() -> Unit)?,
-    val swipe: ToolbarSwipe,
+    val swipe: AddressBarSwipe,
     /** Holding the address without moving it. */
     val hold: () -> Unit = {},
     val bookmark: () -> Unit = {},
     /** Moves the pill about; null where it can't go anywhere. */
-    val mover: ToolbarMover? = null,
+    val mover: AddressBarMover? = null,
     /** Switches to the tab with this id; only the tab bar uses it. */
     val selectTab: (String) -> Unit = {},
     /** Closes the tab with this id; only the tab bar uses it. */
@@ -174,7 +176,7 @@ fun formatLoadTime(millis: Long): String = if (millis < 1_000) "$millis ms" else
  * Swipes follow the finger (tabs sideways, panel or overview away from the edge, collapse
  * towards it). A pill floating free of the edges moves with up and down drags instead.
  */
-fun Modifier.toolbarGestures(actions: ToolbarActions, movable: Boolean = true): Modifier = this
+fun Modifier.addressBarGestures(actions: AddressBarActions, movable: Boolean = true): Modifier = this
     .pointerInput(actions.swipe, actions.mover, movable) {
         val velocity = VelocityTracker()
         val mover = actions.mover.takeIf { movable }
@@ -216,9 +218,9 @@ fun Modifier.toolbarGestures(actions: ToolbarActions, movable: Boolean = true): 
         detectTapGestures(onDoubleTap = { doubleTap() })
     }
 
-/** Touch targets and icon sizes, following the toolbar settings. */
+/** Touch targets and icon sizes, following the addressBar settings. */
 @Immutable
-internal data class ToolbarMetrics(val height: Dp, val button: Dp, val icon: Dp, val spacing: Dp) {
+internal data class AddressBarMetrics(val height: Dp, val button: Dp, val icon: Dp, val spacing: Dp) {
     /** Drops buttons that wouldn't leave the address enough room to be read. */
     fun fitting(content: PillContent, width: Dp): PillContent =
         PillContent.entries.drop(content.ordinal).firstOrNull { width >= (button + spacing) * buttonsOf(it) + MIN_ADDRESS }
@@ -245,15 +247,43 @@ internal data class ToolbarMetrics(val height: Dp, val button: Dp, val icon: Dp,
     }
 }
 
-internal fun ToolbarSettings.metrics() = ToolbarMetrics(
+internal fun AddressBarSettings.metrics() = AddressBarMetrics(
     height = height.dp,
     button = min(height - 4, max(44, iconSize + 22)).dp,
     icon = iconSize.dp,
     spacing = spacing.dp,
 )
 
+/** The EVO shield standing in for the lock on secure pages: accent-filled with the emblem, so it reads at a glance. */
 @Composable
-internal fun securityIcon(state: ToolbarState) = when {
+private fun EvoShieldMark(size: Dp) {
+    Box(Modifier.size(size), contentAlignment = Alignment.Center) {
+        val accent = Evo.colors.accent
+        Canvas(Modifier.size(size).clip(CircleShape)) {
+            val w = this.size.width
+            val h = this.size.height
+            val shield = Path().apply {
+                moveTo(w * 0.5f, h * 0.04f)
+                cubicTo(w * 0.67f, h * 0.11f, w * 0.83f, h * 0.13f, w * 0.93f, h * 0.15f)
+                cubicTo(w * 0.93f, h * 0.48f, w * 0.87f, h * 0.76f, w * 0.5f, h * 0.96f)
+                cubicTo(w * 0.13f, h * 0.76f, w * 0.07f, h * 0.48f, w * 0.07f, h * 0.15f)
+                cubicTo(w * 0.17f, h * 0.13f, w * 0.33f, h * 0.11f, w * 0.5f, h * 0.04f)
+                close()
+            }
+            withTransform({ scale(0.92f, 0.92f, Offset(w * 0.5f, h * 0.5f)) }) { drawPath(shield, accent) }
+        }
+        Image(
+            painterResource(R.mipmap.ic_launcher_foreground_monochrome),
+            contentDescription = null,
+            colorFilter = ColorFilter.tint(Evo.colors.onAccent),
+            modifier = Modifier.padding(bottom = size * 0.06f).size(size * 0.6f),
+            contentScale = ContentScale.FillBounds,
+        )
+    }
+}
+
+@Composable
+internal fun securityIcon(state: AddressBarState) = when {
     state.onNewTabPage -> Glyphs.Search to Evo.colors.textMuted
     state.security == SecurityLevel.SECURE -> Glyphs.Lock to Evo.colors.textMuted
     state.security == SecurityLevel.INSECURE -> Glyphs.Warning to Evo.colors.warning
@@ -264,8 +294,8 @@ internal fun securityIcon(state: ToolbarState) = when {
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun AddressField(
-    state: ToolbarState,
-    actions: ToolbarActions,
+    state: AddressBarState,
+    actions: AddressBarActions,
     modifier: Modifier = Modifier,
     filled: Boolean = true,
     minHeight: Dp = 44.dp,
@@ -276,7 +306,7 @@ fun AddressField(
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun AddressRow(state: ToolbarState, actions: ToolbarActions, filled: Boolean, minHeight: Dp, roomy: Boolean) {
+private fun AddressRow(state: AddressBarState, actions: AddressBarActions, filled: Boolean, minHeight: Dp, roomy: Boolean) {
     val colors = Evo.colors
     val (icon, tint) = securityIcon(state)
     val button = min(40.dp, minHeight)
@@ -290,14 +320,28 @@ private fun AddressRow(state: ToolbarState, actions: ToolbarActions, filled: Boo
             .defaultMinSize(minHeight = minHeight),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        EvoIconButton(
-            icon,
-            if (state.onNewTabPage) "Search" else "Site information: " + state.security.name.lowercase(),
-            if (state.onNewTabPage) actions.edit else actions.site,
-            tint = tint,
-            size = button,
-            iconSize = 17.dp,
-        )
+        if (!state.onNewTabPage && state.security == SecurityLevel.SECURE) {
+            // The EVO shield in the lock's place: same 17dp footprint, accent-filled so it stands out.
+            Box(
+                Modifier
+                    .size(button)
+                    .clip(CircleShape)
+                    .clickable(role = Role.Button, onClickLabel = "Site information: secure", onClick = actions.site)
+                    .semantics { contentDescription = "Site information: secure" },
+                contentAlignment = Alignment.Center,
+            ) {
+                EvoShieldMark(17.dp)
+            }
+        } else {
+            EvoIconButton(
+                icon,
+                if (state.onNewTabPage) "Search" else "Site information: " + state.security.name.lowercase(),
+                if (state.onNewTabPage) actions.edit else actions.site,
+                tint = tint,
+                size = button,
+                iconSize = 17.dp,
+            )
+        }
         QuickDoubleTap {
             Column(
                 Modifier
@@ -365,7 +409,7 @@ private fun QuickDoubleTap(content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun BackButton(state: ToolbarState, actions: ToolbarActions, metrics: ToolbarMetrics) {
+private fun BackButton(state: AddressBarState, actions: AddressBarActions, metrics: AddressBarMetrics) {
     EvoIconButton(
         Glyphs.Back, "Back", actions.back, enabled = state.canGoBack, onLongClick = actions.history,
         size = metrics.button, iconSize = metrics.icon,
@@ -373,13 +417,13 @@ private fun BackButton(state: ToolbarState, actions: ToolbarActions, metrics: To
 }
 
 @Composable
-private fun MenuButton(actions: ToolbarActions, metrics: ToolbarMetrics) {
-    EvoIconButton(Glyphs.Menu, "Menu", actions.menu, size = metrics.button, iconSize = metrics.icon)
+private fun ToolbarButton(actions: AddressBarActions, metrics: AddressBarMetrics) {
+    EvoIconButton(Glyphs.Menu, "AddressBar", actions.addressBar, size = metrics.button, iconSize = metrics.icon)
 }
 
 @Composable
 /** Site settings shortcut in the pill rows, with the blocked count riding along. */
-private fun SiteSettingsButton(state: ToolbarState, actions: ToolbarActions, metrics: ToolbarMetrics) {
+private fun SiteSettingsButton(state: AddressBarState, actions: AddressBarActions, metrics: AddressBarMetrics) {
     Box(contentAlignment = Alignment.TopEnd) {
         EvoIconButton(
             Glyphs.Sliders,
@@ -402,7 +446,7 @@ private fun SiteSettingsButton(state: ToolbarState, actions: ToolbarActions, met
 
 /** Site settings as a tune icon; Islands' version of Back while the shield piece is on. */
 @Composable
-private fun SiteSettingsPiece(onSiteSettings: () -> Unit, metrics: ToolbarMetrics) {
+private fun SiteSettingsPiece(onSiteSettings: () -> Unit, metrics: AddressBarMetrics) {
     Box(
         Modifier
             .size(metrics.button)
@@ -417,7 +461,7 @@ private fun SiteSettingsPiece(onSiteSettings: () -> Unit, metrics: ToolbarMetric
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun TabsButton(state: ToolbarState, actions: ToolbarActions, metrics: ToolbarMetrics) {
+private fun TabsButton(state: AddressBarState, actions: AddressBarActions, metrics: AddressBarMetrics) {
     Box(
         Modifier
             .size(metrics.button)
@@ -447,10 +491,10 @@ private fun RowScope.Sides(handMode: HandMode, start: @Composable RowScope.() ->
 /** One row of controls around the address, for the floating pill and the edge bar. */
 @Composable
 private fun RowScope.PillControls(
-    state: ToolbarState,
-    actions: ToolbarActions,
+    state: AddressBarState,
+    actions: AddressBarActions,
     content: PillContent,
-    metrics: ToolbarMetrics,
+    metrics: AddressBarMetrics,
     filledAddress: Boolean,
 ) {
     Sides(
@@ -467,7 +511,7 @@ private fun RowScope.PillControls(
         },
         end = {
             if (content != PillContent.MINIMAL) TabsButton(state, actions, metrics)
-            MenuButton(actions, metrics)
+            ToolbarButton(actions, metrics)
         },
     )
 }
@@ -475,10 +519,10 @@ private fun RowScope.PillControls(
 /** The navigation buttons of the expanded and split styles. */
 @Composable
 private fun NavigationRow(
-    state: ToolbarState,
-    actions: ToolbarActions,
+    state: AddressBarState,
+    actions: AddressBarActions,
     content: PillContent,
-    metrics: ToolbarMetrics,
+    metrics: AddressBarMetrics,
     modifier: Modifier = Modifier,
 ) {
     Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
@@ -497,7 +541,7 @@ private fun NavigationRow(
                 add { SiteSettingsButton(state, actions, metrics) }
             }
             add { TabsButton(state, actions, metrics) }
-            add { MenuButton(actions, metrics) }
+            add { ToolbarButton(actions, metrics) }
         }
         (if (state.handMode == HandMode.RIGHT) items else items.asReversed()).forEach { it() }
     }
@@ -512,7 +556,7 @@ internal fun tabItemSize(barHeight: Dp): Dp = (barHeight - 6.dp).coerceIn(38.dp,
 /** One open tab in the tab bar: its site badge in a circle, ringed while it is showing. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun TabPill(tab: TabBarTab, actions: ToolbarActions, itemSize: Dp, privateMode: Boolean) {
+private fun TabPill(tab: TabBarTab, actions: AddressBarActions, itemSize: Dp, privateMode: Boolean) {
     val colors = Evo.colors
     val ring = if (tab.active) (if (privateMode) colors.privateAccent else colors.accent) else colors.separator
     val freshTab = UrlDisplay.isNewTab(tab.url)
@@ -567,7 +611,7 @@ private fun TabPill(tab: TabBarTab, actions: ToolbarActions, itemSize: Dp, priva
 /** The + at the end of the tab bar: a new tab, in accent so it is the obvious next step. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun TabBarPlus(actions: ToolbarActions, itemSize: Dp) {
+private fun TabBarPlus(actions: AddressBarActions, itemSize: Dp) {
     val colors = Evo.colors
     Box(
         Modifier
@@ -592,7 +636,7 @@ const val TAB_BAR_PLUS_TAG = "tab-bar-plus"
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun TabBarRow(state: ToolbarState, actions: ToolbarActions, itemSize: Dp, modifier: Modifier = Modifier) {
+internal fun TabBarRow(state: AddressBarState, actions: AddressBarActions, itemSize: Dp, modifier: Modifier = Modifier) {
     val tabs = state.tabBarTabs
     val listState = rememberLazyListState()
     val activeIndex = tabs.indexOfFirst { it.active }
@@ -633,7 +677,7 @@ internal fun TabBarRow(state: ToolbarState, actions: ToolbarActions, itemSize: D
 /** The open tabs in a column, for a tab bar standing along the left or right edge. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun TabBarColumn(state: ToolbarState, actions: ToolbarActions, itemSize: Dp, modifier: Modifier = Modifier) {
+internal fun TabBarColumn(state: AddressBarState, actions: AddressBarActions, itemSize: Dp, modifier: Modifier = Modifier) {
     val tabs = state.tabBarTabs
     val listState = rememberLazyListState()
     val activeIndex = tabs.indexOfFirst { it.active }
@@ -675,18 +719,18 @@ internal fun TabBarColumn(state: ToolbarState, actions: ToolbarActions, itemSize
 internal fun floatingFill(floating: Boolean, backdrop: Backdrop?): Float = when {
     !floating -> 0f
     backdrop != null && Evo.glass.blur > 0.dp -> 0.15f
-    // Without blur, keep sharp page text from competing with the toolbar's labels.
+    // Without blur, keep sharp page text from competing with the addressBar's labels.
     else -> 0.95f
 }
 
 /**
  * Page-loading progress drawn along this element's own border, clipped inside it: the stroke
  * sits half a width inside the edge, so nothing is ever painted outside the border. Reading
- * [ToolbarState.progress] in the draw phase keeps ticks off the composition. A custom accent
+ * [AddressBarState.progress] in the draw phase keeps ticks off the composition. A custom accent
  * (picked from the rainbow swatch in Settings) draws the progress as a rainbow.
  */
 @Composable
-internal fun Modifier.borderProgress(state: ToolbarState, corner: Dp): Modifier {
+internal fun Modifier.borderProgress(state: AddressBarState, corner: Dp): Modifier {
     val accent = Evo.colors.accent
     val rainbow = remember { Brush.sweepGradient((0..6).map { Color.hsv(it * 60f % 360f, 0.7f, 0.95f) }) }
     val brush: Brush = if (state.rainbowProgress) rainbow else SolidColor(accent)
@@ -712,15 +756,15 @@ internal fun Modifier.borderProgress(state: ToolbarState, corner: Dp): Modifier 
 }
 
 /**
- * The toolbar as glass: ISLANDS is in pieces, FLOATING one row, EXPANDED adds a navigation row,
+ * The addressBar as glass: ISLANDS is in pieces, FLOATING one row, EXPANDED adds a navigation row,
  * and SPLIT keeps only navigation (its address sits in a bar at the top). While reading,
  * [collapse] shrinks it to the site name.
  */
 @Composable
-fun GlassToolbar(
-    state: ToolbarState,
-    actions: ToolbarActions,
-    look: ToolbarSettings,
+fun GlassAddressBar(
+    state: AddressBarState,
+    actions: AddressBarActions,
+    look: AddressBarSettings,
     collapse: () -> Float,
     onExpand: () -> Unit,
     modifier: Modifier = Modifier,
@@ -747,9 +791,9 @@ fun GlassToolbar(
 /** The pill itself, [width] wide until it collapses. */
 @Composable
 internal fun GlassPill(
-    state: ToolbarState,
-    actions: ToolbarActions,
-    look: ToolbarSettings,
+    state: AddressBarState,
+    actions: AddressBarActions,
+    look: AddressBarSettings,
     width: Dp,
     collapse: () -> Float,
     onExpand: () -> Unit,
@@ -767,11 +811,11 @@ internal fun GlassPill(
             scaleX = lift
             scaleY = lift
         }
-        .toolbarGestures(actions)
-        .testTag(TOOLBAR_TAG)
+        .addressBarGestures(actions)
+        .testTag(ADDRESS_BAR_TAG)
     val base = tint ?: Evo.colors.glassTint
     val fill = floatingFill(floating, backdrop)
-    if (look.style == ToolbarStyle.ISLANDS) {
+    if (look.style == AddressBarStyle.ISLANDS) {
         Islands(state, actions, metrics, look.content, width, collapse, onExpand, carried) { piece ->
             GlassSurface(cornerRadius = Evo.glass.corner(28.dp), backdrop = backdrop, base = base, minFill = fill) { piece() }
         }
@@ -789,22 +833,22 @@ internal fun GlassPill(
 
 @Composable
 private fun FullPill(
-    state: ToolbarState,
-    actions: ToolbarActions,
-    style: ToolbarStyle,
+    state: AddressBarState,
+    actions: AddressBarActions,
+    style: AddressBarStyle,
     content: PillContent,
-    metrics: ToolbarMetrics,
+    metrics: AddressBarMetrics,
     modifier: Modifier,
 ) {
     when (style) {
-        ToolbarStyle.EXPANDED -> Column(modifier.padding(horizontal = 4.dp, vertical = 4.dp)) {
+        AddressBarStyle.EXPANDED -> Column(modifier.padding(horizontal = 4.dp, vertical = 4.dp)) {
             Row(Modifier.fillMaxWidth().heightIn(min = metrics.height - 8.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 AddressField(state, actions, Modifier.weight(1f), filled = true, minHeight = min(44.dp, metrics.height - 8.dp))
             }
             NavigationRow(state, actions, content, metrics)
         }
-        ToolbarStyle.SPLIT -> NavigationRow(state, actions, content, metrics, modifier.heightIn(min = metrics.height).padding(horizontal = 4.dp))
-        ToolbarStyle.ISLANDS, ToolbarStyle.FLOATING, ToolbarStyle.BAR -> Row(
+        AddressBarStyle.SPLIT -> NavigationRow(state, actions, content, metrics, modifier.heightIn(min = metrics.height).padding(horizontal = 4.dp))
+        AddressBarStyle.ISLANDS, AddressBarStyle.FLOATING, AddressBarStyle.BAR -> Row(
             modifier.height(metrics.height).padding(horizontal = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(metrics.spacing),
             verticalAlignment = Alignment.CenterVertically,
@@ -814,21 +858,21 @@ private fun FullPill(
     }
 }
 
-/** Space between the pieces of the toolbar. */
+/** Space between the pieces of the addressBar. */
 private val ISLAND_GAP = 8.dp
 
 private val BADGE = TextStyle(fontWeight = FontWeight.SemiBold, fontSize = 10.sp, lineHeight = 13.sp)
 
 /**
- * The toolbar in pieces, each its own [piece] of glass: back — or site settings, while
+ * The addressBar in pieces, each its own [piece] of glass: back — or site settings, while
  * it is on — the address, and tabs with the menu.
  * While reading, the outer ones melt into the address as that shrinks to the site name.
  */
 @Composable
 private fun Islands(
-    state: ToolbarState,
-    actions: ToolbarActions,
-    metrics: ToolbarMetrics,
+    state: AddressBarState,
+    actions: AddressBarActions,
+    metrics: AddressBarMetrics,
     wanted: PillContent,
     width: Dp,
     collapse: () -> Float,
@@ -855,10 +899,10 @@ private fun Islands(
                 if (content == PillContent.FULL) {
                     Row(Modifier.height(metrics.height).padding(horizontal = 3.dp), verticalAlignment = Alignment.CenterVertically) {
                         TabsButton(state, actions, inner)
-                        MenuButton(actions, inner)
+                        ToolbarButton(actions, inner)
                     }
                 } else {
-                    MenuButton(actions, round)
+                    ToolbarButton(actions, round)
                 }
             }
         }
@@ -898,11 +942,11 @@ private fun Islands(
     }
 }
 
-/** What remains of a toolbar while reading: the site name. */
+/** What remains of a addressBar while reading: the site name. */
 @Composable
-private fun CompactLabel(state: ToolbarState, onExpand: () -> Unit) {
+private fun CompactLabel(state: AddressBarState, onExpand: () -> Unit) {
     Row(
-        Modifier.clickable(role = Role.Button, onClickLabel = "Show toolbar", onClick = onExpand)
+        Modifier.clickable(role = Role.Button, onClickLabel = "Show address bar", onClick = onExpand)
             .padding(horizontal = 18.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -945,12 +989,12 @@ private fun Morph(fraction: () -> Float, full: @Composable () -> Unit, compact: 
 
 private fun between(start: Int, end: Int, fraction: Float) = start + ((end - start) * fraction).roundToInt()
 
-/** The toolbar as a solid bar on a screen edge; while reading it narrows to the site name. */
+/** The addressBar as a solid bar on a screen edge; while reading it narrows to the site name. */
 @Composable
 fun EdgeBar(
-    state: ToolbarState,
-    actions: ToolbarActions,
-    look: ToolbarSettings,
+    state: AddressBarState,
+    actions: AddressBarActions,
+    look: AddressBarSettings,
     color: Color,
     collapsed: Boolean,
     onExpand: () -> Unit,
@@ -958,7 +1002,7 @@ fun EdgeBar(
 ) {
     val metrics = look.metrics()
     BoxWithConstraints(
-        modifier.fillMaxWidth().background(color).toolbarGestures(actions).testTag(TOOLBAR_TAG),
+        modifier.fillMaxWidth().background(color).addressBarGestures(actions).testTag(ADDRESS_BAR_TAG),
         contentAlignment = Alignment.Center,
     ) {
         val content = metrics.fitting(look.content, maxWidth)
@@ -978,21 +1022,21 @@ fun EdgeBar(
 
 /** The split style's address bar at the top of the screen. */
 @Composable
-fun AddressBand(state: ToolbarState, actions: ToolbarActions, color: Color, modifier: Modifier = Modifier) {
-    Row(modifier.fillMaxWidth().background(color).toolbarGestures(actions).padding(horizontal = 12.dp, vertical = 6.dp)) {
+fun AddressBand(state: AddressBarState, actions: AddressBarActions, color: Color, modifier: Modifier = Modifier) {
+    Row(modifier.fillMaxWidth().background(color).addressBarGestures(actions).padding(horizontal = 12.dp, vertical = 6.dp)) {
         AddressField(state, actions, Modifier.weight(1f))
     }
 }
 
-/** Brings back a toolbar that slid away while reading. */
+/** Brings back a addressBar that slid away while reading. */
 @Composable
-fun ToolbarHandle(actions: ToolbarActions, onExpand: () -> Unit, backdrop: Backdrop?, modifier: Modifier = Modifier) {
+fun ToolbarHandle(actions: AddressBarActions, onExpand: () -> Unit, backdrop: Backdrop?, modifier: Modifier = Modifier) {
     Box(
         modifier
             .size(width = 120.dp, height = 28.dp)
-            .toolbarGestures(actions, movable = false)
-            .clickable(interactionSource = null, indication = null, role = Role.Button, onClickLabel = "Show toolbar", onClick = onExpand)
-            .semantics { contentDescription = "Show toolbar" },
+            .addressBarGestures(actions, movable = false)
+            .clickable(interactionSource = null, indication = null, role = Role.Button, onClickLabel = "Show address bar", onClick = onExpand)
+            .semantics { contentDescription = "Show address bar" },
         contentAlignment = Alignment.Center,
     ) {
         GlassSurface(Modifier.size(width = 44.dp, height = 5.dp), cornerRadius = 2.5.dp, shadow = 0f, backdrop = backdrop, minFill = 0.6f) {}

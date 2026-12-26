@@ -445,7 +445,7 @@ internal fun SitePermissionSettings(settings: BrowserSettings, update: Update) {
 
     SectionHeader("Sites with their own settings")
     val sites = siteMap.values.filter { !it.isDefault }.sortedBy { it.host }
-    if (sites.isEmpty()) Note("None yet. Use the lock or shield in the toolbar to change settings for a site.")
+    if (sites.isEmpty()) Note("None yet. Use the lock or shield in the addressBar to change settings for a site.")
     sites.forEach { site ->
         ListRow(site.host, subtitle = summary(site), opensPage = true, onClick = { editing = site.host })
     }

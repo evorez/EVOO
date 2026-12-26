@@ -160,7 +160,7 @@ class BrowserViewModel @Inject constructor(
     var fullscreen by mutableStateOf<Fullscreen?>(null)
         private set
 
-    /** How far the toolbar has tucked away: 0 is fully shown, 1 the reading state. */
+    /** How far the addressBar has tucked away: 0 is fully shown, 1 the reading state. */
     var toolbarCollapse by mutableFloatStateOf(0f)
         private set
 
@@ -173,7 +173,7 @@ class BrowserViewModel @Inject constructor(
         set(value) = settleToolbar(value)
     private var settleJob: Job? = null
 
-    /** The toolbar has shrunk to a dot, and stays one until it is opened again. */
+    /** The addressBar has shrunk to a dot, and stays one until it is opened again. */
     var toolbarMinimized by mutableStateOf(false)
 
     /** What pages are asked to draw at, set by the activity from the display it is on. */
@@ -958,18 +958,19 @@ class BrowserViewModel @Inject constructor(
      * settings like the Darken-websites switch; older WebViews get inverted colours on the
      * current page instead, removed again when switched off.
      */
-    fun setDarkMode(on: Boolean) {
-        container.updateSettings { settings ->
-            val theme = when {
-                on && settings.theme != ThemeId.OBSIDIAN && settings.theme != ThemeId.MIDNIGHT -> ThemeId.MIDNIGHT
-                !on && (settings.theme == ThemeId.OBSIDIAN || settings.theme == ThemeId.MIDNIGHT) -> ThemeId.LIQUID_GLASS
-                else -> settings.theme
-            }
-            settings.copy(websiteDarkMode = on, theme = theme)
+    fun setDarkMode(on: Boolean) = setTheme(if (on) ThemeId.OBSIDIAN else ThemeId.LIGHT, systemDark = false)
+
+    /** Sets the look and the websites' darkening together; [systemDark] resolves the System theme. */
+    fun setTheme(theme: ThemeId, systemDark: Boolean) {
+        val dark = when (theme) {
+            ThemeId.OBSIDIAN -> true
+            ThemeId.LIGHT -> false
+            ThemeId.SYSTEM -> systemDark
         }
+        container.updateSettings { it.copy(theme = theme, websiteDarkMode = dark) }
         if (!engine.capabilities.algorithmicDarkening) {
             mutableSession.value?.evaluate(
-                if (on) {
+                if (dark) {
                     "document.documentElement.style.filter = 'invert(1) hue-rotate(180deg)'"
                 } else {
                     "document.documentElement.style.filter = ''"
@@ -1541,17 +1542,17 @@ class BrowserViewModel @Inject constructor(
     }
 
     /**
-     * The toolbar follows the scroll, then settles open or tucked once the page rests.
+     * The addressBar follows the scroll, then settles open or tucked once the page rests.
      */
     override fun onScroll(session: EngineSession, scrollY: Int, delta: Int) {
         if (session !== mutableSession.value) return
-        if (!settings.collapseToolbarOnScroll) return
+        if (!settings.collapseAddressBarOnScroll) return
         val density = getApplication<Application>().resources.displayMetrics.density
         if (scrollY <= 40 * density) {
             if (toolbarCollapse != 0f) settleToolbar(false)
             return
         }
-        if (delta == 0 || (delta < 0 && !settings.toolbar.expandOnScrollUp)) return
+        if (delta == 0 || (delta < 0 && !settings.addressBar.expandOnScrollUp)) return
         val distance = COLLAPSE_DISTANCE_DP * density * 100f / settings.motion.gestureSensitivity
         val next = (toolbarCollapse + delta / distance).coerceIn(0f, 1f)
         if (next != toolbarCollapse) {

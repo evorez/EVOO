@@ -11,6 +11,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
@@ -67,7 +68,8 @@ import `in`.evorez.browser.design.EvoTheme
 import `in`.evorez.browser.design.GlassSurface
 import `in`.evorez.browser.design.Glyphs
 import `in`.evorez.browser.model.BrowserSettings
-import `in`.evorez.browser.model.ToolbarStyle
+import `in`.evorez.browser.model.ThemeId
+import `in`.evorez.browser.model.AddressBarStyle
 import `in`.evorez.browser.navigation.UrlDisplay
 import `in`.evorez.browser.ui.browser.BrowserScreen
 import `in`.evorez.browser.ui.browser.nearTop
@@ -97,7 +99,7 @@ sealed interface Screen {
 
 class Navigator {
     val stack = mutableStateListOf<Screen>(Screen.Browser)
-    val current: Screen get() = stack.last()
+    val current: Screen get() = stack.lastOrNull() ?: Screen.Browser
 
     fun open(screen: Screen) {
         if (current != screen) stack.add(screen)
@@ -153,18 +155,28 @@ fun EvoRoot(vm: BrowserViewModel, activity: MainActivity) {
                     activity.requestedScreen = null
                 }
             }
+            // With the System theme, websites follow an OS light/dark change as well.
+            val systemDark = isSystemInDarkTheme()
+            LaunchedEffect(settings.theme, systemDark) {
+                if (settings.theme == ThemeId.SYSTEM && settings.websiteDarkMode != systemDark) {
+                    container.updateSettings { it.copy(websiteDarkMode = systemDark) }
+                }
+            }
 
             Box(Modifier.fillMaxSize().background(Evo.colors.background)) {
                 val fullscreen = vm.fullscreen
+                // In picture-in-picture the small window shows the video and nothing else — but
+                // the page and the fullscreen view stay composed and attached underneath it
+                // (the fullscreen frame is opaque). Detaching the page WebView, or moving the
+                // video view to a new parent, makes Chromium pause the video.
+                val pip = activity.inPictureInPicture
                 // Nothing from a private tab may show before it is unlocked.
-                val privateLocked = tabs.privateMode && settings.privateTabLock && !activity.privateUnlocked
+                val privateLocked = !pip && tabs.privateMode && settings.privateTabLock && !activity.privateUnlocked
                 when {
-                    // The small window shows the video and nothing else: no pages, lists or unlock prompts.
-                    activity.inPictureInPicture -> { if (fullscreen != null) FullscreenView() }
-                    settings.appLock && !activity.appUnlocked -> LockScreen("EVO is locked", "Unlock EVO") { activity.appUnlocked = true }
+                    settings.appLock && !activity.appUnlocked && !pip -> LockScreen("EVO is locked", "Unlock EVO") { activity.appUnlocked = true }
                     // Until the session is back, pages that would skip the welcome aren't known.
-                    !settings.onboardingDone && !skipWelcome && !vm.restored && tabs.tabs.isEmpty() -> {}
-                    !settings.onboardingDone && !skipWelcome -> {
+                    !pip && !settings.onboardingDone && !skipWelcome && !vm.restored && tabs.tabs.isEmpty() -> {}
+                    !pip && !settings.onboardingDone && !skipWelcome -> {
                         Welcome()
                         MessageHost(Modifier.align(Alignment.BottomCenter))
                     }
@@ -202,7 +214,7 @@ fun EvoRoot(vm: BrowserViewModel, activity: MainActivity) {
                                 }
                             }
                         }
-                        if (!privateLocked) PromptHost()
+                        if (!privateLocked && !pip) PromptHost()
                         if (fullscreen != null && !privateLocked) {
                             BackHandler { vm.dismissFullscreen() }
                             FullscreenView()
@@ -343,13 +355,13 @@ private fun MessageHost(modifier: Modifier = Modifier) {
         }
     }
     val motion = Evo.motion
-    // Clear of a toolbar along the bottom, whatever its size.
-    val toolbar = settingsState().toolbar
-    val rows = if (toolbar.style == ToolbarStyle.EXPANDED && !toolbar.nearTop()) 2 else 1
+    // Clear of a addressBar along the bottom, whatever its size.
+    val addressBar = settingsState().addressBar
+    val rows = if (addressBar.style == AddressBarStyle.EXPANDED && !addressBar.nearTop()) 2 else 1
     AnimatedVisibility(
         message != null,
         modifier = modifier.navigationBarsPadding()
-            .padding(start = 16.dp, end = 16.dp, bottom = (toolbar.height * rows + toolbar.edgeGap + 18).dp),
+            .padding(start = 16.dp, end = 16.dp, bottom = (addressBar.height * rows + addressBar.edgeGap + 18).dp),
         enter = fadeIn(motion.effects()) + slideInVertically(motion.offset()) { it / 2 },
         exit = fadeOut(motion.effects()) + slideOutVertically(motion.offset()) { it / 2 },
     ) {

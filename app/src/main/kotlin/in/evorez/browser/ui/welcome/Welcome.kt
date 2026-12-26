@@ -57,7 +57,7 @@ import `in`.evorez.browser.design.LEADING_SIZE
 import `in`.evorez.browser.design.ListRow
 import `in`.evorez.browser.model.BrowserSettings
 import `in`.evorez.browser.model.GlassPreset
-import `in`.evorez.browser.model.ToolbarStyle
+import `in`.evorez.browser.model.AddressBarStyle
 import `in`.evorez.browser.navigation.SearchEngines
 import `in`.evorez.browser.ui.AppMark
 import `in`.evorez.browser.ui.app
@@ -66,7 +66,7 @@ import `in`.evorez.browser.ui.settings.DefaultBrowserRow
 import `in`.evorez.browser.ui.settings.Note
 import `in`.evorez.browser.ui.settings.PositionRow
 import `in`.evorez.browser.ui.settings.ThemePicker
-import `in`.evorez.browser.ui.settings.ToolbarPreview
+import `in`.evorez.browser.ui.settings.AddressBarPreview
 import `in`.evorez.browser.ui.settings.Update
 import `in`.evorez.browser.ui.settings.label
 import `in`.evorez.browser.ui.settingsState
@@ -175,7 +175,7 @@ private fun Introduction() {
         Feature(Glyphs.ShieldCheck, EvoPalette.Tiles.Blue, "Blocks ads and trackers", "Built-in filter lists, with a count for every page")
         Feature(Glyphs.Private, EvoPalette.Tiles.Purple, "Private tabs", "Pages you open in them are not kept in history")
         Feature(Glyphs.Server, EvoPalette.Tiles.Green, "Encrypted DNS", "Look up addresses through a resolver you choose")
-        Feature(Glyphs.Glass, EvoPalette.Tiles.Orange, "Yours to shape", "Glass, toolbar, gestures and motion are all adjustable")
+        Feature(Glyphs.Glass, EvoPalette.Tiles.Orange, "Yours to shape", "Glass, address bar, gestures and motion are all adjustable")
     }
 }
 
@@ -186,18 +186,18 @@ private fun Feature(glyph: Glyph, color: Color, title: String, text: String) {
 
 @Composable
 private fun LookStep(settings: BrowserSettings, update: Update) {
-    val look = settings.toolbar
+    val look = settings.addressBar
     Heading("Choose your look")
     GroupedList {
         ThemePicker(settings.theme, settings.accent) { chosen -> update { it.copy(theme = chosen) } }
         GroupBreak(16.dp)
-        ToolbarPreview(settings)
-        ChoiceRow("Toolbar", ToolbarStyle.entries, look.style, { it.label() }) { chosen ->
-            update { it.withToolbar { bar -> bar.copy(style = chosen) } }
+        AddressBarPreview(settings)
+        ChoiceRow("Address bar", AddressBarStyle.entries, look.style, { it.label() }) { chosen ->
+            update { it.withAddressBar { bar -> bar.copy(style = chosen) } }
         }
-        if (look.style != ToolbarStyle.SPLIT) {
+        if (look.style != AddressBarStyle.SPLIT) {
             PositionRow(look) { chosen ->
-                update { it.withToolbar { bar -> bar.copy(position = chosen) } }
+                update { it.withAddressBar { bar -> bar.copy(position = chosen) } }
             }
         }
     }

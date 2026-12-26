@@ -1,10 +1,16 @@
 package `in`.evorez.browser.ui.library
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -12,7 +18,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -21,6 +29,7 @@ import `in`.evorez.browser.browser.UiMessage
 import `in`.evorez.browser.design.EmptyState
 import `in`.evorez.browser.design.Evo
 import `in`.evorez.browser.design.EvoDialog
+import `in`.evorez.browser.design.EvoIcon
 import `in`.evorez.browser.design.EvoIconButton
 import `in`.evorez.browser.design.EvoPalette
 import `in`.evorez.browser.design.EvoSheet
@@ -58,6 +67,30 @@ fun DownloadsScreen() {
     val progress by controller.progress.collectAsStateWithLifecycle()
     var actionsFor by remember { mutableStateOf<DownloadRecord?>(null) }
     var confirmOpen by remember { mutableStateOf<DownloadRecord?>(null) }
+    var selecting by remember { mutableStateOf(false) }
+    var selectedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var confirmClear by remember { mutableStateOf(false) }
+    var confirmDelete by remember { mutableStateOf(false) }
+    val shownSelected = records.filter { it.id in selectedIds }
+
+    fun exitSelection() {
+        selecting = false
+        selectedIds = emptySet()
+    }
+
+    fun toggle(record: DownloadRecord) {
+        selectedIds = if (record.id in selectedIds) selectedIds - record.id else selectedIds + record.id
+    }
+
+    // Back leaves a selection mode or an open sheet/dialog first; it never pops
+    // the screen out from under them.
+    BackHandler(enabled = actionsFor != null || confirmOpen != null || confirmClear || confirmDelete) {
+        actionsFor = null
+        confirmOpen = null
+        confirmClear = false
+        confirmDelete = false
+    }
+    BackHandler(enabled = selecting) { exitSelection() }
 
     fun launch(record: DownloadRecord) {
         val intent = controller.openIntent(record)
@@ -69,22 +102,54 @@ fun DownloadsScreen() {
         if (DangerousFiles.isDangerous(record.fileName, record.mimeType)) confirmOpen = record else launch(record)
     }
 
-    ScreenScaffold("Downloads", onBack = { scope.nav.back() }) {
+    ScreenScaffold(
+        if (selecting) "${shownSelected.size} selected" else "Downloads",
+        onBack = { scope.nav.back() },
+        actions = {
+            if (selecting) {
+                EvoIconButton(
+                    Glyphs.Check, "Select all",
+                    {
+                        selectedIds = if (shownSelected.size == records.size) emptySet()
+                        else records.map { it.id }.toSet()
+                    },
+                )
+                EvoIconButton(
+                    Glyphs.Trash, "Delete selected", { confirmDelete = true },
+                    enabled = shownSelected.isNotEmpty(),
+                )
+                EvoIconButton(Glyphs.Close, "Done", { exitSelection() })
+            } else if (records.isNotEmpty()) {
+                EvoIconButton(Glyphs.Trash, "Clear downloads", { confirmClear = true })
+            }
+        },
+    ) {
         if (records.isEmpty()) EmptyState(Glyphs.Download, "No downloads", "Files you download appear here.")
         LazyColumn(Modifier.fillMaxWidth().weight(1f), contentPadding = listPadding()) {
-            items(records.size, key = { records[it].id }) { index ->
-                val record = records[index]
+            itemsIndexed(records, key = { _, record -> record.id }) { index, record ->
                 val transfer = progress[record.id]
+                val checked = record.id in selectedIds
                 GroupedItem(index, records.size, separatorInset = LEADING_INSET) {
                     Column {
                         ListRow(
                             title = record.fileName,
                             subtitle = describe(record, transfer),
-                            leading = { IconTile(glyphFor(record), tileFor(record), size = LEADING_SIZE) },
-                            onClick = { if (record.status == DownloadStatus.COMPLETED) open(record) else actionsFor = record },
-                            onLongClick = { actionsFor = record },
+                            leading = {
+                                if (selecting) SelectionCheck(checked)
+                                else IconTile(glyphFor(record), tileFor(record), size = LEADING_SIZE)
+                            },
+                            onClick = {
+                                if (selecting) toggle(record)
+                                else if (record.status == DownloadStatus.COMPLETED) open(record) else actionsFor = record
+                            },
+                            onLongClick = {
+                                if (selecting) toggle(record) else {
+                                    selecting = true
+                                    selectedIds = selectedIds + record.id
+                                }
+                            },
                             trailing = {
-                                when (record.status) {
+                                if (!selecting) when (record.status) {
                                     DownloadStatus.RUNNING, DownloadStatus.QUEUED -> {
                                         EvoIconButton(Glyphs.Pause, "Pause ${record.fileName}", { controller.pause(record.id) }, iconSize = 16.dp)
                                         EvoIconButton(Glyphs.Close, "Cancel ${record.fileName}", { controller.cancel(record) }, iconSize = 16.dp)
@@ -168,6 +233,61 @@ fun DownloadsScreen() {
                 style = Evo.type.body, color = Evo.colors.text,
             )
         }
+    }
+
+    if (confirmClear) {
+        EvoDialog(
+            "Clear all downloads?",
+            onDismiss = { confirmClear = false },
+            confirmText = "Clear",
+            onConfirm = {
+                confirmClear = false
+                controller.removeAll(records, deleteFile = false)
+                exitSelection()
+                vm.message = UiMessage("Downloads cleared")
+            },
+            danger = true,
+        ) {
+            Text(
+                "Every download leaves the list. The files stay in your Download folder.",
+                style = Evo.type.body, color = Evo.colors.text,
+            )
+        }
+    }
+
+    if (confirmDelete) {
+        EvoDialog(
+            "Delete ${shownSelected.size} downloads?",
+            onDismiss = { confirmDelete = false },
+            confirmText = "Delete",
+            onConfirm = {
+                val count = shownSelected.size
+                confirmDelete = false
+                controller.removeAll(shownSelected, deleteFile = true)
+                exitSelection()
+                vm.message = UiMessage(if (count == 1) "1 download deleted" else "$count downloads deleted")
+            },
+            danger = true,
+        ) {
+            Text(
+                "These files will be removed from your device too. This can't be undone.",
+                style = Evo.type.body, color = Evo.colors.text,
+            )
+        }
+    }
+}
+
+@Composable
+private fun SelectionCheck(checked: Boolean) {
+    Box(
+        Modifier
+            .size(LEADING_SIZE)
+            .clip(RoundedCornerShape(8.dp))
+            .background(if (checked) Evo.colors.accent else Color.Transparent)
+            .border(1.5.dp, if (checked) Evo.colors.accent else Evo.colors.separator, RoundedCornerShape(8.dp)),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (checked) EvoIcon(Glyphs.Check, null, tint = Evo.colors.onAccent, size = LEADING_SIZE * 0.55f)
     }
 }
 

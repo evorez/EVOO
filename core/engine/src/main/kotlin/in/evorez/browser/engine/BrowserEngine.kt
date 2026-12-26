@@ -66,7 +66,7 @@ data class PageState(
     val canGoForward: Boolean = false,
     val security: SecurityLevel = SecurityLevel.NONE,
     val error: PageError? = null,
-    /** ARGB colour advertised by the page, used for adaptive toolbar tint. */
+    /** ARGB colour advertised by the page, used for adaptive addressBar tint. */
     val themeColor: Int? = null,
     val readerAvailable: Boolean = false,
     val media: MediaState = MediaState(),

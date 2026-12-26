@@ -55,6 +55,7 @@ private val pages = listOf(
     Page("home", "Home page", Glyphs.Home, Tiles.Orange) { s, u -> HomeSettings(s, u) },
     Page("gestures", "Gestures and navigation", Glyphs.Swipe, Tiles.Indigo) { s, u -> GestureSettings(s, u) },
     Page("search", "Search", Glyphs.Search, Tiles.Grey) { s, u -> SearchSettings(s, u) },
+    Page("toolbar", "Toolbar", Glyphs.Menu, Tiles.Indigo) { s, u -> ToolbarMenuSettings(s, u) },
     Page("downloads", "Downloads", Glyphs.Download, Tiles.Sky) { s, u -> DownloadSettings(s, u) },
     Page("media", "Media", Glyphs.Play, Tiles.Pink) { s, u -> MediaSettings(s, u) },
     Page("privacy", "Privacy and security", Glyphs.ShieldCheck, Tiles.Blue) { s, u -> PrivacySettings(s, u) },
@@ -67,7 +68,7 @@ private val pages = listOf(
 )
 
 /** Where a new card starts in the list: looks, browsing, privacy, the rest. */
-private val GROUP_STARTS = setOf(0, 3, 6, 10)
+private val GROUP_STARTS = setOf(0, 3, 7, 11)
 
 @Composable
 fun SettingsScreen(page: String?) {

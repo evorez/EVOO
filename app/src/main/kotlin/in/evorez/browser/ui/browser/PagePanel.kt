@@ -87,7 +87,7 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
-/** How far the page panel is open; dragging the toolbar away from its edge moves it. */
+/** How far the page panel is open; dragging the addressBar away from its edge moves it. */
 @Stable
 internal class PanelState(private val scope: CoroutineScope) : PanelDrag {
     var motion: EvoMotion? = null
@@ -133,7 +133,7 @@ internal fun rememberPanelState(): PanelState {
 }
 
 /**
- * The glass panel behind a drag on the toolbar: what this page can do, and the open
+ * The glass panel behind a drag on the addressBar: what this page can do, and the open
  * tabs one tap away. A tap outside, Back or a drag towards its edge puts it away.
  */
 @Composable

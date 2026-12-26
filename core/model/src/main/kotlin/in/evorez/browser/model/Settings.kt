@@ -1,10 +1,35 @@
 package `in`.evorez.browser.model
 
 import kotlin.math.roundToInt
+import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerialName
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.descriptors.PrimitiveKind
+import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
+import kotlinx.serialization.encoding.Decoder
+import kotlinx.serialization.encoding.Encoder
 
-@Serializable enum class ThemeId { LIQUID_GLASS, OBSIDIAN, PORCELAIN, MIDNIGHT, SYSTEM }
+/** The three looks: follow the system, always dark (Obsidian), always light. */
+@Serializable(with = ThemeIdSerializer::class)
+enum class ThemeId { SYSTEM, OBSIDIAN, LIGHT }
+
+/**
+ * Reads themes saved by older versions too: Liquid Glass followed the system,
+ * Midnight was a dark theme and Porcelain was the light one.
+ */
+private object ThemeIdSerializer : KSerializer<ThemeId> {
+    override val descriptor = PrimitiveSerialDescriptor("in.evorez.browser.model.ThemeId", PrimitiveKind.STRING)
+
+    override fun serialize(encoder: Encoder, value: ThemeId) = encoder.encodeString(value.name)
+
+    override fun deserialize(decoder: Decoder): ThemeId = when (val name = decoder.decodeString()) {
+        "SYSTEM", "LIQUID_GLASS" -> ThemeId.SYSTEM
+        "OBSIDIAN", "MIDNIGHT" -> ThemeId.OBSIDIAN
+        "LIGHT", "PORCELAIN" -> ThemeId.LIGHT
+        else -> throw SerializationException("Unknown theme: $name")
+    }
+}
 
 @Serializable enum class AccentColor { SAPPHIRE, AMETHYST, CRIMSON, EMERALD, GOLDEN }
 
@@ -15,7 +40,7 @@ data class ProfileInfo(
     val name: String,
 )
 
-@Serializable enum class ToolbarLayout { COMPACT_PILL, EXPANDED, TOP_BAR, BOTTOM_BAR, IMMERSIVE, SPLIT }
+@Serializable enum class AddressBarLayout { COMPACT_PILL, EXPANDED, TOP_BAR, BOTTOM_BAR, IMMERSIVE, SPLIT }
 
 @Serializable enum class BlurQuality { OFF, BALANCED, HIGH }
 
@@ -113,18 +138,45 @@ data class CustomFilterList(val id: String, val name: String, val url: String)
 /** The most tabs of one kind EVO keeps open. */
 const val MAX_TABS = 99
 
+/** The shortcuts that can appear in the Toolbar (the 3-dots menu); Settings and Exit always stay. */
+@Serializable
+enum class ToolbarShortcut(val title: String) {
+    NEW_TAB("New tab"),
+    NEW_INCOGNITO_TAB("New incognito tab"),
+    BOOKMARKS("Bookmarks"),
+    HISTORY("History"),
+    DOWNLOADS("Downloads"),
+    FIND_IN_PAGE("Find in page"),
+    BOOKMARK_PAGE("Add to bookmarks"),
+    SHARE_PAGE("Share page"),
+    DESKTOP_SITE("Desktop site"),
+    DARK_MODE("Dark mode"),
+    PRIVATE_DNS("Private DNS"),
+    ALL_TABS("All tabs"),
+    READING_LIST("Reading list"),
+    RELOAD("Reload"),
+    FORWARD("Forward"),
+    READER_VIEW("Reader view"),
+    SITE_SETTINGS("Site settings"),
+    ADD_TO_HOME("Add to Home screen"),
+    PRINT("Print or save as PDF"),
+    SAVE_OFFLINE("Save page for offline"),
+    QR_CODE("Show QR code"),
+    PRIVACY_DASHBOARD("Privacy dashboard"),
+}
+
 @Serializable
 data class BrowserSettings(
     // Appearance
-    val theme: ThemeId = ThemeId.LIQUID_GLASS,
+    val theme: ThemeId = ThemeId.SYSTEM,
     val accent: AccentColor = AccentColor.SAPPHIRE,
     /** An ARGB colour chosen by the user, used instead of [accent]. */
     val customAccent: Long? = null,
     val density: UiDensity = UiDensity.COMPACT,
-    val toolbarLayout: ToolbarLayout = ToolbarLayout.COMPACT_PILL,
+    @SerialName("toolbarLayout") val addressBarLayout: AddressBarLayout = AddressBarLayout.COMPACT_PILL,
     /** Null until changed; read through [glass]. */
     @SerialName("glass") val savedGlass: GlassSettings? = null,
-    @SerialName("toolbar") val savedToolbar: ToolbarSettings? = null,
+    @SerialName("toolbar") val savedAddressBar: AddressBarSettings? = null,
     @SerialName("tabBar") val savedTabBar: TabBarSettings? = null,
     @SerialName("motion") val savedMotion: MotionSettings? = null,
     val userPresets: List<LookPreset> = emptyList(),
@@ -152,7 +204,7 @@ data class BrowserSettings(
     val edgeHistorySwipe: Boolean = true,
     val pullToRefresh: Boolean = true,
     val doubleTapAction: DoubleTapAction = DoubleTapAction.MINIMIZE,
-    val collapseToolbarOnScroll: Boolean = true,
+    @SerialName("collapseToolbarOnScroll") val collapseAddressBarOnScroll: Boolean = true,
     // Tabs
     val maxTabs: Int = MAX_TABS,
     /** Background tabs untouched for this many minutes give up their memory; 0 never does. */
@@ -197,6 +249,10 @@ data class BrowserSettings(
     // Downloads
     val downloadTreeUri: String? = null,
     val confirmDownloads: Boolean = true,
+    /** 2X mode: split downloads into parallel byte ranges (see DownloadController). */
+    val fastDownloads: Boolean = false,
+    /** Which shortcuts the Toolbar (3-dots) menu shows; all by default. */
+    val toolbarShortcuts: Set<ToolbarShortcut> = ToolbarShortcut.entries.toSet(),
     // Media
     val autoPictureInPicture: Boolean = true,
     val backgroundPlayback: Boolean = false,
@@ -223,19 +279,19 @@ data class BrowserSettings(
     val glass: GlassSettings get() = savedGlass ?: previewOneGlass()
 
     /** Until changed, follows the layout chosen in 0.1.0-preview.1. */
-    val toolbar: ToolbarSettings
-        get() = savedToolbar ?: ToolbarSettings(
-            style = when (toolbarLayout) {
-                ToolbarLayout.EXPANDED -> ToolbarStyle.EXPANDED
-                ToolbarLayout.TOP_BAR, ToolbarLayout.BOTTOM_BAR -> ToolbarStyle.BAR
-                ToolbarLayout.SPLIT -> ToolbarStyle.SPLIT
-                ToolbarLayout.COMPACT_PILL, ToolbarLayout.IMMERSIVE -> ToolbarStyle.ISLANDS
+    val addressBar: AddressBarSettings
+        get() = savedAddressBar ?: AddressBarSettings(
+            style = when (addressBarLayout) {
+                AddressBarLayout.EXPANDED -> AddressBarStyle.EXPANDED
+                AddressBarLayout.TOP_BAR, AddressBarLayout.BOTTOM_BAR -> AddressBarStyle.BAR
+                AddressBarLayout.SPLIT -> AddressBarStyle.SPLIT
+                AddressBarLayout.COMPACT_PILL, AddressBarLayout.IMMERSIVE -> AddressBarStyle.ISLANDS
             },
-            position = if (toolbarLayout == ToolbarLayout.TOP_BAR) PillPosition.TOP else PillPosition.BOTTOM,
-            hideWhenScrolling = toolbarLayout == ToolbarLayout.IMMERSIVE,
+            position = if (addressBarLayout == AddressBarLayout.TOP_BAR) PillPosition.TOP else PillPosition.BOTTOM,
+            hideWhenScrolling = addressBarLayout == AddressBarLayout.IMMERSIVE,
         )
 
-    /** The tab bar, apart from the toolbar: off until asked for. */
+    /** The tab bar, apart from the addressBar: off until asked for. */
     val tabBar: TabBarSettings get() = savedTabBar ?: TabBarSettings()
 
     /** The profile being browsed; the built-in one when the stored id is unknown. */
@@ -246,7 +302,7 @@ data class BrowserSettings(
 
     fun withGlass(transform: (GlassSettings) -> GlassSettings) = copy(savedGlass = transform(glass).sanitized())
 
-    fun withToolbar(transform: (ToolbarSettings) -> ToolbarSettings) = copy(savedToolbar = transform(toolbar).sanitized())
+    fun withAddressBar(transform: (AddressBarSettings) -> AddressBarSettings) = copy(savedAddressBar = transform(addressBar).sanitized())
 
     fun withTabBar(transform: (TabBarSettings) -> TabBarSettings) = copy(savedTabBar = transform(tabBar).sanitized())
 
@@ -254,7 +310,7 @@ data class BrowserSettings(
 
     fun withPreset(preset: LookPreset) = copy(
         savedGlass = preset.glass.sanitized(),
-        savedToolbar = preset.toolbar.sanitized(),
+        savedAddressBar = preset.addressBar.sanitized(),
         savedMotion = preset.motion.sanitized(),
     )
 

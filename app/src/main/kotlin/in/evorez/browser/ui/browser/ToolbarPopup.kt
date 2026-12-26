@@ -8,6 +8,24 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -58,6 +76,8 @@ import `in`.evorez.browser.design.Glyph
 import `in`.evorez.browser.design.Glyphs
 import `in`.evorez.browser.design.LocalCardColor
 import `in`.evorez.browser.dns.DnsProfiles
+import `in`.evorez.browser.model.ThemeId
+import `in`.evorez.browser.model.ToolbarShortcut
 import `in`.evorez.browser.navigation.UrlDisplay
 import `in`.evorez.browser.ui.Screen
 import `in`.evorez.browser.ui.app
@@ -65,12 +85,12 @@ import `in`.evorez.browser.ui.settingsState
 import `in`.evorez.browser.ui.shareText
 
 /**
- * The 3-dots menu as a small glass popup hanging from the button's corner, in the
+ * The Toolbar (the 3-dots menu) as a small glass popup hanging from the button's corner, in the
  * manner of Via Browser: a scrollable column of icon-and-label rows with thin
  * dividers, scaling in from the button. Tapping outside, or Back, closes it.
  */
 @Composable
-fun BrowserMenuPopup(
+fun ToolbarPopup(
     onDismiss: () -> Unit,
     onFind: () -> Unit,
     onSite: () -> Unit,
@@ -82,6 +102,8 @@ fun BrowserMenuPopup(
     val scope = app
     val vm = scope.vm
     val settings = settingsState()
+    val shownShortcuts = settings.toolbarShortcuts
+    val systemDarkNow = isSystemInDarkTheme()
     val tabs by vm.tabs.collectAsStateWithLifecycle()
     val page by vm.page.collectAsStateWithLifecycle()
     val session by vm.session.collectAsStateWithLifecycle()
@@ -224,51 +246,51 @@ fun BrowserMenuPopup(
                             open(Screen.Settings("privacy"))
                         }
                     } else {
-                        row("New tab", Glyphs.Plus) { act { vm.newTab(private = false) } }
-                        row("New incognito tab", Glyphs.Private) { act { vm.newTab(private = true) } }
-                        row("Bookmarks", Glyphs.Bookmark) { open(Screen.Bookmarks) }
-                        row("History", Glyphs.Clock) { open(Screen.History) }
-                        row("Downloads", Glyphs.Download) { open(Screen.Downloads) }
+                        if (ToolbarShortcut.NEW_TAB in shownShortcuts) row("New tab", Glyphs.Plus) { act { vm.newTab(private = false) } }
+                        if (ToolbarShortcut.NEW_INCOGNITO_TAB in shownShortcuts) row("New incognito tab", Glyphs.Private) { act { vm.newTab(private = true) } }
+                        if (ToolbarShortcut.BOOKMARKS in shownShortcuts) row("Bookmarks", Glyphs.Bookmark) { open(Screen.Bookmarks) }
+                        if (ToolbarShortcut.HISTORY in shownShortcuts) row("History", Glyphs.Clock) { open(Screen.History) }
+                        if (ToolbarShortcut.DOWNLOADS in shownShortcuts) row("Downloads", Glyphs.Download) { open(Screen.Downloads) }
                         if (onPage) {
-                            row("Find in page", Glyphs.FindInPage) { act { onFind() } }
-                            row(
+                            if (ToolbarShortcut.FIND_IN_PAGE in shownShortcuts) row("Find in page", Glyphs.FindInPage) { act { onFind() } }
+                            if (ToolbarShortcut.BOOKMARK_PAGE in shownShortcuts) row(
                                 if (bookmarked) "Remove bookmark" else "Add to bookmarks",
                                 if (bookmarked) Glyphs.BookmarkFilled else Glyphs.Bookmark,
                                 description = if (bookmarked) "Remove bookmark" else "Bookmark this page",
                             ) { vm.toggleBookmark() }
-                            row("Share page", Glyphs.Share) { act { scope.activity.shareText(url, page.title) } }
+                            if (ToolbarShortcut.SHARE_PAGE in shownShortcuts) row("Share page", Glyphs.Share) { act { scope.activity.shareText(url, page.title) } }
                         }
-                        row("Desktop site", Glyphs.Desktop, checked = tab?.desktopMode == true, enabled = onPage) {
+                        if (ToolbarShortcut.DESKTOP_SITE in shownShortcuts) row("Desktop site", Glyphs.Desktop, checked = tab?.desktopMode == true, enabled = onPage) {
                             vm.toggleDesktopMode()
                         }
-                        row("Dark mode", Glyphs.Moon, checked = settings.websiteDarkMode) {
-                            vm.setDarkMode(!settings.websiteDarkMode)
+                        if (ToolbarShortcut.DARK_MODE in shownShortcuts) {
+                            ThemeSlider(settings.theme) { chosen -> vm.setTheme(chosen, systemDarkNow) }
                         }
-                        row("Private DNS", Glyphs.Server, value = dnsName, chevron = true) { dnsOpen = true }
+                        if (ToolbarShortcut.PRIVATE_DNS in shownShortcuts) row("Private DNS", Glyphs.Server, value = dnsName, chevron = true) { dnsOpen = true }
 
                         row("Settings", Glyphs.Settings) { open(Screen.Settings()) }
-                        row("All tabs", Glyphs.Tabs, value = tabs.visibleTabs.size.toString()) {
+                        if (ToolbarShortcut.ALL_TABS in shownShortcuts) row("All tabs", Glyphs.Tabs, value = tabs.visibleTabs.size.toString()) {
                             vm.captureThumbnail()
                             open(Screen.Tabs)
                         }
-                        row("Reading list", Glyphs.Reader) { open(Screen.ReadingList) }
+                        if (ToolbarShortcut.READING_LIST in shownShortcuts) row("Reading list", Glyphs.Reader) { open(Screen.ReadingList) }
                         if (onPage) {
                             val readable = tab != null && vm.readerAvailable[tab.id] == true
-                            row("Reload", Glyphs.Reload) { act { vm.reload() } }
-                            row("Forward", Glyphs.Forward, enabled = page.canGoForward) { act { vm.goForward() } }
-                            row(
+                            if (ToolbarShortcut.RELOAD in shownShortcuts) row("Reload", Glyphs.Reload) { act { vm.reload() } }
+                            if (ToolbarShortcut.FORWARD in shownShortcuts) row("Forward", Glyphs.Forward, enabled = page.canGoForward) { act { vm.goForward() } }
+                            if (ToolbarShortcut.READER_VIEW in shownShortcuts) row(
                                 "Reader view", Glyphs.TextSize, enabled = readable,
                                 subtitle = if (readable) null else "No article found on this page",
                             ) { open(Screen.Reader()) }
-                            row("Site settings", Glyphs.Sliders) { act { onSite() } }
-                            row("Add to Home screen", Glyphs.AddToHome) {
+                            if (ToolbarShortcut.SITE_SETTINGS in shownShortcuts) row("Site settings", Glyphs.Sliders) { act { onSite() } }
+                            if (ToolbarShortcut.ADD_TO_HOME in shownShortcuts) row("Add to Home screen", Glyphs.AddToHome) {
                                 act {
                                     if (!pinShortcut(scope.activity, url, page.title)) {
                                         vm.message = UiMessage("Your launcher doesn't support shortcuts")
                                     }
                                 }
                             }
-                            row("Print or save as PDF", Glyphs.Print) {
+                            if (ToolbarShortcut.PRINT in shownShortcuts) row("Print or save as PDF", Glyphs.Print) {
                                 act {
                                     val current = session
                                     if (current == null || !printPage(scope.activity, current, page.title)) {
@@ -276,7 +298,7 @@ fun BrowserMenuPopup(
                                     }
                                 }
                             }
-                            row("Save page for offline", Glyphs.Save, subtitle = "A web archive in your Downloads folder") {
+                            if (ToolbarShortcut.SAVE_OFFLINE in shownShortcuts) row("Save page for offline", Glyphs.Save, subtitle = "A web archive in your Downloads folder") {
                                 act {
                                     session?.let { current ->
                                         savePageArchive(scope.activity, scope.container, current, url, page.title) {
@@ -285,9 +307,9 @@ fun BrowserMenuPopup(
                                     }
                                 }
                             }
-                            row("Show QR code", Glyphs.QrCode) { qr = true }
+                            if (ToolbarShortcut.QR_CODE in shownShortcuts) row("Show QR code", Glyphs.QrCode) { qr = true }
                         }
-                        row("Privacy dashboard", Glyphs.ShieldCheck) { open(Screen.Privacy) }
+                        if (ToolbarShortcut.PRIVACY_DASHBOARD in shownShortcuts) row("Privacy dashboard", Glyphs.ShieldCheck) { open(Screen.Privacy) }
                         row("Exit", Glyphs.External, showDivider = false) {
                             vm.closeAll(private = false)
                             vm.closeAll(private = true)
@@ -300,6 +322,88 @@ fun BrowserMenuPopup(
         }
         if (qr) QrDialog(url) { qr = false }
     }
+}
+
+/**
+ * The appearance slider: a glass pill whose bubbly thumb slides between Light (sun),
+ * System (sun over moon) and AMOLED dark (moon). No caption — the pictures say it.
+ */
+@Composable
+private fun ThemeSlider(selected: ThemeId, onSelect: (ThemeId) -> Unit) {
+    val order = listOf(ThemeId.LIGHT, ThemeId.SYSTEM, ThemeId.OBSIDIAN)
+    val descriptions = mapOf(
+        ThemeId.LIGHT to "Light mode",
+        ThemeId.SYSTEM to "System",
+        ThemeId.OBSIDIAN to "Dark mode",
+    )
+    val index = order.indexOf(selected).coerceAtLeast(0)
+    val transition = rememberInfiniteTransition(label = "bubbles")
+    val floatPhase by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(2600, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "bubbleFloat",
+    )
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
+        val segW = maxWidth / 3
+        val thumbX by animateDpAsState(segW * index, spring(dampingRatio = 0.55f, stiffness = 300f), label = "themeThumb")
+        // The glass track.
+        Box(
+            Modifier.fillMaxWidth().height(48.dp)
+                .clip(RoundedCornerShape(24.dp))
+                .background(Evo.colors.surfaceRaised.copy(alpha = 0.45f))
+                .border(1.dp, Evo.colors.separator.copy(alpha = 0.45f), RoundedCornerShape(24.dp)),
+        )
+        // The sliding thumb: frosted glass with water bubbles floating inside.
+        Box(
+            Modifier.offset(x = thumbX + 3.dp, y = 4.dp)
+                .width(segW - 6.dp)
+                .height(40.dp)
+                .clip(RoundedCornerShape(20.dp))
+                .background(Brush.linearGradient(listOf(Color.White.copy(alpha = 0.75f), Color.White.copy(alpha = 0.25f))))
+                .border(1.dp, Color.White.copy(alpha = 0.65f), RoundedCornerShape(20.dp)),
+        ) {
+            // Gloss along the top.
+            Box(
+                Modifier.align(Alignment.TopCenter).padding(top = 3.dp)
+                    .width(segW * 0.55f).height(8.dp).clip(RoundedCornerShape(4.dp))
+                    .background(Color.White.copy(alpha = 0.55f)),
+            )
+            Bubble(Modifier.align(Alignment.BottomStart).offset(x = 12.dp, y = (-6f - floatPhase * 5f).dp), 11.dp)
+            Bubble(Modifier.align(Alignment.BottomEnd).offset(x = (-16).dp, y = (-14f + floatPhase * 6f).dp), 7.dp)
+            Bubble(Modifier.align(Alignment.TopEnd).offset(x = (-26).dp, y = (10f + floatPhase * 3f).dp), 5.dp)
+        }
+        Row(Modifier.fillMaxWidth().height(48.dp).selectableGroup()) {
+            order.forEach { theme ->
+                val chosen = theme == selected
+                val tint = if (chosen) Evo.colors.accent else Evo.colors.textMuted
+                Box(
+                    Modifier.weight(1f).fillMaxHeight()
+                        .selectable(chosen, role = Role.RadioButton) { onSelect(theme) }
+                        .semantics { contentDescription = descriptions.getValue(theme) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    when (theme) {
+                        ThemeId.LIGHT -> EvoIcon(Glyphs.Sun, null, tint = tint, size = 21.dp)
+                        ThemeId.OBSIDIAN -> EvoIcon(Glyphs.Moon, null, tint = tint, size = 21.dp)
+                        ThemeId.SYSTEM -> Box(Modifier.size(26.dp)) {
+                            EvoIcon(Glyphs.Moon, null, tint = tint, size = 19.dp, modifier = Modifier.align(Alignment.BottomStart))
+                            EvoIcon(Glyphs.Sun, null, tint = tint, size = 13.dp, modifier = Modifier.align(Alignment.TopEnd))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Bubble(modifier: Modifier, size: Dp) {
+    Box(
+        modifier.size(size).clip(CircleShape)
+            .background(Color.White.copy(alpha = 0.35f))
+            .border(1.dp, Color.White.copy(alpha = 0.8f), CircleShape),
+    )
 }
 
 /** A card with a symbol over its name, for what is done most. */

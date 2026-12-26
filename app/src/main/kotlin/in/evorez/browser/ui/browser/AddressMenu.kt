@@ -58,7 +58,7 @@ internal fun AddressMenu(url: String, onDismiss: () -> Unit) {
             dismiss()
         })
         if (url.isNotEmpty() && !vm.toolbarMinimized) {
-            ListRow("Shrink the toolbar to a dot", glyph = Glyphs.Pin, onClick = {
+            ListRow("Shrink the address bar to a dot", glyph = Glyphs.Pin, onClick = {
                 vm.toolbarMinimized = true
                 dismiss()
             })

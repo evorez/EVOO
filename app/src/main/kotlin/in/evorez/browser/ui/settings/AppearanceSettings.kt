@@ -107,21 +107,21 @@ import `in`.evorez.browser.model.TabOverviewStyle
 import `in`.evorez.browser.model.TabBarPosition
 import `in`.evorez.browser.model.TabBarSettings
 import `in`.evorez.browser.model.ThemeId
-import `in`.evorez.browser.model.ToolbarRanges
-import `in`.evorez.browser.model.ToolbarSettings
-import `in`.evorez.browser.model.ToolbarStyle
+import `in`.evorez.browser.model.AddressBarRanges
+import `in`.evorez.browser.model.AddressBarSettings
+import `in`.evorez.browser.model.AddressBarStyle
 import `in`.evorez.browser.model.TypographyStyle
 import `in`.evorez.browser.model.UiDensity
 import `in`.evorez.browser.ui.app
 import `in`.evorez.browser.ui.browser.AddressBand
 import `in`.evorez.browser.ui.browser.EdgeBar
-import `in`.evorez.browser.ui.browser.GlassToolbar
+import `in`.evorez.browser.ui.browser.GlassAddressBar
 import `in`.evorez.browser.ui.browser.FloatingTabBar
 import `in`.evorez.browser.ui.browser.TabBarTab
-import `in`.evorez.browser.ui.browser.ToolbarActions
-import `in`.evorez.browser.ui.browser.ToolbarMover
-import `in`.evorez.browser.ui.browser.ToolbarState
-import `in`.evorez.browser.ui.browser.ToolbarSwipe
+import `in`.evorez.browser.ui.browser.AddressBarActions
+import `in`.evorez.browser.ui.browser.AddressBarMover
+import `in`.evorez.browser.ui.browser.AddressBarState
+import `in`.evorez.browser.ui.browser.AddressBarSwipe
 import `in`.evorez.browser.ui.browser.homeBackdrop
 import `in`.evorez.browser.ui.browser.nearTop
 import java.io.File
@@ -132,14 +132,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** Appearance, with the toolbar previewed above the controls as they change. */
+/** Appearance, with the addressBar previewed above the controls as they change. */
 @Composable
 internal fun AppearancePage(settings: BrowserSettings, update: Update) {
     // What a slider shows while it is dragged; saving replaces it.
     var draft by remember { mutableStateOf<BrowserSettings?>(null) }
     LaunchedEffect(settings) { draft = null }
     Column(Modifier.fillMaxSize()) {
-        ToolbarPreview(draft ?: settings)
+        AddressBarPreview(draft ?: settings)
         GroupedList(Modifier.weight(1f).verticalScroll(rememberScrollState()).navigationBarsPadding()) {
             val preview: Preview = { change -> draft = change(settings) }
             ThemeSection(settings, update)
@@ -212,7 +212,7 @@ private fun LookSection(settings: BrowserSettings, update: Update) {
     settings.userPresets.forEach { preset ->
         ListRow(
             preset.name,
-            subtitle = "Glass, toolbar and motion",
+            subtitle = "Glass, address bar and motion",
             glyph = Glyphs.Layers,
             onClick = { update { it.withPreset(preset) } },
             trailing = {
@@ -232,7 +232,7 @@ private fun LookSection(settings: BrowserSettings, update: Update) {
             onConfirm = {
                 val title = name.trim().ifEmpty { "My look" }.take(40)
                 update {
-                    val saved = LookPreset(UUID.randomUUID().toString(), title, it.glass, it.toolbar, it.motion)
+                    val saved = LookPreset(UUID.randomUUID().toString(), title, it.glass, it.addressBar, it.motion)
                     it.copy(userPresets = (it.userPresets + saved).takeLast(MAX_SAVED_LOOKS))
                 }
                 naming = false
@@ -246,7 +246,15 @@ private fun LookSection(settings: BrowserSettings, update: Update) {
 @Composable
 private fun ThemeSection(settings: BrowserSettings, update: Update) {
     SectionHeader("Theme")
-    ThemePicker(settings.theme, settings.accent) { theme -> update { it.copy(theme = theme) } }
+    val systemDark = isSystemInDarkTheme()
+    ThemePicker(settings.theme, settings.accent) { theme ->
+        val dark = when (theme) {
+            ThemeId.OBSIDIAN -> true
+            ThemeId.LIGHT -> false
+            ThemeId.SYSTEM -> systemDark
+        }
+        update { it.copy(theme = theme, websiteDarkMode = dark) }
+    }
     AccentRow(
         settings.accent, settings.customAccent,
         onSelect = { accent -> update { it.copy(accent = accent, customAccent = null) } },
@@ -257,7 +265,7 @@ private fun ThemeSection(settings: BrowserSettings, update: Update) {
     // How web pages themselves are darkened belongs with the theme, not with page sizing.
     val darkening = app.container.engine.capabilities.algorithmicDarkening
     SwitchRow(
-        "Darken light websites", settings.websiteDarkMode && darkening, { on -> update { it.copy(websiteDarkMode = on) } },
+        "Darken light websites", settings.websiteDarkMode && darkening, { on -> update { it.copy(websiteDarkMode = on, theme = if (on) ThemeId.OBSIDIAN else ThemeId.LIGHT) } },
         subtitle = if (darkening) "Applies in dark themes; sites with their own dark style use it" else "Not supported by this WebView version",
         enabled = darkening,
     )
@@ -274,7 +282,7 @@ private fun GlassSection(settings: BrowserSettings, update: Update, preview: Pre
         when {
             Build.VERSION.SDK_INT < 31 -> "Blur needs Android 12 and refraction Android 13; on this device glass is drawn with a tint."
             Build.VERSION.SDK_INT < 33 -> "Blur, saturation and tint work on this device. Refraction needs Android 13."
-            else -> "Applies to the floating toolbar, its panel, menus and messages."
+            else -> "Applies to the floating address bar, its panel, menus and messages."
         },
     )
     LiveSlider("Transparency", glass.transparency, GlassRanges.transparency, ::percentText, preview, update, glassOf { copy(transparency = it) })
@@ -325,22 +333,22 @@ private fun TintRow(current: GlassTint, onSelect: (GlassTint) -> Unit) {
 
 @Composable
 private fun ToolbarSection(settings: BrowserSettings, update: Update, preview: Preview) {
-    val look = settings.toolbar
-    fun set(change: ToolbarSettings.() -> ToolbarSettings) = update { it.withToolbar { t -> t.change() } }
-    fun toolbarOf(change: ToolbarSettings.(Int) -> ToolbarSettings): BrowserSettings.(Int) -> BrowserSettings =
-        { value -> withToolbar { it.change(value) } }
-    val pill = look.style != ToolbarStyle.BAR
+    val look = settings.addressBar
+    fun set(change: AddressBarSettings.() -> AddressBarSettings) = update { it.withAddressBar { t -> t.change() } }
+    fun addressBarOf(change: AddressBarSettings.(Int) -> AddressBarSettings): BrowserSettings.(Int) -> BrowserSettings =
+        { value -> withAddressBar { it.change(value) } }
+    val pill = look.style != AddressBarStyle.BAR
 
-    SectionHeader("Toolbar")
-    ChoiceRow("Style", ToolbarStyle.entries, look.style, { it.label() }) { chosen -> set { copy(style = chosen) } }
-    if (look.style != ToolbarStyle.SPLIT) {
+    SectionHeader("Address bar")
+    ChoiceRow("Style", AddressBarStyle.entries, look.style, { it.label() }) { chosen -> set { copy(style = chosen) } }
+    if (look.style != AddressBarStyle.SPLIT) {
         PositionRow(look) { chosen -> set { copy(position = chosen) } }
     }
     SwitchRow(
         "Bookmark star", look.showBookmarkStar, { on -> set { copy(showBookmarkStar = on) } },
-        subtitle = "Beside the address; on narrow toolbars it takes the place of Reload",
+        subtitle = "Beside the address; on narrow address bars it takes the place of Reload",
     )
-    if (look.style == ToolbarStyle.ISLANDS) {
+    if (look.style == AddressBarStyle.ISLANDS) {
         SwitchRow(
             "Privacy shield", look.showPrivacyShield, { on -> set { copy(showPrivacyShield = on) } },
             subtitle = "The shield with the app emblem opens the privacy dashboard; off shows Back instead",
@@ -348,20 +356,20 @@ private fun ToolbarSection(settings: BrowserSettings, update: Update, preview: P
     }
     SwitchRow("Page load time", look.showLoadTime, { on -> set { copy(showLoadTime = on) } })
     ChoiceRow("Buttons", PillContent.entries, look.content, { it.label() }) { chosen -> set { copy(content = chosen) } }
-    LiveSlider("Height", look.height, ToolbarRanges.height, ::dpText, preview, update, toolbarOf { copy(height = it) })
+    LiveSlider("Height", look.height, AddressBarRanges.height, ::dpText, preview, update, addressBarOf { copy(height = it) })
     if (pill) {
-        LiveSlider("Width", look.widthPercent, ToolbarRanges.widthPercent, ::percentText, preview, update, toolbarOf { copy(widthPercent = it) })
+        LiveSlider("Width", look.widthPercent, AddressBarRanges.widthPercent, ::percentText, preview, update, addressBarOf { copy(widthPercent = it) })
         if (look.widthPercent < 100) {
             ChoiceRow("Alignment", PillAlignment.entries, look.alignment, { it.label() }) { chosen -> set { copy(alignment = chosen) } }
         }
-        LiveSlider("Side margin", look.sideMargin, ToolbarRanges.sideMargin, ::dpText, preview, update, toolbarOf { copy(sideMargin = it) })
-        LiveSlider("Gap from the edge", look.edgeGap, ToolbarRanges.edgeGap, ::dpText, preview, update, toolbarOf { copy(edgeGap = it) })
+        LiveSlider("Side margin", look.sideMargin, AddressBarRanges.sideMargin, ::dpText, preview, update, addressBarOf { copy(sideMargin = it) })
+        LiveSlider("Gap from the edge", look.edgeGap, AddressBarRanges.edgeGap, ::dpText, preview, update, addressBarOf { copy(edgeGap = it) })
     }
-    LiveSlider("Icon size", look.iconSize, ToolbarRanges.iconSize, ::dpText, preview, update, toolbarOf { copy(iconSize = it) })
-    LiveSlider("Button spacing", look.spacing, ToolbarRanges.spacing, ::dpText, preview, update, toolbarOf { copy(spacing = it) })
+    LiveSlider("Icon size", look.iconSize, AddressBarRanges.iconSize, ::dpText, preview, update, addressBarOf { copy(iconSize = it) })
+    LiveSlider("Button spacing", look.spacing, AddressBarRanges.spacing, ::dpText, preview, update, addressBarOf { copy(spacing = it) })
 
-    SwitchRow("Collapse while scrolling", settings.collapseToolbarOnScroll, { on -> update { it.copy(collapseToolbarOnScroll = on) } })
-    if (settings.collapseToolbarOnScroll) {
+    SwitchRow("Collapse while scrolling", settings.collapseAddressBarOnScroll, { on -> update { it.copy(collapseAddressBarOnScroll = on) } })
+    if (settings.collapseAddressBarOnScroll) {
         SwitchRow(
             "Hide completely while reading", look.hideWhenScrolling, { on -> set { copy(hideWhenScrolling = on) } },
             subtitle = "Instead of shrinking to the site name",
@@ -371,15 +379,15 @@ private fun ToolbarSection(settings: BrowserSettings, update: Update, preview: P
     if (pill) {
         SwitchRow(
             "Float over page bars", look.floatOverPageBars, { on -> set { copy(floatOverPageBars = on) } },
-            subtitle = "Otherwise the toolbar sits beside a page's own fixed bars",
+            subtitle = "Otherwise the addressBar sits beside a page's own fixed bars",
         )
     }
     SwitchRow(
         "Page panel", look.dragToExpand, { on -> set { copy(dragToExpand = on) } },
-        subtitle = "Drag the toolbar away from its edge for page actions and open tabs",
+        subtitle = "Drag the addressBar away from its edge for page actions and open tabs",
     )
-    ListRow("Reset toolbar", titleColor = Evo.colors.accent, onClick = { update { it.copy(savedToolbar = ToolbarSettings()) } })
-    if (look.isMovable) Note("Hold the address and drag to move the toolbar anywhere. Dropped at the top or bottom, it docks there.")
+    ListRow("Reset address bar", titleColor = Evo.colors.accent, onClick = { update { it.copy(savedAddressBar = AddressBarSettings()) } })
+    if (look.isMovable) Note("Hold the address and drag to move the addressBar anywhere. Dropped at the top or bottom, it docks there.")
 }
 
 @Composable
@@ -415,9 +423,9 @@ private fun OtherSections(settings: BrowserSettings, update: Update) {
     SwitchRow("Always allow zoom", settings.forceEnableZoom, { on -> update { it.copy(forceEnableZoom = on) } }, subtitle = "Even on pages that disable it")
 }
 
-/** The toolbar over a busy page, drawn with the settings being edited. */
+/** The addressBar over a busy page, drawn with the settings being edited. */
 @Composable
-internal fun ToolbarPreview(settings: BrowserSettings) {
+internal fun AddressBarPreview(settings: BrowserSettings) {
     val colors = Evo.colors
     val glass = glassStyle(
         settings.glass,
@@ -429,40 +437,40 @@ internal fun ToolbarPreview(settings: BrowserSettings) {
         adaptiveTint = settings.adaptiveTint,
     )
     val backdrop = rememberBackdrop()
-    val look = settings.toolbar
-    val state = ToolbarState(
+    val look = settings.addressBar
+    val state = AddressBarState(
         label = "evorez.in", security = SecurityLevel.SECURE, loading = false, blocked = 7, blockingEnabled = true,
         tabCount = 3, private = false, canGoBack = true, canGoForward = false, onNewTabPage = false, handMode = settings.handMode,
-        loadMillis = 480L.takeIf { settings.toolbar.showLoadTime }, bookmarked = true.takeIf { settings.toolbar.showBookmarkStar },
+        loadMillis = 480L.takeIf { settings.addressBar.showLoadTime }, bookmarked = true.takeIf { settings.addressBar.showBookmarkStar },
         tabBarTabs = listOf(
             TabBarTab("preview-github", "https://github.com", "GitHub", active = true),
             TabBarTab("preview-arena", "https://arena.ai", "Arena AI", active = false),
             TabBarTab("preview-example", "https://example.com", "Example", active = false),
         ),
     )
-    val previewMover = remember { ToolbarMover() }
+    val previewMover = remember { AddressBarMover() }
     CompositionLocalProvider(LocalGlass provides glass) {
         Box(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).height(196.dp)
                 .clip(RoundedCornerShape(glass.corner(24.dp)))
-                .clearAndSetSemantics { contentDescription = "Toolbar preview" },
+                .clearAndSetSemantics { contentDescription = "Address bar preview" },
         ) {
             MockPage(Modifier.fillMaxSize().backdropSource(backdrop))
-            val top = look.nearTop() && look.style != ToolbarStyle.SPLIT
+            val top = look.nearTop() && look.style != AddressBarStyle.SPLIT
             val edge = if (top) Alignment.TopCenter else Alignment.BottomCenter
-            if (look.style == ToolbarStyle.BAR) {
+            if (look.style == AddressBarStyle.BAR) {
                 EdgeBar(state, previewActions, look, colors.surface, collapsed = false, onExpand = {}, modifier = Modifier.align(edge))
             } else {
-                if (look.style == ToolbarStyle.SPLIT) {
+                if (look.style == AddressBarStyle.SPLIT) {
                     AddressBand(state, previewActions, colors.surface, Modifier.align(Alignment.TopCenter))
                 }
-                GlassToolbar(
+                GlassAddressBar(
                     state, previewActions, look, collapse = { 0f }, onExpand = {},
                     modifier = Modifier.align(edge).padding(vertical = look.edgeGap.dp),
                     backdrop = backdrop.takeIf { glassSamples() }, floating = true,
                 )
             }
-            // The tab bar previews alongside the toolbar, on its own edge.
+            // The tab bar previews alongside the addressBar, on its own edge.
             if (settings.tabBar.enabled) {
                 FloatingTabBar(state, previewActions, settings.tabBar, previewMover, backdrop.takeIf { glassSamples() }, tint = null)
             }
@@ -470,7 +478,7 @@ internal fun ToolbarPreview(settings: BrowserSettings) {
     }
 }
 
-/** The tab bar's own card, apart from the toolbar above: it comes and goes without touching the address pill. */
+/** The tab bar's own card, apart from the addressBar above: it comes and goes without touching the address pill. */
 @Composable
 private fun TabBarSection(settings: BrowserSettings, update: Update, preview: Preview) {
     val tabBar = settings.tabBar
@@ -481,19 +489,19 @@ private fun TabBarSection(settings: BrowserSettings, update: Update, preview: Pr
     SectionHeader("Tab bar")
     SwitchRow(
         "Show tab bar", tabBar.enabled, { on -> set { copy(enabled = on) } },
-        subtitle = "The open tabs in their own glass pill, apart from the toolbar — any toolbar style keeps its address pill while this is on",
+        subtitle = "The open tabs in their own glass pill, apart from the addressBar — any addressBar style keeps its address pill while this is on",
     )
     if (tabBar.enabled) {
         ChoiceRow("Tab bar position", TabBarPosition.entries, tabBar.position, { it.label() }) { chosen -> set { copy(position = chosen) } }
-        LiveSlider("Tab bar height", tabBar.height, ToolbarRanges.height, ::dpText, preview, update, tabBarOf { copy(height = it) })
+        LiveSlider("Tab bar height", tabBar.height, AddressBarRanges.height, ::dpText, preview, update, tabBarOf { copy(height = it) })
         Note("Hold the tab bar — by a tab, say — and drag to move it to any edge; it docks wherever you drop it. Tap a tab to switch to it, × to close it, + for a new tab.")
     }
 }
 
-private val previewActions = ToolbarActions(
+private val previewActions = AddressBarActions(
     edit = {}, site = {}, reload = {}, stop = {}, back = {}, forward = {}, history = {}, tabs = {}, newTab = {}, menu = {},
     doubleTap = null,
-    swipe = object : ToolbarSwipe {
+    swipe = object : AddressBarSwipe {
         override fun onDrag(x: Float, y: Float) = Unit
         override fun onRelease(x: Float, y: Float, velocityX: Float, velocityY: Float) = Unit
         override fun onCancel() = Unit
@@ -556,7 +564,7 @@ internal fun RadioMark(chosen: Boolean) {
 @Composable
 private fun ThemeThumbnail(theme: ThemeId, accent: AccentColor, systemDark: Boolean) {
     // The themes that follow the system show both of their sides.
-    val follows = theme == ThemeId.LIQUID_GLASS || theme == ThemeId.SYSTEM
+    val follows = theme == ThemeId.SYSTEM
     val first = EvoPalette.colors(theme, accent, systemDark = if (follows) false else systemDark, highContrast = false)
     val second = if (follows) EvoPalette.colors(theme, accent, systemDark = true, highContrast = false) else first
     val outline = Evo.colors.outline
@@ -603,7 +611,7 @@ private fun BackdropPicker(selected: HomeBackdrop, photo: Boolean, onSelect: (Ho
 
 /** Only the pill styles can rest away from the edges. */
 @Composable
-internal fun PositionRow(look: ToolbarSettings, onSelect: (PillPosition) -> Unit) {
+internal fun PositionRow(look: AddressBarSettings, onSelect: (PillPosition) -> Unit) {
     val options = PillPosition.entries.filter { it != PillPosition.FREE || look.isMovable }
     ChoiceRow("Position", options, look.position.takeIf { it in options } ?: PillPosition.BOTTOM, { it.label() }, onSelect)
 }
@@ -792,16 +800,16 @@ internal fun HomeSettings(settings: BrowserSettings, update: Update) {
 
 @Composable
 internal fun GestureSettings(settings: BrowserSettings, update: Update) {
-    SectionHeader("Toolbar gestures")
+    SectionHeader("Address bar gestures")
     SwitchRow("Swipe sideways to switch tabs", settings.swipeTabs, { on -> update { it.copy(swipeTabs = on) } })
     SwitchRow(
         "Swipe up for all tabs", settings.swipeUpOverview, { on -> update { it.copy(swipeUpOverview = on) } },
-        subtitle = if (settings.toolbar.dragToExpand) "A long swipe; a short one opens the page panel" else null,
+        subtitle = if (settings.addressBar.dragToExpand) "A long swipe; a short one opens the page panel" else null,
     )
-    SwitchRow("Swipe down to hide the toolbar", settings.swipeDownCollapse, { on -> update { it.copy(swipeDownCollapse = on) } })
+    SwitchRow("Swipe down to hide the addressBar", settings.swipeDownCollapse, { on -> update { it.copy(swipeDownCollapse = on) } })
     ChoiceRow("Double tap", DoubleTapAction.entries, settings.doubleTapAction, { it.label() }) { action -> update { it.copy(doubleTapAction = action) } }
-    if (settings.toolbar.isFree) Note("A toolbar away from the edges moves when you drag it, so swiping up and down waits until it docks.")
-    else if (settings.toolbar.position == PillPosition.TOP) Note("With the toolbar at the top, swipe the other way.")
+    if (settings.addressBar.isFree) Note("A addressBar away from the edges moves when you drag it, so swiping up and down waits until it docks.")
+    else if (settings.addressBar.position == PillPosition.TOP) Note("With the addressBar at the top, swipe the other way.")
 
     SectionHeader("Page gestures")
     SwitchRow("Pull down to refresh", settings.pullToRefresh, { on -> update { it.copy(pullToRefresh = on) } })

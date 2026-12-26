@@ -209,7 +209,7 @@ abstract class BrowserTest {
     }
 
     protected fun openMenu() {
-        tapIcon("Menu")
+        tapIcon("AddressBar")
         waitForText("Privacy dashboard")
     }
 
