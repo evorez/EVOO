@@ -211,10 +211,10 @@ class AddressBarTest : BrowserTest() {
         load("/home", "EVO test home")
         address().performTouchInput { doubleClick() }
         waitFor("the dot") { compose.onAllNodesWithTag(ADDRESS_BAR_DOT_TAG).fetchSemanticsNodes().isNotEmpty() }
-        assertTrue("The addressBar should be gone", compose.onAllNodesWithTag("addressBar").fetchSemanticsNodes().isEmpty())
+        assertTrue("The addressBar should be gone", compose.onAllNodesWithTag("toolbar").fetchSemanticsNodes().isEmpty())
         screenshot("30-dot")
         compose.onNodeWithTag(ADDRESS_BAR_DOT_TAG).performTouchInput { click() }
-        waitFor("the addressBar to come back") { compose.onAllNodesWithTag("addressBar").fetchSemanticsNodes().isNotEmpty() }
+        waitFor("the addressBar to come back") { compose.onAllNodesWithTag("toolbar").fetchSemanticsNodes().isNotEmpty() }
     }
 
     @Test
@@ -274,7 +274,7 @@ class AddressBarTest : BrowserTest() {
             waitFor("a new tab from the +") { vm.tabs.value.visibleTabs.size == before + 1 }
             screenshot("34-tab-bar")
             back()
-            waitFor("the tab bar to come back") { compose.onAllNodesWithTag("addressBar").fetchSemanticsNodes().isNotEmpty() }
+            waitFor("the tab bar to come back") { compose.onAllNodesWithTag("toolbar").fetchSemanticsNodes().isNotEmpty() }
 
             // The × on the current tab closes it.
             compose.onNodeWithContentDescription("Close tab:", substring = true).performClick()
@@ -368,7 +368,7 @@ class AddressBarTest : BrowserTest() {
 
     /** Top and bottom of the glass pill on screen. */
     private fun pillBounds(): Pair<Int, Int> {
-        val pill = compose.onNodeWithTag("addressBar").fetchSemanticsNode().boundsInWindow
+        val pill = compose.onNodeWithTag("toolbar").fetchSemanticsNode().boundsInWindow
         return pill.top.roundToInt() to pill.bottom.roundToInt()
     }
 
