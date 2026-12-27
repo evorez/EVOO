@@ -473,6 +473,7 @@ internal fun FloatingTabBar(
                     contentAlignment = if (tabBar.position == TabBarPosition.LEFT) Alignment.CenterStart else Alignment.CenterEnd,
                 ) {
                     val length = maxHeight * 0.62f
+                    val edgeMaxHeight = maxHeight
                     if (edgeOpen) {
                         TabBarSurface(
                             state, actions, tabBar, mover, backdrop, tint, vertical = true,
@@ -486,7 +487,7 @@ internal fun FloatingTabBar(
                             contentAlignment = Alignment.Center,
                         ) {
                             Box(
-                                Modifier.height(maxHeight * 0.08f).width(2.dp).clip(RoundedCornerShape(1.dp))
+                                Modifier.height(edgeMaxHeight * 0.08f).width(2.dp).clip(RoundedCornerShape(1.dp))
                                     .background(Evo.colors.accent.copy(alpha = 0.9f)),
                             )
                         }

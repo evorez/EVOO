@@ -104,7 +104,7 @@ internal fun SearchSettings(settings: BrowserSettings, update: Update) {
 
     if (adding || editing != null) {
         key(editing?.id ?: "new") {
-            AddSearchEngine(onDismiss = { adding = false; editing = null }, existing = editing) { engine ->
+            AddSearchEngine(onDismiss = { adding = false; editing = null }, onAdd = { engine ->
                 update {
                     it.copy(
                         customSearchEngines = if (it.customSearchEngines.any { e -> e.id == engine.id }) {
@@ -117,7 +117,7 @@ internal fun SearchSettings(settings: BrowserSettings, update: Update) {
                 }
                 adding = false
                 editing = null
-            }
+            }, existing = editing)
         }
     }
 }

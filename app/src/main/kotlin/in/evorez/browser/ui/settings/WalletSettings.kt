@@ -44,6 +44,7 @@ private val DAPP_SHORTCUTS = listOf(
 internal fun WalletSettings() {
     val context = LocalContext.current
     val vm = app.vm
+    val nav = app.nav
     var dapp by remember { mutableStateOf("") }
 
     fun openUrl(url: String, fail: String) {
@@ -107,7 +108,7 @@ internal fun WalletSettings() {
     DAPP_SHORTCUTS.forEach { (name, url) ->
         ListRow(name, subtitle = url, glyph = Glyphs.Globe, onClick = {
             vm.load(url)
-            app.nav.home()
+            nav.home()
         })
     }
 }
