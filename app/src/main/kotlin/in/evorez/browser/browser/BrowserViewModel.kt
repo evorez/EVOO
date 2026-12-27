@@ -177,6 +177,9 @@ class BrowserViewModel @Inject constructor(
     /** The addressBar has shrunk to a dot, and stays one until it is opened again. */
     var toolbarMinimized by mutableStateOf(false)
 
+    /** The home-screen widget asked for the search editor; consumed by the browser screen. */
+    var searchFocusRequested by mutableStateOf(false)
+
     /** What pages are asked to draw at, set by the activity from the display it is on. */
     var frameRate: Float? = null
         set(value) {
@@ -623,6 +626,30 @@ class BrowserViewModel @Inject constructor(
         captureThumbnail()
         mutableTabs.update { TabReducer.duplicate(it, id, newId(), System.currentTimeMillis()) }
         activate()
+    }
+
+    /** Opens a copy of [id] in another profile and switches to it, so the tab is usable there. */
+    fun openInProfile(id: String, profileId: String) {
+        val tab = mutableTabs.value.tab(id) ?: return
+        if (tab.isPrivate || !profilesSupported) return
+        if (settings.profiles.none { it.id == profileId }) return
+        captureThumbnail()
+        val copyId = newId()
+        mutableTabs.update { TabReducer.duplicate(it, id, copyId, System.currentTimeMillis()) }
+        mutableTabs.update { state ->
+            state.copy(tabs = state.tabs.map { if (it.id == copyId) it.copy(profileId = profileId, groupId = null) else it })
+        }
+        switchProfile(profileId)
+        select(copyId)
+    }
+
+    /** Opens [url] in a new tab grouped together with its opener under a fresh group. */
+    fun openInNewGroup(url: String, private: Boolean, openerId: String?) {
+        val tabId = newTab(url, private = private, openerId = openerId) ?: return
+        val opener = openerId ?: return
+        createGroup(hostOf(url) ?: "New group", opener)
+        val groupId = mutableTabs.value.tab(opener)?.groupId ?: return
+        setGroup(tabId, groupId)
     }
 
     fun setPinned(id: String, pinned: Boolean) = mutableTabs.update { TabReducer.setPinned(it, id, pinned) }

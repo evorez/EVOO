@@ -68,6 +68,7 @@ import `in`.evorez.browser.design.EvoTheme
 import `in`.evorez.browser.design.GlassSurface
 import `in`.evorez.browser.design.Glyphs
 import `in`.evorez.browser.model.BrowserSettings
+import `in`.evorez.browser.model.FullscreenMode
 import `in`.evorez.browser.model.ThemeId
 import `in`.evorez.browser.model.AddressBarStyle
 import `in`.evorez.browser.navigation.UrlDisplay
@@ -140,7 +141,7 @@ fun EvoRoot(vm: BrowserViewModel, activity: MainActivity) {
     EvoTheme(settings) {
         CompositionLocalProvider(LocalApp provides scope) {
             val secure = settings.appLock || (tabs.privateMode && settings.privateScreenshotProtection)
-            WindowPolicy(secure)
+            WindowPolicy(secure, settings.fullscreenMode == FullscreenMode.IMMERSIVE && nav.current == Screen.Browser)
             RefreshRatePolicy(settings)
 
             // Arriving through a link, or with pages already open, skips the welcome for good.
@@ -229,7 +230,7 @@ fun EvoRoot(vm: BrowserViewModel, activity: MainActivity) {
 
 /** Status/navigation bar contrast, screenshot protection and immersive fullscreen video. */
 @Composable
-private fun WindowPolicy(secure: Boolean) {
+private fun WindowPolicy(secure: Boolean, immersive: Boolean = false) {
     val view = LocalView.current
     val activity = app.activity
     val window = activity.window
@@ -244,10 +245,10 @@ private fun WindowPolicy(secure: Boolean) {
         activity.applySystemBars(dark)
         onDispose {}
     }
-    // Only a website's own fullscreen video hides the system bars.
-    LaunchedEffect(fullscreen) {
+    // A website's own fullscreen video, and the immersive browsing mode, hide the system bars.
+    LaunchedEffect(fullscreen, immersive) {
         val controller = WindowCompat.getInsetsController(window, view)
-        if (fullscreen != null) {
+        if (fullscreen != null || immersive) {
             controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             controller.hide(
                 WindowInsetsCompat.Type.statusBars() or WindowInsetsCompat.Type.navigationBars(),
