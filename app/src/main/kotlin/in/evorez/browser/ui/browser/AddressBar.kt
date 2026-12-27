@@ -677,8 +677,8 @@ private val ISLAND_GAP = 8.dp
 internal val BADGE = TextStyle(fontWeight = FontWeight.SemiBold, fontSize = 10.sp, lineHeight = 13.sp)
 
 /**
- * The addressBar in pieces, each its own [piece] of glass: back — or site settings, while
- * it is on — the address, and tabs with the menu.
+ * The addressBar in pieces, each its own [piece] of glass: site settings, the address,
+ * and tabs with the menu.
  * While reading, the outer ones melt into the address as that shrinks to the site name.
  */
 @Composable
@@ -698,10 +698,10 @@ private fun Islands(
     val content = metrics.fittingIslands(wanted, width)
     val round = metrics.copy(button = metrics.height)
     val inner = metrics.copy(button = metrics.height - 4.dp)
-    val back: @Composable () -> Unit = {
+    val site: @Composable () -> Unit = {
         if (whole && content != PillContent.MINIMAL) {
             piece {
-                BackButton(state, actions, round)
+                SiteSettingsButton(state, actions, round)
             }
         }
     }
@@ -711,7 +711,6 @@ private fun Islands(
                 when (content) {
                     PillContent.FULL -> Row(Modifier.height(metrics.height).padding(horizontal = 3.dp), verticalAlignment = Alignment.CenterVertically) {
                         TabsButton(state, actions, inner)
-                        SiteSettingsButton(state, actions, inner)
                         ToolbarButton(actions, inner)
                     }
                     PillContent.COMPACT -> Row(Modifier.height(metrics.height).padding(horizontal = 3.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -733,7 +732,7 @@ private fun Islands(
         }
     }
     val right = state.handMode == HandMode.RIGHT
-    Layout(contents = listOf(if (right) back else more, address, if (right) more else back), modifier) { (starts, middles, ends), constraints ->
+    Layout(contents = listOf(if (right) site else more, address, if (right) more else site), modifier) { (starts, middles, ends), constraints ->
         val f = current().coerceIn(0f, 1f)
         val gap = ISLAND_GAP.roundToPx()
         val loose = constraints.copy(minWidth = 0, minHeight = 0)
