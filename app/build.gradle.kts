@@ -80,6 +80,7 @@ android {
             isMinifyEnabled = false
             isShrinkResources = false
             signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += listOf("release", "debug")
         }
     }
 
