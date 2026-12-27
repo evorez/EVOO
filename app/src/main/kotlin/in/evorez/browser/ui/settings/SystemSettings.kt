@@ -15,6 +15,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -73,6 +75,7 @@ import `in`.evorez.browser.design.EvoPalette.Tiles
 import `in`.evorez.browser.design.EvoTextField
 import `in`.evorez.browser.R
 import `in`.evorez.browser.design.EvoIcon
+import `in`.evorez.browser.design.EvoSheet
 import `in`.evorez.browser.design.Glyph
 import `in`.evorez.browser.design.Glyphs
 import `in`.evorez.browser.design.GroupBreak
@@ -580,6 +583,7 @@ private suspend fun restore(
 @Composable
 internal fun AboutSettings(settings: BrowserSettings, update: Update) {
     val context = LocalContext.current
+    var legal by remember { mutableStateOf<String?>(null) }
     fun open(url: String) {
         runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri())) }
     }
@@ -642,6 +646,20 @@ internal fun AboutSettings(settings: BrowserSettings, update: Update) {
                 Text("DM me", style = Evo.type.label, color = Evo.colors.accent, softWrap = false)
             }
         }
+        Spacer(Modifier.height(24.dp))
+        Column(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Evo.colors.surface)
+                .border(1.dp, Evo.colors.separator, RoundedCornerShape(20.dp)),
+        ) {
+            LegalRow("Credits") { legal = "credits" }
+            LegalDivider()
+            LegalRow("Privacy policy") { legal = "privacy" }
+            LegalDivider()
+            LegalRow("Terms of use") { legal = "terms" }
+        }
+        if (legal != null) {
+            LegalSheet(legal!!) { legal = null }
+        }
     }
 }
 
@@ -656,4 +674,60 @@ private fun AboutRoundButton(glyph: Glyph, label: String, onClick: () -> Unit) {
     ) {
         EvoIcon(glyph, null, tint = Evo.colors.text, size = 24.dp)
     }
+}
+
+@Composable
+private fun LegalRow(title: String, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = title, onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(title, style = Evo.type.body, color = Evo.colors.text, modifier = Modifier.weight(1f))
+        EvoIcon(Glyphs.Forward, null, tint = Evo.colors.textMuted.copy(alpha = 0.55f), size = 18.dp)
+    }
+}
+
+@Composable
+private fun LegalDivider() {
+    Box(Modifier.fillMaxWidth().padding(start = 16.dp).height(1.dp).background(Evo.colors.separator))
+}
+
+@Composable
+private fun LegalSheet(kind: String, onDismiss: () -> Unit) {
+    val (title, sections) = legalSections(kind)
+    EvoSheet(title, onDismiss) {
+        Column(
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 8.dp),
+        ) {
+            sections.forEachIndexed { index, (heading, body) ->
+                if (index > 0) Spacer(Modifier.height(18.dp))
+                Text(heading, style = Evo.type.overline, color = Evo.colors.textMuted)
+                Spacer(Modifier.height(6.dp))
+                Text(body, style = Evo.type.body, color = Evo.colors.text)
+            }
+            Spacer(Modifier.height(24.dp))
+        }
+    }
+}
+
+private fun legalSections(kind: String): Pair<String, List<Pair<String, String>>> = when (kind) {
+    "privacy" -> "Privacy policy" to listOf(
+        "The short version" to "EVO has no accounts, no analytics and no advertising SDKs. Your history, bookmarks and settings stay on this device.",
+        "What leaves the device" to "Only what you ask for: the pages you visit, and filter-list updates for the lists you enabled or added, fetched directly from their publishers when automatic updates are on.",
+        "Private tabs" to "Private tabs keep no history, cookies or site data after they close.",
+        "Passwords and autofill" to "EVO does not save passwords or payment details. Pages stay visible to Android's autofill service, so a password manager you installed can still fill logins through the system.",
+        "Your control" to "Site settings can block or allow cookies and permissions per site, and browsing data can be cleared at any time in Settings.",
+    )
+    "terms" -> "Terms of use" to listOf(
+        "As-is" to "EVO is provided as-is, without warranty of any kind. Websites and their content belong to their respective owners, and you are responsible for how you use them.",
+        "Blocking" to "The built-in blocker stops requests by pattern. It may occasionally stop something a site needs; exceptions you add apply only on your device.",
+        "Ownership" to "EVO and its built-in filter lists are proprietary works of EVOREZ Labs. All rights reserved. The application is offered by EVOREZ Labs directly and is not published as open source.",
+    )
+    else -> "Credits" to listOf(
+        "Made by" to "EVO is designed and built by EVOREZ Labs.",
+        "Built on" to "The Android WebView engine (Chromium), Kotlin and Jetpack Compose, and the open-source libraries they carry. The built-in EVO Ad Blocker rules are written and maintained by EVOREZ Labs.",
+        "Icons" to "Interface icons in EVO follow the Lucide outline style.",
+    )
 }
