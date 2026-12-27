@@ -67,6 +67,7 @@ import `in`.evorez.browser.design.glassSamples
 import `in`.evorez.browser.design.rememberBackdrop
 import `in`.evorez.browser.engine.EngineSession
 import `in`.evorez.browser.model.DoubleTapAction
+import `in`.evorez.browser.model.FullscreenMode
 import `in`.evorez.browser.model.PillPosition
 import `in`.evorez.browser.model.TabBarPosition
 import `in`.evorez.browser.model.AddressBarPlacement
@@ -107,8 +108,16 @@ fun BrowserScreen() {
     val newTabPage = tab == null || UrlDisplay.isNewTab(tab.url)
     val error = tab?.let { vm.ownErrors[it.id] } ?: page.error
     val collapsible = !newTabPage && error == null && !findOpen
-    val collapsed = vm.toolbarCollapsed && collapsible
     val look = settings.addressBar
+    // Fullscreen modes rest the bar collapsed until it is tapped back open; a new
+    // tab, switching the mode, or scrolling it away rests it again. The split
+    // style keeps its top band whole, as before.
+    val fsMode = settings.fullscreenMode
+    var fsExpanded by remember { mutableStateOf(false) }
+    LaunchedEffect(tab?.id, fsMode) { fsExpanded = false }
+    val fsResting = fsMode != FullscreenMode.OFF && !fsExpanded && collapsible &&
+        look.style != AddressBarStyle.SPLIT
+    val collapsed = (vm.toolbarCollapsed && collapsible) || fsResting
     val tabBar = settings.tabBar
     // A split addressBar keeps its address at the top and its buttons at the bottom.
     val top = look.position == PillPosition.TOP && look.style != AddressBarStyle.SPLIT
@@ -210,7 +219,7 @@ fun BrowserScreen() {
             panel = panel.takeIf { look.dragToExpand },
             selectNeighbour = { vm.selectNeighbour(it) },
             openOverview = ::openTabs,
-            collapse = { vm.toolbarCollapsed = true },
+            collapse = { vm.toolbarCollapsed = true; fsExpanded = false },
             thumbnail = { vm.thumbnails[it] },
         ),
     )
@@ -276,15 +285,17 @@ fun BrowserScreen() {
     // The pill follows the finger while the page scrolls, and springs to rest otherwise.
     val motion = Evo.motion
     val collapse = remember { Animatable(0f) }
-    LaunchedEffect(collapsible, floating, motion) {
+    LaunchedEffect(collapsible, floating, motion, fsResting) {
         snapshotFlow { vm.toolbarTracking to if (collapsible) vm.toolbarCollapse else 0f }.collectLatest { (tracking, value) ->
             // A docked pill resizes the page, so it only moves between its two states.
-            val target = if (floating) value else round(value)
+            val resting = if (fsResting) 1f else value
+            val target = if (floating) resting else round(resting)
             if (tracking && floating) collapse.snapTo(target) else collapse.animateTo(target, motion.spatial(0.001f))
         }
     }
     fun expand() {
         vm.toolbarCollapsed = false
+        if (fsMode != FullscreenMode.OFF) fsExpanded = true
     }
     LaunchedEffect(vm.searchFocusRequested) {
         if (vm.searchFocusRequested) {
@@ -386,6 +397,7 @@ fun BrowserScreen() {
                 onOpen = {
                     vm.toolbarMinimized = false
                     vm.toolbarCollapsed = false
+                    if (fsMode != FullscreenMode.OFF) fsExpanded = true
                 },
                 onHold = { addressMenu = true },
                 onMoved = { moved -> scope.container.updateSettings { it.withAddressBar { bar -> bar.copy(dotX = moved.dotX, dotY = moved.dotY) } } },

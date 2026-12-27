@@ -49,7 +49,7 @@ data class ProfileInfo(
 
 @Serializable enum class TypographyStyle { MODERN, EDITORIAL, SYSTEM, MONOSPACE, EVO }
 
-/** App-level fullscreen: IMMERSIVE also hides the system bars. The address bar stays whole. */
+/** App-level fullscreen: IMMERSIVE also hides the system bars. In both modes the address bar rests collapsed until tapped open. */
 @Serializable enum class FullscreenMode { OFF, FULLSCREEN, IMMERSIVE }
 
 @Serializable enum class TabOverviewStyle { GRID, LIST, CAROUSEL }
