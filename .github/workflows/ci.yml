@@ -105,8 +105,9 @@ jobs:
           emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           script: |
             adb shell settings put global hide_error_dialogs 1
-            ./gradlew --no-configuration-cache :app:generateBenchmarkBaselineProfile --dry-run > dry.log 2>&1 || { grep -E "FAILURE|What went wrong|error:|> " dry.log | head -40 | sed 's/^/::error::DRYRUN /'; exit 1; }
-            ./gradlew --no-configuration-cache :app:generateBenchmarkBaselineProfile > gen.log 2>&1 || { grep -E "FAILURE|What went wrong|error:|FAILED|Exception" -A4 gen.log | head -60 | sed 's/^/::error::GEN /'; exit 1; }
+            ./gradlew --no-configuration-cache :app:tasks --all > tasks.log 2>&1
+            grep -i baseline tasks.log | sed 's/^/::error::TASK /' | head -40
+            ./gradlew --no-configuration-cache :app:generateBaselineProfile > gen.log 2>&1 || { grep -E "FAILURE|What went wrong|error:|FAILED|Exception" -A4 gen.log | head -60 | sed 's/^/::error::GEN /'; exit 1; }
             find app/src -name baseline-prof.txt
       - name: Commit the generated profile
         if: success() && github.event_name == 'push'
