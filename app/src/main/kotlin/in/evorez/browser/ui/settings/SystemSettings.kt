@@ -597,10 +597,10 @@ internal fun AboutSettings(settings: BrowserSettings, update: Update) {
                     contentAlignment = Alignment.Center,
                 ) {
                     Image(
-                        painterResource(R.mipmap.ic_launcher_foreground),
+                        painterResource(R.drawable.evo_logo),
                         contentDescription = null,
-                        modifier = Modifier.fillMaxSize(),
-                        contentScale = ContentScale.FillBounds,
+                        modifier = Modifier.fillMaxSize().padding(14.dp),
+                        contentScale = ContentScale.Fit,
                     )
                 }
                 Spacer(Modifier.height(16.dp))
