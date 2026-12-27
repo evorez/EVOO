@@ -766,8 +766,9 @@ private fun CompactLabel(state: AddressBarState, onExpand: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         // A secure page needs no mark; anything else keeps its warning in sight.
-        if (state.security != SecurityLevel.SECURE) {
-            val (icon, tint) = securityIcon(state)
+        val mark = securityIcon(state)
+        if (mark != null) {
+            val (icon, tint) = mark
             EvoIcon(icon, null, tint = tint, size = 12.dp)
             Spacer(Modifier.width(6.dp))
         }
