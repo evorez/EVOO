@@ -73,6 +73,14 @@ android {
             signingConfig = signingConfigs.getByName("preview")
             matchingFallbacks += "release"
         }
+        // Baseline-profile generation variant: release code without obfuscation,
+        // so recorded rules match the shipped signatures.
+        create("benchmark") {
+            initWith(getByName("release"))
+            isMinifyEnabled = false
+            isShrinkResources = false
+            signingConfig = signingConfigs.getByName("debug")
+        }
     }
 
     compileOptions {
@@ -157,6 +165,7 @@ dependencies {
     implementation(libs.hilt.android)
     implementation(libs.androidx.profileinstaller)
     ksp(libs.hilt.compiler)
+    baselineProfile(project(":baselineprofile"))
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)

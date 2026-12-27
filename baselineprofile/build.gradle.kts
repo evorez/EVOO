@@ -23,7 +23,7 @@ android {
         create("benchmark") {
             isDebuggable = false
             signingConfig = signingConfigs.getByName("debug")
-            matchingFallbacks += "release"
+            matchingFallbacks += listOf("benchmark", "release")
         }
     }
 }
