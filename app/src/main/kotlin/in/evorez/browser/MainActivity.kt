@@ -90,7 +90,7 @@ class MainActivity : FragmentActivity(), ActivityBridge {
         val uris: List<Uri> = when {
             result.resultCode != Activity.RESULT_OK -> emptyList()
             clip != null -> (0 until clip.itemCount).map { clip.getItemAt(it).uri }
-            data?.data != null -> listOf(data.data!!)
+            data?.data != null -> listOfNotNull(data?.data)
             else -> listOfNotNull(captureFile?.takeIf { it.length() > 0 }?.let(::shareUri))
         }
         request.result(uris.filter(::mayUpload).takeIf { it.isNotEmpty() }?.toTypedArray())

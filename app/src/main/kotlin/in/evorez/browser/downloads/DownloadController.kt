@@ -437,6 +437,7 @@ class DownloadController @Inject constructor(
         }
         latch.await()
         val received = aggregate()
+        val failureError = failure.get()
         when {
             stop.get() == Stop.CANCEL -> {
                 deleteParts(record)
@@ -444,7 +445,7 @@ class DownloadController @Inject constructor(
                 runCatching { finalTarget.delete() }
                 persist(record.copy(status = DownloadStatus.CANCELLED, targetUri = null, receivedBytes = 0))
             }
-            failure.get() != null -> fail(record.copy(receivedBytes = received), failure.get()!!)
+            failureError != null -> fail(record.copy(receivedBytes = received), failureError)
             stop.get() == Stop.PAUSE -> persist(record.copy(status = DownloadStatus.PAUSED, receivedBytes = received))
             else -> {
                 try {
