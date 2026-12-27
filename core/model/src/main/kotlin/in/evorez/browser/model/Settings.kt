@@ -173,6 +173,7 @@ enum class ToolbarShortcut(val title: String) {
     HOME("Home"),
     READER_VIEW("Reader view"),
     SITE_SETTINGS("Site settings"),
+    SPLIT_VIEW("Split view"),
     FULLSCREEN("Fullscreen"),
     ADD_TO_HOME("Add to Home screen"),
     PRINT("Print or save as PDF"),
@@ -295,6 +296,8 @@ data class BrowserSettings(
     val toolbarShortcutsV2: Boolean = false,
     /** True once the Fullscreen shortcut joined the Toolbar menu; see SettingsStore. */
     val toolbarShortcutsV3: Boolean = false,
+    /** True once the Split view shortcut joined the Toolbar menu; see SettingsStore. */
+    val toolbarShortcutsV4: Boolean = false,
     // Media
     val autoPictureInPicture: Boolean = true,
     val backgroundPlayback: Boolean = false,

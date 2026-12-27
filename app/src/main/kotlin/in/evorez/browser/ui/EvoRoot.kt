@@ -87,7 +87,8 @@ import kotlinx.coroutines.delay
 
 sealed interface Screen {
     data object Browser : Screen
-    data object Tabs : Screen
+    /** [forPane] picks a tab for one split pane instead of switching the browser to it. */
+    data class Tabs(val forPane: String? = null) : Screen
     data object Bookmarks : Screen
     data object History : Screen
     data object Downloads : Screen
@@ -191,7 +192,7 @@ fun EvoRoot(vm: BrowserViewModel, activity: MainActivity) {
                             },
                             label = "screen",
                         ) { screen ->
-                            val showsTabs = screen == Screen.Browser || screen == Screen.Tabs ||
+                            val showsTabs = screen == Screen.Browser || screen is Screen.Tabs ||
                                 screen is Screen.Reader && screen.savedId == null
                             if (privateLocked && showsTabs) {
                                 val leave = {
@@ -204,7 +205,7 @@ fun EvoRoot(vm: BrowserViewModel, activity: MainActivity) {
                             } else {
                                 when (screen) {
                                     Screen.Browser -> BrowserScreen()
-                                    Screen.Tabs -> TabOverview()
+                                    is Screen.Tabs -> TabOverview(screen.forPane)
                                     Screen.Bookmarks -> BookmarksScreen()
                                     Screen.History -> HistoryScreen()
                                     Screen.Downloads -> DownloadsScreen()

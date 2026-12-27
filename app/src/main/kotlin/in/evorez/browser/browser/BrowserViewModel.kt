@@ -70,6 +70,10 @@ import `in`.evorez.browser.privacy.TrackingParams
 import `in`.evorez.browser.privacy.UpgradeTracker
 import `in`.evorez.browser.reader.ArticleExtractor
 import `in`.evorez.browser.tabs.LiveSession
+import `in`.evorez.browser.tabs.SplitOrientation
+import `in`.evorez.browser.tabs.SplitPaneId
+import `in`.evorez.browser.tabs.SplitPolicy
+import `in`.evorez.browser.tabs.SplitState
 import `in`.evorez.browser.tabs.SuspensionPolicy
 import `in`.evorez.browser.tabs.Tab
 import `in`.evorez.browser.tabs.TabGroup
@@ -149,6 +153,15 @@ class BrowserViewModel @Inject constructor(
 
     private val mutableSession = MutableStateFlow<EngineSession?>(null)
     val session: StateFlow<EngineSession?> = mutableSession.asStateFlow()
+
+    /** The session of the split browser's inactive pane, hosted beside the active one. */
+    private val mutableSecondarySession = MutableStateFlow<EngineSession?>(null)
+    val secondarySession: StateFlow<EngineSession?> = mutableSecondarySession.asStateFlow()
+
+    /** The two split panes, or null while the browser is single-pane. */
+    val split: StateFlow<SplitState?> = mutableTabs
+        .map { it.split }.distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
     val page: StateFlow<PageState> = mutableSession.flatMapLatest { it?.state ?: flowOf(PageState()) }
         .stateIn(viewModelScope, SharingStarted.Eagerly, PageState())
 
@@ -427,7 +440,8 @@ class BrowserViewModel @Inject constructor(
     }
 
     fun onTrimMemory() {
-        sessions.keys.filter { it != mutableTabs.value.selectedId }
+        val protectedIds = splitTabIds()
+        sessions.keys.filter { it != mutableTabs.value.selectedId && it !in protectedIds }
             .filter { sessions[it]?.state?.value?.media?.playing != true }
             .forEach { release(it, keepState = true) }
     }
@@ -527,6 +541,224 @@ class BrowserViewModel @Inject constructor(
     fun currentProfileKind(): ProfileKind =
         mutableTabs.value.selected?.let { profileKindFor(it) } ?: profileKindForId(activeProfileId())
 
+    // ---- Split browser ----
+    //
+    // Two panes show two tabs at once. The active pane always mirrors into
+    // TabsState.selected, so everything that drives the selected tab (address
+    // bar, back/forward, site sheet, privacy, wallet) works unchanged; the
+    // other pane is hosted in [secondarySession]. A pane's profile is its tab's
+    // profile, so cookies and storage stay isolated by the engine's stores —
+    // never by sharing one. Split needs MULTI_PROFILE for same-profile panes
+    // too: two sessions from one store are fine, but profile panes are not
+    // faked on devices without it.
+
+    val splitState: SplitState? get() = mutableTabs.value.split
+
+    /** Tabs shown in a pane: sessions the suspension policy must never take away. */
+    private fun splitTabIds(): Set<String> =
+        splitState?.let { setOf(it.firstTabId, it.secondTabId) } ?: emptySet()
+
+    /** Enters split with the current tab in the first pane and [secondTabId] in the second. */
+    fun enterSplit(secondTabId: String, preferSideBySide: Boolean) {
+        if (!profilesSupported) {
+            message = UiMessage("Split view needs a newer Android System WebView")
+            return
+        }
+        val state = mutableTabs.value
+        val first = state.selected ?: return
+        val second = state.tab(secondTabId) ?: return
+        if (second.id == first.id) return
+        mutableTabs.update {
+            it.copy(
+                split = SplitState(
+                    firstTabId = first.id,
+                    secondTabId = second.id,
+                    orientation = if (preferSideBySide) SplitOrientation.SIDE_BY_SIDE else SplitOrientation.STACKED,
+                ),
+            )
+        }
+        activate()
+        ensureSecondarySession()
+        // The tab picked from the overview becomes the active pane.
+        if (mutableTabs.value.selectedId == first.id) activatePaneTab(second.id)
+    }
+
+    /** Side by side on a landscape window, stacked on a portrait one. */
+    fun splitPrefersSideBySide(): Boolean =
+        application.resources.displayMetrics.let { it.widthPixels >= it.heightPixels }
+
+    /** Opens [url] (or a fresh tab) in the second pane, beside whatever is showing. */
+    fun openInSplit(url: String, preferSideBySide: Boolean) {
+        val id = newSplitTab(url, mutableTabs.value.selected ?: return)
+        enterSplit(id, preferSideBySide)
+    }
+
+    /** Creates a tab for a pane of [like], in that tab's profile and mode. */
+    private fun newSplitTab(url: String, like: Tab): String {
+        val target = if (UrlDisplay.isNewTab(url)) NEW_TAB_URL else prepare(url)
+        val tab = newTabModel(target, like.isPrivate).copy(profileId = like.profileId)
+        mutableTabs.update { TabReducer.open(it, tab, select = false) }
+        return tab.id
+    }
+
+    /** Leaves split; [keepTabId] (the other pane's tab) becomes the selection. */
+    fun exitSplit(keepTabId: String? = null) {
+        val state = mutableTabs.value
+        val split = state.split ?: return
+        val keep = keepTabId?.let { state.tab(it) } ?: state.tab(split.activeTabId) ?: return
+        captureThumbnail()
+        mutableTabs.update { it.copy(split = null) }
+        if (keep.isPrivate != mutableTabs.value.privateMode) {
+            mutableTabs.update { TabReducer.setMode(it, keep.isPrivate) }
+        }
+        if (!keep.isPrivate && keep.profileId != activeProfileId()) {
+            container.updateSettings { it.copy(activeProfileId = keep.profileId) }
+            mutableTabs.update { it.copy(activeProfileId = keep.profileId) }
+        }
+        if (mutableTabs.value.selectedId != keep.id) select(keep.id) else activate()
+    }
+
+    /** Makes [pane] the active one: its tab becomes the selected one. */
+    fun setActivePane(pane: SplitPaneId) {
+        val split = splitState ?: return
+        if (split.activePane == pane) return
+        activatePaneTab(split.tabId(pane))
+    }
+
+    /** Shows [tabId] in [pane], switching the pane's profile and mode with it. */
+    fun setSplitTab(pane: SplitPaneId, tabId: String) {
+        val split = splitState ?: return
+        val tab = mutableTabs.value.tab(tabId) ?: return
+        if (tab.id == split.tabId(split.other(pane))) return
+        if (split.activePane == pane) {
+            if (tab.profileId != activeProfileId() && !tab.isPrivate) {
+                container.updateSettings { it.copy(activeProfileId = tab.profileId) }
+                mutableTabs.update { it.copy(activeProfileId = tab.profileId) }
+            }
+            if (tab.isPrivate != mutableTabs.value.privateMode) {
+                mutableTabs.update { TabReducer.setMode(it, tab.isPrivate) }
+            }
+            select(tab.id)
+        } else {
+            mutableTabs.update { it.copy(split = it.split?.withTab(pane, tab.id)) }
+            ensureSecondarySession()
+        }
+    }
+
+    /** Browses [pane] in [profileId]: its latest tab there, or a fresh one. */
+    fun setSplitProfile(pane: SplitPaneId, profileId: String) {
+        val split = splitState ?: return
+        if (!profilesSupported || settings.profiles.none { it.id == profileId }) return
+        if (mutableTabs.value.tab(split.tabId(pane))?.profileId == profileId && !mutableTabs.value.tab(split.tabId(pane))!!.isPrivate) return
+        setActivePane(pane)
+        if (splitState?.activePane != pane) return
+        val latest = mutableTabs.value.tabs.lastOrNull { !it.isPrivate && it.profileId == profileId }
+        if (latest != null) {
+            setSplitTab(pane, latest.id)
+        } else {
+            val like = mutableTabs.value.tab(splitState!!.tabId(pane)) ?: return
+            setSplitTab(pane, newSplitTab(NEW_TAB_URL, like.copy(isPrivate = false, profileId = profileId)))
+        }
+    }
+
+    /** A fresh tab in [pane], in that pane's profile and mode. */
+    fun newTabInPane(pane: SplitPaneId) {
+        val split = splitState ?: return
+        val like = mutableTabs.value.tab(split.tabId(pane)) ?: return
+        setSplitTab(pane, newSplitTab(NEW_TAB_URL, like))
+    }
+
+    fun swapPanes() {
+        val split = splitState ?: return
+        mutableTabs.update { it.copy(split = it.split?.swapped()) }
+        activate()
+        ensureSecondarySession()
+    }
+
+    fun setSplitOrientation(orientation: SplitOrientation) {
+        mutableTabs.update { it.copy(split = it.split?.copy(orientation = orientation)) }
+    }
+
+    fun setSplitRatio(ratio: Float) {
+        val split = splitState ?: return
+        val snapped = SplitPolicy.snapped(ratio)
+        if (snapped == split.ratio) return
+        mutableTabs.update { it.copy(split = it.split?.copy(ratio = snapped)) }
+    }
+
+    fun setPaneMaximized(pane: SplitPaneId?) {
+        mutableTabs.update { it.copy(split = it.split?.copy(maximizedPane = pane)) }
+    }
+
+    /** Points the selection machinery at [tabId]'s pane, then selects it. */
+    private fun activatePaneTab(tabId: String) {
+        val tab = mutableTabs.value.tab(tabId) ?: return
+        if (!tab.isPrivate && tab.profileId != activeProfileId()) {
+            container.updateSettings { it.copy(activeProfileId = tab.profileId) }
+            mutableTabs.update { it.copy(activeProfileId = tab.profileId) }
+        }
+        if (tab.isPrivate != mutableTabs.value.privateMode) {
+            mutableTabs.update { TabReducer.setMode(it, tab.isPrivate) }
+        }
+        select(tab.id)
+    }
+
+    private var syncingSplit = false
+
+    /**
+     * Keeps the split honest after a selection change. Normal flows update the
+     * panes explicitly ([setSplitTab], [newTabInPane]); this is the backstop:
+     * selecting the other pane's tab makes it active, selecting any other tab
+     * (or a pane tab vanishing) ends the split rather than dragging a
+     * background tab into a pane.
+     */
+    private fun syncSplitWithSelection() {
+        if (syncingSplit) return
+        val split = splitState ?: return
+        val state = mutableTabs.value
+        val selectedId = state.selectedId
+        val pane = split.paneOf(selectedId ?: "")
+        val panesAlive = state.tabs.any { it.id == split.firstTabId } &&
+            state.tabs.any { it.id == split.secondTabId }
+        if (pane == null || !panesAlive) {
+            // End the split; the selection stays where the user put it.
+            syncingSplit = true
+            try {
+                mutableTabs.update { if (it.split == split) it.copy(split = null) else it }
+            } finally {
+                syncingSplit = false
+            }
+            return
+        }
+        if (pane != split.activePane) {
+            mutableTabs.update { if (it.split == split) it.copy(split = split.copy(activePane = pane)) else it }
+        }
+    }
+
+    /** Creates (or finds) the inactive pane's session without selecting its tab. */
+    private fun ensureSecondarySession() {
+        val split = splitState ?: run { mutableSecondarySession.value = null; return }
+        val tab = mutableTabs.value.tab(split.inactiveTabId)
+        if (tab == null || (UrlDisplay.isNewTab(tab.url) && tab.id !in savedStates)) {
+            mutableSecondarySession.value = sessions[tab?.id]
+            return
+        }
+        val existing = sessions[tab.id]
+        if (existing != null) {
+            mutableSecondarySession.value = existing
+            return
+        }
+        mutableSecondarySession.value = createSessionFor(tab)
+        suspendExcess()
+    }
+
+    /** Drops a pane whose tab vanished, keeping the other one selected. */
+    private fun leaveSplitForClosed(closedId: String) {
+        val split = splitState ?: return
+        val pane = split.paneOf(closedId) ?: return
+        exitSplit(keepTabId = split.tabId(split.other(pane)))
+    }
+
     fun newTab(url: String = NEW_TAB_URL, private: Boolean = mutableTabs.value.privateMode, select: Boolean = true, openerId: String? = null): String? {
         if (private && !engine.capabilities.privateProfiles) {
             message = UiMessage("Private tabs need a newer Android System WebView")
@@ -567,6 +799,8 @@ class BrowserViewModel @Inject constructor(
 
     fun closeTab(id: String, announce: Boolean = true) {
         val tab = mutableTabs.value.tab(id) ?: return
+        // Closing a pane's tab ends split; the other pane stays open.
+        leaveSplitForClosed(id)
         release(id, keepState = true)
         applyClose { TabReducer.close(it, id, System.currentTimeMillis()) }
         // Undo restores only the latest close, so an earlier offer no longer applies.
@@ -575,6 +809,11 @@ class BrowserViewModel @Inject constructor(
 
     fun closeOthers(id: String) {
         val keep = mutableTabs.value.tab(id) ?: return
+        if (splitState?.contains(id) == true) {
+            exitSplit(keepTabId = id)
+        } else if (splitState != null) {
+            mutableTabs.update { it.copy(split = null) }
+        }
         val others = mutableTabs.value.tabsOf(keep.isPrivate)
             .filter { (keep.isPrivate || it.profileId == keep.profileId) && it.id != id && !it.pinned }
         if (others.isEmpty()) return
@@ -584,6 +823,7 @@ class BrowserViewModel @Inject constructor(
     }
 
     fun closeAll(private: Boolean) {
+        if (splitState != null) exitSplit()
         val closing = mutableTabs.value.tabsOf(private)
             .filter { (private || it.profileId == activeProfileId()) && (private || !it.pinned) }
         if (closing.isEmpty()) return
@@ -705,6 +945,8 @@ class BrowserViewModel @Inject constructor(
         }
         next?.setActive(true)
         mutableSession.value = next
+        syncSplitWithSelection()
+        ensureSecondarySession()
         if (previous !== next) {
             toolbarCollapsed = false
             pullDistance = 0f
@@ -780,9 +1022,9 @@ class BrowserViewModel @Inject constructor(
     }
 
     private fun liveSessions(): List<LiveSession> =
-        SuspensionPolicy.liveSessions(mutableTabs.value, sessions.keys, leftAt) { id ->
+        SuspensionPolicy.liveSessions(mutableTabs.value, sessions.keys, leftAt, { id ->
             sessions[id]?.state?.value?.media?.playing == true
-        }
+        }, splitTabIds())
 
     private fun suspendExcess() {
         SuspensionPolicy.toSuspend(liveSessions(), SuspensionPolicy.maxLiveSessions(settings.performance))

@@ -5,8 +5,10 @@ import org.junit.Test
 
 class SuspensionPolicyTest {
     private val now = 10_000_000L
-    private fun live(id: String, minutesAgo: Int, selected: Boolean = false, playing: Boolean = false, pinned: Boolean = false) =
-        LiveSession(id, now - minutesAgo * 60_000L, selected, playing, pinned)
+    private fun live(
+        id: String, minutesAgo: Int, selected: Boolean = false, playing: Boolean = false,
+        pinned: Boolean = false, protected: Boolean = false,
+    ) = LiveSession(id, now - minutesAgo * 60_000L, selected, playing, pinned, protected)
 
     @Test
     fun onlyForgottenTabsGiveUpTheirPage() {
@@ -15,6 +17,36 @@ class SuspensionPolicyTest {
             live("shown", 60, selected = true), live("music", 60, playing = true), live("pinned", 60, pinned = true),
         )
         assertEquals(listOf("old", "exact"), SuspensionPolicy.idle(tabs, now, minutes = 5))
+    }
+
+    @Test
+    fun idleKeepsProtectedTabs() {
+        val tabs = listOf(
+            live("pane", 600, protected = true),
+            live("forgotten", 600),
+        )
+        assertEquals(listOf("forgotten"), SuspensionPolicy.idle(tabs, now, minutes = 5))
+    }
+
+    @Test
+    fun excessComesFromUnprotectedTabsFirst() {
+        val tabs = listOf(
+            live("pane-earliest", 60, protected = true),
+            live("background", 50),
+            live("shown", 1, selected = true),
+        )
+        // Cap of 2 with 3 live: the protected pane stays, the background tab goes.
+        assertEquals(listOf("background"), SuspensionPolicy.toSuspend(tabs, maxLive = 2))
+    }
+
+    @Test
+    fun protectedPanesWinOverTheCap() {
+        val tabs = listOf(
+            live("pane-a", 60, protected = true),
+            live("pane-b", 59, protected = true),
+        )
+        // Two panes alone exceed a cap of 1, but both stay on screen.
+        assertEquals(emptyList<String>(), SuspensionPolicy.toSuspend(tabs, maxLive = 1))
     }
 
     @Test

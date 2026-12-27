@@ -100,6 +100,7 @@ import `in`.evorez.browser.design.rememberBackdrop
 import `in`.evorez.browser.model.HomeBackdrop
 import `in`.evorez.browser.model.TabOverviewStyle
 import `in`.evorez.browser.navigation.UrlDisplay
+import `in`.evorez.browser.tabs.SplitPaneId
 import `in`.evorez.browser.tabs.Tab
 import `in`.evorez.browser.tabs.TabGroup
 import `in`.evorez.browser.tabs.TabsState
@@ -141,7 +142,7 @@ private fun entries(tabs: List<Tab>, state: TabsState): List<Entry> = buildList 
 }
 
 @Composable
-fun TabOverview() {
+fun TabOverview(forPane: String? = null) {
     val scope = app
     val vm = scope.vm
     val settings = settingsState()
@@ -157,7 +158,13 @@ fun TabOverview() {
     }
 
     fun open(tab: Tab) {
-        vm.select(tab.id)
+        // Picking a tab for a split pane fills that pane; the browser stays split.
+        val pane = forPane?.let { runCatching { SplitPaneId.valueOf(it) }.getOrNull() }
+        if (pane != null && vm.splitState != null) {
+            vm.setSplitTab(pane, tab.id)
+        } else {
+            vm.select(tab.id)
+        }
         scope.nav.back()
     }
 
@@ -517,6 +524,26 @@ private fun TabActions(state: TabsState, id: String, onDismiss: () -> Unit) {
             }
             ListRow("Add to new group", glyph = Glyphs.Grid, onClick = { naming = true })
             if (tab.groupId != null) ListRow("Remove from group", glyph = Glyphs.Close, onClick = { run { vm.setGroup(id, null) } })
+        }
+        if (vm.profilesSupported) {
+            val split = vm.splitState
+            val inPane = split?.paneOf(id)
+            if (split == null && !tab.isPrivate) {
+                ListRow("Open in split view", glyph = Glyphs.SplitSide, onClick = {
+                    run {
+                        vm.enterSplit(id, vm.splitPrefersSideBySide())
+                        scope.nav.back()
+                    }
+                })
+            }
+            if (split != null && inPane != null) {
+                ListRow("Send to other pane", glyph = Glyphs.SwapPanes, onClick = {
+                    run {
+                        vm.swapPanes()
+                        scope.nav.back()
+                    }
+                })
+            }
         }
         if (!tab.isPrivate && vm.profilesSupported) {
             profiles.filter { it.id != tab.profileId }.forEach { profile ->

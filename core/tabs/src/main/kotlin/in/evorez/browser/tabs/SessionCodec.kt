@@ -19,6 +19,8 @@ object SessionCodec {
         groups = state.groups.filterNot { it.isPrivate },
         recentlyClosed = state.recentlyClosed.filterNot { it.tab.isPrivate },
         undoStack = emptyList(),
+        // Split view is a live arrangement only; a restored process starts single-pane.
+        split = null,
     )
 
     fun encode(state: TabsState): String = json.encodeToString(Envelope.serializer(), Envelope(VERSION, sanitize(state)))

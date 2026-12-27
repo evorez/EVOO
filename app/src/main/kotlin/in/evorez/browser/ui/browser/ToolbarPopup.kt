@@ -314,6 +314,18 @@ fun ToolbarPopup(
                         if (ToolbarShortcut.BOOKMARKS in shownShortcuts) row("Bookmarks", Glyphs.Bookmark) { open(Screen.Bookmarks) }
                         if (ToolbarShortcut.HISTORY in shownShortcuts) row("History", Glyphs.Clock) { open(Screen.History) }
                         if (ToolbarShortcut.DOWNLOADS in shownShortcuts) row("Downloads", Glyphs.Download) { open(Screen.Downloads) }
+                        if (vm.profilesSupported && ToolbarShortcut.SPLIT_VIEW in shownShortcuts) {
+                            val splitNow = vm.splitState
+                            row(
+                                if (splitNow != null) "Exit split view" else "Split view",
+                                if (splitNow != null) Glyphs.Close else Glyphs.SplitSide,
+                            ) {
+                                act {
+                                    if (splitNow != null) vm.exitSplit()
+                                    else vm.openInSplit(url, vm.splitPrefersSideBySide())
+                                }
+                            }
+                        }
                         if (onPage) {
                             if (ToolbarShortcut.FIND_IN_PAGE in shownShortcuts) row("Find in page", Glyphs.FindInPage) { act { onFind() } }
                             if (ToolbarShortcut.BOOKMARK_PAGE in shownShortcuts) row(

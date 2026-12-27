@@ -70,6 +70,12 @@ class SettingsStore(context: Context) {
                     toolbarShortcutsV3 = true,
                 )
             }
+            if (!result.toolbarShortcutsV4) {
+                result = result.copy(
+                    toolbarShortcuts = result.toolbarShortcuts + ToolbarShortcut.SPLIT_VIEW,
+                    toolbarShortcutsV4 = true,
+                )
+            }
             return result
         }
     }

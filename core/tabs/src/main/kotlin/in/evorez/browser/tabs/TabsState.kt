@@ -40,6 +40,8 @@ data class TabsState(
     val undoStack: List<ClosedTab> = emptyList(),
     /** The profile whose normal tabs are shown; private tabs are shown in private mode. */
     val activeProfileId: String = "",
+    /** The split browser, when two panes are open; null in the usual single pane. */
+    val split: SplitState? = null,
 ) {
     val selectedId: String? get() = if (privateMode) selectedPrivateId else selectedNormalId
     val selected: Tab? get() = tab(selectedId)
