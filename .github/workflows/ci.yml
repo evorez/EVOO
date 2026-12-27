@@ -32,8 +32,9 @@ jobs:
           EVO_FILTER_LISTS: ${{ runner.temp }}/filter-lists
         run: |
           set -o pipefail
-          ./gradlew --continue --no-configuration-cache \
-            testDebugUnitTest test lintDebug assembleDebug assemblePreview assembleRelease :baselineprofile:assemble 2>&1 | tee build.log
+          ./gradlew --continue --no-configuration-cache -Proborazzi.test.record=true \
+            testDebugUnitTest test lintDebug assembleDebug assemblePreview assembleRelease :baselineprofile:assemble \
+            :app:stabilityDump :app:createDebugUnitTestCoverageReport 2>&1 | tee build.log
       - name: Report
         if: always()
         run: python3 .github/scripts/report.py unit build.log
@@ -42,6 +43,24 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: .github/scripts/publish-blob.sh app/build/outputs/apk/preview/*.apk core/data/schemas/*/*.json
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: roborazzi-goldens
+          path: app/src/test/screenshot/**/*.png
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: stability-baseline
+          path: app/stability/**
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: coverage
+          path: app/build/reports/coverage/**
+          if-no-files-found: ignore
       - uses: actions/upload-artifact@v7
         if: always()
         with:
