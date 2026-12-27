@@ -56,7 +56,7 @@ fun Context.shareText(text: String, title: String? = null) {
 
 /** Reads a small text file the user picked; null when it can't be read or is over [limit] bytes. */
 internal fun Context.readText(uri: Uri, limit: Int): String? = runCatching {
-    contentResolver.openInputStream(uri)!!.use { stream ->
+    contentResolver.openInputStream(uri)?.use { stream ->
         val output = ByteArrayOutputStream()
         val buffer = ByteArray(16 * 1024)
         while (output.size() <= limit) {
@@ -68,5 +68,8 @@ internal fun Context.readText(uri: Uri, limit: Int): String? = runCatching {
     }
 }.getOrNull()
 
-internal fun Context.writeText(uri: Uri, text: String): Boolean =
-    runCatching { contentResolver.openOutputStream(uri, "wt")!!.use { it.write(text.toByteArray()) } }.isSuccess
+internal fun Context.writeText(uri: Uri, text: String): Boolean = runCatching {
+    val out = contentResolver.openOutputStream(uri, "wt") ?: return@runCatching false
+    out.use { it.write(text.toByteArray()) }
+    true
+}.getOrDefault(false)

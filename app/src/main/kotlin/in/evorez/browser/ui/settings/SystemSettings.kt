@@ -414,7 +414,11 @@ internal fun BackupSettings(settings: BrowserSettings, update: Update) {
             val saved = withContext(Dispatchers.IO) {
                 val bytes = BackupCodec.write(content, secret.takeIf { it.isNotEmpty() })
                 secret.fill('\u0000')
-                runCatching { context.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(bytes) } }.isSuccess
+                runCatching {
+                    val out = context.contentResolver.openOutputStream(uri, "wt") ?: return@runCatching false
+                    out.use { it.write(bytes) }
+                    true
+                }.getOrDefault(false)
             }
             busy = false
             password = ""
@@ -513,7 +517,7 @@ internal fun BackupSettings(settings: BrowserSettings, update: Update) {
 }
 
 private fun readLimited(context: Context, uri: Uri, limit: Int): ByteArray? = runCatching {
-    context.contentResolver.openInputStream(uri)!!.use { input ->
+    context.contentResolver.openInputStream(uri)?.use { input ->
         val output = java.io.ByteArrayOutputStream()
         val buffer = ByteArray(64 * 1024)
         while (true) {
