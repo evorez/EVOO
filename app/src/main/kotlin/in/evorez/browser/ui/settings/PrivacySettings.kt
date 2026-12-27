@@ -20,7 +20,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import `in`.evorez.browser.blocker.FilterListCatalog
-import `in`.evorez.browser.blocker.FilterListInfo
+import `in`.evorez.browser.blocker.isSupportedFilterRule
 import `in`.evorez.browser.blocking.BlockerManager
 import `in`.evorez.browser.blocking.ListStatus
 import `in`.evorez.browser.browser.UiMessage
@@ -57,7 +57,6 @@ import `in`.evorez.browser.ui.Screen
 import `in`.evorez.browser.ui.app
 import `in`.evorez.browser.ui.authenticate
 import `in`.evorez.browser.ui.canAuthenticate
-import `in`.evorez.browser.ui.formatRelative
 import java.util.UUID
 import kotlinx.coroutines.launch
 
@@ -285,18 +284,7 @@ private fun ClearDataSheet(onDismiss: () -> Unit) {
     }
 }
 
-private fun ruleCounts(status: ListStatus): String = "${"%,d".format(status.ruleCount)} rules" +
-    if (status.skippedCount > 0) " (${"%,d".format(status.skippedCount)} unsupported)" else ""
-
-private fun describe(info: FilterListInfo, status: ListStatus?): String = buildString {
-    append(info.description)
-    when {
-        info.url == null -> append(" · built in")
-        status?.error != null -> append(" · ${status.error}")
-        status != null && status.updatedAt > 0 -> append(" · ${ruleCounts(status)} · updated ${formatRelative(status.updatedAt)}")
-        else -> append(" · not downloaded yet")
-    }
-}
+private fun ruleCounts(status: ListStatus): String = "${"%,d".format(status.ruleCount)} rules"
 
 @Composable
 internal fun BlockingSettings(settings: BrowserSettings, update: Update) {
@@ -324,29 +312,18 @@ internal fun BlockingSettings(settings: BrowserSettings, update: Update) {
         "EVO Ad Blocker",
         subtitle = when {
             !builtInOn -> "Built-in rules are off"
-            builtInRules > 0 -> "${"%,d".format(builtInRules)} built-in rules · ads and trackers · works offline"
+            builtInRules > 0 -> "${"%,d".format(builtInRules)} rules"
             else -> "Preparing built-in rules…"
         },
         glyph = Glyphs.ShieldCheck,
         onClick = { setEnabled(FilterListCatalog.BASELINE, !builtInOn) },
         trailing = { EvoSwitch(builtInOn, null, label = "EVO Ad Blocker") },
     )
-    SwitchRow("Update lists automatically", settings.autoUpdateFilterLists, { on -> update { it.copy(autoUpdateFilterLists = on) } })
+    SwitchRow("Update Evo Adblocker automatically", settings.autoUpdateFilterLists, { on -> update { it.copy(autoUpdateFilterLists = on) } })
     ListRow(
-        if (updating) "Updating lists…" else "Update extra lists now", titleColor = Evo.colors.accent, enabled = !updating,
+        if (updating) "Updating Evo Adblocker…" else "Update Evo Adblocker now", titleColor = Evo.colors.accent, enabled = !updating,
         onClick = { blocker.updateNow() },
     )
-    Note("Extra lists are downloaded from their publishers and merged with the built-in rules. Checked for changes every few days.")
-
-    SectionHeader("Extra lists")
-    FilterListCatalog.lists.filter { it.url != null }.forEach { info ->
-        val on = info.id in settings.enabledFilterLists
-        ListRow(
-            info.name, subtitle = describe(info, status[info.id]), onClick = { setEnabled(info.id, !on) },
-            trailing = { EvoSwitch(on, null, label = info.name) },
-        )
-    }
-
     SectionHeader("Your lists")
     settings.customFilterLists.forEach { list ->
         val on = list.id in settings.enabledFilterLists
@@ -368,18 +345,15 @@ internal fun BlockingSettings(settings: BrowserSettings, update: Update) {
 
     SectionHeader("Your rules")
     EvoTextField(rules, { rules = it.take(20_000) }, "Your filter rules", Modifier.cell(), singleLine = false, plain = true)
-    Note("One rule per line, in Adblock Plus syntax: ||ads.example.com^ blocks a host, example.com##.banner hides an element.")
-    val skipped = engine.statsBySource[BlockerManager.USER_RULES]?.unsupported ?: 0
-    if (skipped > 0) {
-        Note(
-            if (skipped == 1) "One saved rule uses syntax EVO doesn't support, so it is ignored."
-            else "$skipped saved rules use syntax EVO doesn't support, so they are ignored.",
-        )
-    }
     Row(Modifier.padding(horizontal = CARD_MARGIN, vertical = 8.dp)) {
         EvoButton("Save rules", {
-            update { it.copy(userRules = rules.trim()) }
-            scope.vm.message = UiMessage("Rules saved")
+            val lines = rules.lines()
+            val kept = lines.filter { line -> line.isBlank() || isSupportedFilterRule(line) }
+            val cleaned = kept.joinToString("\n").trim()
+            rules = cleaned
+            update { it.copy(userRules = cleaned) }
+            val removed = lines.size - kept.size
+            scope.vm.message = UiMessage(if (removed > 0) "Rules saved · $removed unsupported removed" else "Rules saved")
         }, Modifier.weight(1f), enabled = rules.trim() != settings.userRules)
     }
 
@@ -411,8 +385,6 @@ internal fun BlockingSettings(settings: BrowserSettings, update: Update) {
             }
         }, emphasis = ButtonEmphasis.PLAIN, enabled = allow.isNotBlank())
     }
-    Note("Blocking is turned off on these sites.")
-
     if (adding) AddFilterList(onDismiss = { adding = false }) { name, url ->
         adding = false
         val list = CustomFilterList("custom-" + UUID.randomUUID(), name, url)

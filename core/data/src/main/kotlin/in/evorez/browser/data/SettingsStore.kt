@@ -48,11 +48,17 @@ class SettingsStore(context: Context) {
         fun decode(text: String?): BrowserSettings {
             val decoded = text?.let { runCatching { json.decodeFromString(BrowserSettings.serializer(), it) }.getOrNull() }
                 ?: return BrowserSettings()
+            // Only the built-in EVO baseline and the user's own lists stay enabled.
+            val kept = decoded.enabledFilterLists.filter { id ->
+                id == "evo-baseline" || decoded.customFilterLists.any { it.id == id }
+            }.toSet()
+            val cleaned = if (kept == decoded.enabledFilterLists) decoded
+            else decoded.copy(enabledFilterLists = kept)
             // Installs saved before the fuller Toolbar menu never chose its new entries;
             // show them once, keeping the choices they already made. Persisted on next save.
-            if (decoded.toolbarShortcutsV2) return decoded
-            return decoded.copy(
-                toolbarShortcuts = decoded.toolbarShortcuts + NEW_TOOLBAR_SHORTCUTS,
+            if (cleaned.toolbarShortcutsV2) return cleaned
+            return cleaned.copy(
+                toolbarShortcuts = cleaned.toolbarShortcuts + NEW_TOOLBAR_SHORTCUTS,
                 toolbarShortcutsV2 = true,
             )
         }

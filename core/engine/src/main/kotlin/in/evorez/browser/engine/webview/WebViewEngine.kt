@@ -207,27 +207,34 @@ class WebViewEngine(context: Context) : BrowserEngine {
         val uri = android.net.Uri.parse(url)
         val host = uri.host ?: return
         val manager = cookieManager(profile)
-        val names = manager.getCookie(url)?.split(';')?.map { it.substringBefore('=').trim() }?.filter { it.isNotEmpty() }.orEmpty()
-        // The jar does not reveal each cookie's domain and path, so expire every candidate scope.
         val labels = host.split('.')
-        val domains = listOf<String?>(null) + (0 until (labels.size - 1).coerceAtLeast(1)).map { labels.drop(it).joinToString(".") }
-        for (name in names) for (domain in domains) {
-            val scope = if (domain == null) "" else "; Domain=$domain"
-            manager.setCookie(url, "$name=; Max-Age=0; Path=/$scope")
+        val parents = (0 until (labels.size - 1).coerceAtLeast(1)).map { labels.drop(it).joinToString(".") }
+        // Every origin this site's data can live on: the host, its parents, the www twin, both schemes.
+        val hosts = (listOf(host) + parents + "www.$host").distinct()
+        val paths = listOf("/", uri.path?.takeIf { it.isNotEmpty() } ?: "/").distinct()
+        val storage = when (profile) {
+            ProfileKind.Normal -> WebStorage.getInstance()
+            ProfileKind.Private -> if (capabilities.privateProfiles) {
+                ProfileStore.getInstance().getOrCreateProfile(privateProfileName).webStorage
+            } else null
+            is ProfileKind.Named -> if (capabilities.privateProfiles) {
+                ProfileStore.getInstance().getOrCreateProfile(profile.storeName).webStorage
+            } else null
         }
+        for (h in hosts) for (scheme in listOf("https", "http")) {
+            val originUrl = "$scheme://$h/"
+            val names = manager.getCookie(originUrl)
+                ?.split(';')?.map { it.substringBefore('=').trim() }?.filter { it.isNotEmpty() }.orEmpty()
+            // The jar does not reveal each cookie's domain and path, so expire every candidate scope.
+            for (name in names) for (domain in listOf<String?>(null) + parents) for (path in paths) {
+                val scope = if (domain == null) "" else "; Domain=$domain"
+                manager.setCookie(originUrl, "$name=; Max-Age=0; Path=$path$scope")
+            }
+            storage?.deleteOrigin("$scheme://$h")
+        }
+        // The exact authority (port included) the page was loaded from.
+        storage?.deleteOrigin("${uri.scheme}://${uri.encodedAuthority}")
         flushExecutor.execute { manager.flush() }
-        val origin = "${uri.scheme}://${uri.encodedAuthority}"
-        when (profile) {
-            ProfileKind.Normal -> WebStorage.getInstance().deleteOrigin(origin)
-            ProfileKind.Private ->
-                if (capabilities.privateProfiles) {
-                    ProfileStore.getInstance().getOrCreateProfile(privateProfileName).webStorage.deleteOrigin(origin)
-                }
-            is ProfileKind.Named ->
-                if (capabilities.privateProfiles) {
-                    ProfileStore.getInstance().getOrCreateProfile(profile.storeName).webStorage.deleteOrigin(origin)
-                }
-        }
     }
 
     @SuppressLint("RequiresFeature")
