@@ -83,7 +83,9 @@ object TabReducer {
             val oldList = state.tabsOf(isPrivate).filter { isPrivate || it.profileId == closed.profileId }
             val oldIndex = oldList.indexOfFirst { it.id == current }
             val right = oldList.drop(oldIndex + 1).firstOrNull { it.id !in closing }
-            val left = oldList.take(oldIndex).lastOrNull { it.id !in closing }
+            // oldIndex is -1 only if the selection points at the other mode's tab;
+            // take(-1) would throw, and a close must never take the app down with it.
+            val left = oldList.take(oldIndex.coerceAtLeast(0)).lastOrNull { it.id !in closing }
             return (right ?: left)?.id
         }
 

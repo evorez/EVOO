@@ -295,11 +295,13 @@ internal class WebViewSession(
         mediaReply?.postMessage(command)
     }
 
-    override fun saveState(): ByteArray? {
+    override fun saveState(): ByteArray? = runCatching {
+        // A detached or crashed-renderer WebView may refuse to save; that must never
+        // take down the tab switch that asked (restoreState is guarded the same way).
         val bundle = Bundle()
-        webView.saveState(bundle) ?: return null
+        webView.saveState(bundle) ?: return@runCatching null
         val entries = bundle.keySet().mapNotNull { key -> bundle.getByteArray(key)?.let { key to it } }
-        if (entries.isEmpty()) return null
+        if (entries.isEmpty()) return@runCatching null
         val bytes = ByteArrayOutputStream()
         DataOutputStream(bytes).use { out ->
             out.writeInt(entries.size)
@@ -309,8 +311,8 @@ internal class WebViewSession(
                 out.write(value)
             }
         }
-        return bytes.toByteArray()
-    }
+        bytes.toByteArray()
+    }.getOrNull()
 
     override fun restoreState(state: ByteArray): Boolean = runCatching {
         val bundle = Bundle()
@@ -330,6 +332,9 @@ internal class WebViewSession(
     }.getOrDefault(false)
 
     override fun captureThumbnail(maxWidthPx: Int): Bitmap? {
+        // From the tabs screen the page view is out of the window; drawing it then is
+        // not supported everywhere. Its thumbnail was taken when the screen opened.
+        if (!webView.isAttachedToWindow) return null
         val width = webView.width
         val height = webView.height
         if (width <= 0 || height <= 0 || mutableState.value.error != null) return null

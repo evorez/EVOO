@@ -36,7 +36,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -198,12 +198,16 @@ fun TabOverview() {
                                 horizontalArrangement = Arrangement.spacedBy(16.dp),
                                 verticalArrangement = Arrangement.spacedBy(18.dp),
                             ) {
+                                // The list overload, not size-plus-index into a captured list:
+                                // a tab added from this very screen (the + below) changes the
+                                // list while the grid is still composed on its way out, and
+                                // count, keys and spans must all come from one snapshot.
                                 items(
-                                    list.size,
-                                    key = { i -> list[i].let { if (it is Entry.Header) "g" + it.group.id else (it as Entry.Item).tab.id } },
-                                    span = { i -> if (list[i] is Entry.Header) GridItemSpan(maxLineSpan) else GridItemSpan(1) },
-                                ) { i ->
-                                    when (val entry = list[i]) {
+                                    list,
+                                    key = { entry -> if (entry is Entry.Header) "g" + entry.group.id else (entry as Entry.Item).tab.id },
+                                    span = { entry -> if (entry is Entry.Header) GridItemSpan(maxLineSpan) else GridItemSpan(1) },
+                                ) { entry ->
+                                    when (entry) {
                                         is Entry.Header -> GroupHeader(entry) { editingGroup = entry.group }
                                         is Entry.Item -> TabCard(
                                             entry.tab, entry.tab.id == tabs.selectedId, vm.thumbnails[entry.tab.id],
@@ -219,8 +223,8 @@ fun TabOverview() {
                         TabOverviewStyle.LIST -> {
                             val state = rememberLazyListState()
                             LazyColumn(state = state, contentPadding = PaddingValues(top = 8.dp, bottom = below)) {
-                                items(list.size, key = { i -> list[i].let { if (it is Entry.Header) "g" + it.group.id else (it as Entry.Item).tab.id } }) { i ->
-                                    when (val entry = list[i]) {
+                                itemsIndexed(list, key = { _, entry -> if (entry is Entry.Header) "g" + entry.group.id else (entry as Entry.Item).tab.id }) { i, entry ->
+                                    when (entry) {
                                         is Entry.Header -> GroupHeader(entry, Modifier.padding(horizontal = 16.dp).padding(top = 8.dp)) { editingGroup = entry.group }
                                         is Entry.Item -> TabRow(
                                             // A header starts another card.

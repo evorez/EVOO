@@ -157,8 +157,9 @@ fun BrowserScreen() {
     }
 
     fun newTab() {
-        vm.newTab()
-        editing = true
+        // A refused tab (private tabs unsupported on this WebView) stays on the old
+        // page with its explanation, instead of opening the editor over it.
+        if (vm.newTab() != null) editing = true
     }
 
     val context = scope.activity

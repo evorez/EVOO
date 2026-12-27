@@ -127,4 +127,19 @@ class TabReducerTest {
         assertEquals(listOf("old", "mid", "pinned"), SuspensionPolicy.toSuspend(live, SuspensionPolicy.maxLiveSessions(PerformancePreset.BATTERY_SAVER)))
         assertTrue(SuspensionPolicy.toSuspend(live, 10).isEmpty())
     }
+
+    @Test fun closingTheStaleSelectedTabDoesNotThrow() {
+        // A normal-mode selection id pointing at a private tab (only reachable through
+        // a stale restored state) used to make take(-1) throw on close — and the tab
+        // limit closes tabs from inside every new-tab creation.
+        val s = TabsState(
+            tabs = listOf(tab("a"), tab("b"), tab("p", private = true)),
+            selectedNormalId = "p",
+            selectedPrivateId = "p",
+        )
+        val next = TabReducer.close(s, "p", ++clock)
+        assertEquals(listOf("a", "b"), next.ids())
+        assertEquals("a", next.selectedNormalId)
+        assertNull(next.selectedPrivateId)
+    }
 }

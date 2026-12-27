@@ -316,4 +316,26 @@ class FeaturesTest : BrowserTest() {
         compose.onAllNodesWithContentDescription("EVO test home").onFirst().performClick()
         waitFor("the first tab") { UrlDisplay.hostLabel(vm.tabs.value.selected?.url.orEmpty()).isNotEmpty() && pageTitle() == "EVO test home" }
     }
+
+    @Test
+    fun newTabFromTheOverviewOpensABlankTab() {
+        ui {
+            vm.closeAll(private = false)
+            vm.setPrivateMode(false)
+        }
+        load("/home", "EVO test home")
+        val before = vm.tabs.value.visibleTabs.size
+        compose.onNodeWithContentDescription("Tabs:", substring = true).performClick()
+        waitForText("Done")
+        // Only the overview is composed now, so its + is the one "New tab" node.
+        waitFor("the browser to leave the tree") {
+            compose.onAllNodesWithContentDescription("Address:", substring = true).fetchSemanticsNodes().isEmpty()
+        }
+        compose.onNodeWithContentDescription("New tab").performClick()
+        waitFor("a new tab from the overview") { vm.tabs.value.visibleTabs.size == before + 1 }
+        waitFor("the blank tab to be selected") { UrlDisplay.isNewTab(vm.tabs.value.selected?.url) }
+        waitFor("back on the browser") {
+            compose.onAllNodesWithContentDescription("Address:", substring = true).fetchSemanticsNodes().isNotEmpty()
+        }
+    }
 }
