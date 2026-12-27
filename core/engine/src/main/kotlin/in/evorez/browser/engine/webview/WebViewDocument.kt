@@ -53,7 +53,7 @@ internal class WebViewDocument(
             }
 
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
-                val info = ResourceRequest(request.url.toString(), request.method ?: "GET", false, request.requestHeaders ?: emptyMap())
+                val info = ResourceRequest(request.url.toString(), request.method ?: "GET", request.isForMainFrame, request.requestHeaders ?: emptyMap())
                 return if (intercept(info) == InterceptDecision.Block) WebViewEngine.blockedResponse() else null
             }
 

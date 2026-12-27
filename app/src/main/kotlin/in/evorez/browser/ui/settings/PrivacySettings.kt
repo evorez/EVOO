@@ -296,7 +296,6 @@ private fun describe(info: FilterListInfo, status: ListStatus?): String = buildS
         status != null && status.updatedAt > 0 -> append(" · ${ruleCounts(status)} · updated ${formatRelative(status.updatedAt)}")
         else -> append(" · not downloaded yet")
     }
-    if (info.url != null) append("\nLicence: ${info.license}")
 }
 
 @Composable
@@ -306,6 +305,7 @@ internal fun BlockingSettings(settings: BrowserSettings, update: Update) {
     val status by blocker.status.collectAsStateWithLifecycle()
     val updating by blocker.updating.collectAsStateWithLifecycle()
     val siteMap by scope.container.siteMap.collectAsStateWithLifecycle()
+    val engine by blocker.engine.collectAsStateWithLifecycle()
     var adding by remember { mutableStateOf(false) }
     var rules by remember(settings.userRules) { mutableStateOf(settings.userRules) }
     var allow by remember { mutableStateOf("") }
@@ -317,14 +317,29 @@ internal fun BlockingSettings(settings: BrowserSettings, update: Update) {
         }
     }
 
-    SectionHeader("Filter lists")
-    SwitchRow("Update automatically", settings.autoUpdateFilterLists, { on -> update { it.copy(autoUpdateFilterLists = on) } })
+    val builtInOn = FilterListCatalog.BASELINE in settings.enabledFilterLists
+    val builtInRules = (engine.statsBySource[FilterListCatalog.BASELINE + "-ads"]?.let { it.network + it.cosmetic } ?: 0) +
+        (engine.statsBySource[FilterListCatalog.BASELINE + "-trackers"]?.let { it.network + it.cosmetic } ?: 0)
     ListRow(
-        if (updating) "Updating lists…" else "Update now", titleColor = Evo.colors.accent, enabled = !updating,
+        "EVO Ad Blocker",
+        subtitle = when {
+            !builtInOn -> "Built-in rules are off"
+            builtInRules > 0 -> "${"%,d".format(builtInRules)} built-in rules · ads and trackers · works offline"
+            else -> "Preparing built-in rules…"
+        },
+        glyph = Glyphs.ShieldCheck,
+        onClick = { setEnabled(FilterListCatalog.BASELINE, !builtInOn) },
+        trailing = { EvoSwitch(builtInOn, null, label = "EVO Ad Blocker") },
+    )
+    SwitchRow("Update lists automatically", settings.autoUpdateFilterLists, { on -> update { it.copy(autoUpdateFilterLists = on) } })
+    ListRow(
+        if (updating) "Updating lists…" else "Update extra lists now", titleColor = Evo.colors.accent, enabled = !updating,
         onClick = { blocker.updateNow() },
     )
-    Note("Lists are downloaded from their publishers and checked for changes every few days.")
-    FilterListCatalog.lists.forEach { info ->
+    Note("Extra lists are downloaded from their publishers and merged with the built-in rules. Checked for changes every few days.")
+
+    SectionHeader("Extra lists")
+    FilterListCatalog.lists.filter { it.url != null }.forEach { info ->
         val on = info.id in settings.enabledFilterLists
         ListRow(
             info.name, subtitle = describe(info, status[info.id]), onClick = { setEnabled(info.id, !on) },
@@ -354,7 +369,6 @@ internal fun BlockingSettings(settings: BrowserSettings, update: Update) {
     SectionHeader("Your rules")
     EvoTextField(rules, { rules = it.take(20_000) }, "Your filter rules", Modifier.cell(), singleLine = false, plain = true)
     Note("One rule per line, in Adblock Plus syntax: ||ads.example.com^ blocks a host, example.com##.banner hides an element.")
-    val engine by blocker.engine.collectAsStateWithLifecycle()
     val skipped = engine.statsBySource[BlockerManager.USER_RULES]?.unsupported ?: 0
     if (skipped > 0) {
         Note(

@@ -180,17 +180,36 @@ class BlockerManager(
         val temporary = File(directory, target.name + ".tmp")
         return try {
             directory.mkdirs()
-            connection = open(URL(url))
-            connection.connectTimeout = 20_000
-            connection.readTimeout = 60_000
-            if (validator != null) {
-                connection.setRequestProperty(if (validator.startsWith("\"")) "If-None-Match" else "If-Modified-Since", validator)
+            // Redirects are followed by hand: HttpURLConnection will not cross http<->https,
+            // and some list mirrors only answer with a redirect to their real address.
+            var current = URL(url)
+            var code = -1
+            var hops = 0
+            while (true) {
+                connection = open(current)
+                connection.connectTimeout = 20_000
+                connection.readTimeout = 60_000
+                connection.instanceFollowRedirects = false
+                if (hops == 0 && validator != null) {
+                    connection.setRequestProperty(if (validator.startsWith("\"")) "If-None-Match" else "If-Modified-Since", validator)
+                }
+                code = connection.responseCode
+                if (code !in REDIRECT_CODES) break
+                val location = connection.getHeaderField("Location")
+                connection.disconnect()
+                connection = null
+                if (location.isNullOrBlank() || hops >= 5) break
+                val next = URL(current, location)
+                if (!next.protocol.equals("https", ignoreCase = true)) return Download.Failed("Lists must use https")
+                current = next
+                hops++
             }
-            when (val code = connection.responseCode) {
-                HttpURLConnection.HTTP_NOT_MODIFIED -> Download.Unchanged
-                HttpURLConnection.HTTP_OK -> {
+            val active = connection
+            when {
+                code == HttpURLConnection.HTTP_NOT_MODIFIED -> Download.Unchanged
+                code == HttpURLConnection.HTTP_OK && active != null -> {
                     var total = 0L
-                    connection.inputStream.use { input ->
+                    active.inputStream.use { input ->
                         temporary.outputStream().use { output ->
                             val buffer = ByteArray(32 * 1024)
                             while (true) {
@@ -208,7 +227,7 @@ class BlockerManager(
                     when {
                         head.trimStart().startsWith("<") -> Download.Failed("The server returned a web page, not a filter list")
                         !temporary.renameTo(target) -> Download.Failed("Could not store the list")
-                        else -> Download.Updated(connection.getHeaderField("ETag") ?: connection.getHeaderField("Last-Modified"))
+                        else -> Download.Updated(active.getHeaderField("ETag") ?: active.getHeaderField("Last-Modified"))
                     }
                 }
                 else -> Download.Failed("Server returned HTTP $code")
@@ -239,6 +258,7 @@ class BlockerManager(
     companion object {
         const val USER_RULES = "user-rules"
         private const val MAX_AGE_MS = 4L * 24 * 60 * 60 * 1000
+        private val REDIRECT_CODES = setOf(301, 302, 303, 307, 308)
         private const val MAX_BYTES = 40L * 1024 * 1024
     }
 }
