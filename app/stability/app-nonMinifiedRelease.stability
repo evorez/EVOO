@@ -1483,6 +1483,12 @@ private fun in.evorez.browser.ui.settings.ToolbarSection(settings: in.evorez.bro
     - preview: STABLE (function type)
 
 @Composable
+internal fun in.evorez.browser.ui.settings.WalletSettings(): kotlin.Unit
+  skippable: true
+  restartable: true
+  params:
+
+@Composable
 public fun in.evorez.browser.ui.settingsState(): in.evorez.browser.model.BrowserSettings
   skippable: false
   restartable: false

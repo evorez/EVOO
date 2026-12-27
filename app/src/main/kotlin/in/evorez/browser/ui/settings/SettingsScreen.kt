@@ -64,6 +64,7 @@ private val pages = listOf(
     Page("sites", "Site permissions", Glyphs.Lock, Tiles.Green) { s, u -> SitePermissionSettings(s, u) },
     Page("advanced", "Performance and advanced", Glyphs.Settings, Tiles.Grey) { s, u -> AdvancedSettings(s, u) },
     Page("backup", "Backup and restore", Glyphs.Upload, Tiles.Purple) { s, u -> BackupSettings(s, u) },
+    Page("wallet", "Wallet", Glyphs.Wallet, Tiles.Purple) { _, _ -> WalletSettings() },
     Page("about", "About EVO", Glyphs.Info, Tiles.Black) { s, u -> AboutSettings(s, u) },
 )
 

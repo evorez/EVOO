@@ -340,6 +340,7 @@ fun ToolbarPopup(
                                 }
                             }
                         }
+                        row("Wallet", Glyphs.Wallet) { open(Screen.Settings("wallet")) }
                         if (ToolbarShortcut.PRIVACY_DASHBOARD in shownShortcuts) row("Privacy dashboard", Glyphs.ShieldCheck) { open(Screen.Privacy) }
                         if (ToolbarShortcut.EXIT in shownShortcuts) row("Exit", Glyphs.External, showDivider = false) {
                             vm.closeAll(private = false)
