@@ -6,6 +6,7 @@ import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -59,7 +60,9 @@ import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -76,11 +79,11 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.toSize
 import `in`.evorez.browser.design.Backdrop
 import `in`.evorez.browser.design.Evo
-import `in`.evorez.browser.design.EvoIcon
 import `in`.evorez.browser.design.GlassSurface
 import `in`.evorez.browser.model.HandMode
 import `in`.evorez.browser.model.TabBarPosition
 import `in`.evorez.browser.model.TabBarSettings
+import `in`.evorez.browser.R
 import `in`.evorez.browser.model.PillPosition
 import `in`.evorez.browser.model.AddressBarPlacement
 import `in`.evorez.browser.model.AddressBarSettings
@@ -672,18 +675,13 @@ private fun DotFace(state: AddressBarState, progress: () -> Float) {
                 strokeWidth = 2.dp, trackColor = Color.Transparent,
             )
         }
-        // A secure page needs no mark; the dot wears the site's initial instead.
-        val mark = securityIcon(state)
-        if (mark != null) {
-            val (icon, tint) = mark
-            EvoIcon(icon, null, tint = if (state.private) Evo.colors.privateAccent else tint, size = 20.dp)
-        } else {
-            Text(
-                state.label.firstOrNull()?.uppercase() ?: "E",
-                style = Evo.type.label,
-                color = if (state.private) Evo.colors.privateAccent else Evo.colors.text,
-            )
-        }
+        // The minimized dot wears the EVO emblem, whatever the page.
+        Image(
+            painterResource(R.drawable.evo_logo),
+            contentDescription = null,
+            modifier = Modifier.height(20.dp),
+            contentScale = ContentScale.FillHeight,
+        )
         if (state.blocked > 0 && state.blockingEnabled) {
             Text(
                 if (state.blocked > 99) "99+" else state.blocked.toString(),
