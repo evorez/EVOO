@@ -587,7 +587,7 @@ internal fun AboutSettings(settings: BrowserSettings, update: Update) {
     fun open(url: String) {
         runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri())) }
     }
-    Column(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 24.dp)) {
+    Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp)) {
         // The latest app icon in a circle, the name, and the version — nothing else competes.
         Box(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Evo.colors.surface)
@@ -651,8 +651,6 @@ internal fun AboutSettings(settings: BrowserSettings, update: Update) {
             Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Evo.colors.surface)
                 .border(1.dp, Evo.colors.separator, RoundedCornerShape(20.dp)),
         ) {
-            LegalRow("Credits") { legal = "credits" }
-            LegalDivider()
             LegalRow("Privacy policy") { legal = "privacy" }
             LegalDivider()
             LegalRow("Terms of use") { legal = "terms" }
@@ -712,22 +710,22 @@ private fun LegalSheet(kind: String, onDismiss: () -> Unit) {
     }
 }
 
-private fun legalSections(kind: String): Pair<String, List<Pair<String, String>>> = when (kind) {
-    "privacy" -> "Privacy policy" to listOf(
-        "The short version" to "EVO has no accounts, no analytics and no advertising SDKs. Your history, bookmarks and settings stay on this device.",
-        "What leaves the device" to "Only what you ask for: the pages you visit, and filter-list updates for the lists you enabled or added, fetched directly from their publishers when automatic updates are on.",
+private fun legalSections(kind: String): Pair<String, List<Pair<String, String>>> {
+    val privacy = listOf(
+        "The short version" to "EVO has no accounts, no analytics and no advertising SDKs. Your history, bookmarks, tabs and settings stay on this device. EVOREZ Labs cannot see or recover them.",
+        "What leaves the device" to "Only what browsing needs: the websites you open receive a normal web request, like in any browser, and filter-list updates (when enabled) are fetched directly from each list's publisher. EVO runs no server of its own, so nothing passes through EVOREZ Labs.",
         "Private tabs" to "Private tabs keep no history, cookies or site data after they close.",
         "Passwords and autofill" to "EVO does not save passwords or payment details. Pages stay visible to Android's autofill service, so a password manager you installed can still fill logins through the system.",
-        "Your control" to "Site settings can block or allow cookies and permissions per site, and browsing data can be cleared at any time in Settings.",
+        "Websites and permissions" to "Websites store their own cookies and data on this device, and save per-site permissions and site settings. You can block or allow them per site, and clear browsing data at any time in Settings.",
+        "Wallet" to "EVO never holds wallet keys, seed phrases or funds. Wallet apps handle signing; the in-app wallet shortcuts only open the wallet app, or a dapp link you choose.",
+        "Your control" to "Everything is local and yours to delete: clear browsing data in Settings, or remove the app to erase its on-device data. Filter lists you added stop updating once you remove them.",
     )
-    "terms" -> "Terms of use" to listOf(
-        "As-is" to "EVO is provided as-is, without warranty of any kind. Websites and their content belong to their respective owners, and you are responsible for how you use them.",
-        "Blocking" to "The built-in blocker stops requests by pattern. It may occasionally stop something a site needs; exceptions you add apply only on your device.",
-        "Ownership" to "EVO and its built-in filter lists are proprietary works of EVOREZ Labs. All rights reserved. The application is offered by EVOREZ Labs directly and is not published as open source.",
+    val terms = listOf(
+        "As-is" to "EVO is provided as-is, without warranty of any kind. It is personal software made by EVOREZ Labs for browsing the public web.",
+        "Your use" to "Websites and their content belong to their respective owners. You are responsible for how you use EVO and for following the terms of the websites you visit and the laws that apply to you.",
+        "Blocking and wallet" to "The built-in blocker stops requests by pattern and may occasionally stop something a site needs; exceptions you add apply only on your device. Wallet actions are between you, your wallet app and the network: EVO is not a party to any transaction and cannot reverse one.",
+        "Copyright" to "© EVOREZ Labs. EVO, its name and logo, and its built-in filter lists are works of EVOREZ Labs. All rights reserved. EVO is offered by EVOREZ Labs directly.",
+        "Changes" to "These terms and the Privacy policy may be updated over time. The current versions are always in Settings > About, and on evorez.in.",
     )
-    else -> "Credits" to listOf(
-        "Made by" to "EVO is designed and built by EVOREZ Labs.",
-        "Built on" to "The Android WebView engine (Chromium), Kotlin and Jetpack Compose, and the open-source libraries they carry. The built-in EVO Ad Blocker rules are written and maintained by EVOREZ Labs.",
-        "Icons" to "Interface icons in EVO follow the Lucide outline style.",
-    )
+    return if (kind == "terms") "Terms of use" to terms else "Privacy policy" to privacy
 }
