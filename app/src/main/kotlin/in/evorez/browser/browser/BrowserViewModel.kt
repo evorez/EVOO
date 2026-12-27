@@ -75,6 +75,7 @@ import `in`.evorez.browser.tabs.SuspensionPolicy
 import `in`.evorez.browser.tabs.Tab
 import `in`.evorez.browser.tabs.TabGroup
 import `in`.evorez.browser.tabs.TabReducer
+import `in`.evorez.browser.tabs.ProfileTabs
 import `in`.evorez.browser.tabs.TabsState
 import java.time.LocalDate
 import java.util.UUID
@@ -462,10 +463,7 @@ class BrowserViewModel @Inject constructor(
         if (target == activeProfileId() && !mutableTabs.value.privateMode) return
         captureThumbnail()
         container.updateSettings { it.copy(activeProfileId = target) }
-        mutableTabs.update { state ->
-            val last = state.tabs.lastOrNull { tab -> !tab.isPrivate && tab.profileId == target }
-            state.copy(activeProfileId = target, privateMode = false, selectedNormalId = last?.id)
-        }
+        mutableTabs.update { ProfileTabs.switchTo(it, target) }
         activate()
     }
 
@@ -501,13 +499,7 @@ class BrowserViewModel @Inject constructor(
         captureThumbnail()
         mutableTabs.value.tabs.filter { it.profileId == id && !it.isPrivate }
             .forEach { release(it.id, keepState = false) }
-        mutableTabs.update { state ->
-            state.copy(
-                tabs = state.tabs.filterNot { it.profileId == id && !it.isPrivate },
-                recentlyClosed = state.recentlyClosed.filterNot { it.tab.profileId == id },
-                undoStack = state.undoStack.filterNot { it.tab.profileId == id },
-            )
-        }
+        mutableTabs.update { ProfileTabs.removed(it, id) }
         container.profileDatabases.deleteFiles(id)
         val gone = engine.deleteProfileStore(id)
         container.updateSettings { current ->

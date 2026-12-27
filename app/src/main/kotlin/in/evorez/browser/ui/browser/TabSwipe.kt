@@ -208,7 +208,8 @@ internal class TabSwipe(
     private fun neighbourFor(x: Float): Tab? = if (x == 0f) null else config.tabsState().neighbour(if (x < 0) 1 else -1)
 
     private fun settleHorizontal(target: Float, velocity: Float) {
-        val spec = motion?.spatial(0.5f) ?: return
+        val currentMotion = motion ?: return
+        val spec = currentMotion.spatial(0.5f)
         settling?.cancel()
         val direction = if (target == 0f) null else if (target < 0) 1 else -1
         pending = direction
@@ -225,7 +226,7 @@ internal class TabSwipe(
             if (handoff != null) {
                 // The new page needs a frame or two before it can replace its preview.
                 delay(120)
-                animate(1f, 0f, animationSpec = motion!!.effects()) { value, _ -> handoffAlpha = value }
+                animate(1f, 0f, animationSpec = currentMotion.effects()) { value, _ -> handoffAlpha = value }
                 handoff = null
             }
         }
