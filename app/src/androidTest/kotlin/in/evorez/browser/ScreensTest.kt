@@ -38,20 +38,21 @@ class ScreensTest : BrowserTest() {
             compose.waitForIdle()
             if (index == 0) screenshot("13-appearance")
             if (title == "Content blocking") screenshot("14-blocking")
-            tapIcon("Back")
+            // System back, not the header button: AnimatedContent composes both
+            // screens during the transition, so two "Back" nodes can exist at once.
+            back()
         }
     }
 
-    /** The licence text and notices travel inside the app. */
+    /** The About page shows the app identity and how to reach the developer. */
     @Test
-    fun aboutShowsTheLicence() {
+    fun aboutShowsTheApp() {
         openMenu()
         tap("Settings")
         tap("About EVO")
-        tap("Apache License 2.0")
-        waitForText("TERMS AND CONDITIONS")
-        waitForText("Barcode4J")
-        screenshot("17-licence")
+        waitForText("EVOREZ")
+        waitForText("Any new ideas?")
+        screenshot("17-about")
     }
 
     @Test

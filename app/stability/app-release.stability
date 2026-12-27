@@ -230,14 +230,6 @@ public fun in.evorez.browser.ui.browser.BrowserScreen(): kotlin.Unit
   params:
 
 @Composable
-private fun in.evorez.browser.ui.browser.Bubble(modifier: androidx.compose.ui.Modifier, size: androidx.compose.ui.unit.Dp): kotlin.Unit
-  skippable: true
-  restartable: true
-  params:
-    - modifier: STABLE (marked @Stable or @Immutable)
-    - size: STABLE (marked @Stable or @Immutable)
-
-@Composable
 private fun in.evorez.browser.ui.browser.CompactLabel(state: in.evorez.browser.ui.browser.AddressBarState, onExpand: kotlin.Function0<kotlin.Unit>): kotlin.Unit
   skippable: true
   restartable: true
@@ -289,13 +281,6 @@ public fun in.evorez.browser.ui.browser.ErrorPage(error: in.evorez.browser.engin
   restartable: true
   params:
     - error: UNSTABLE (cross-module type without @Stable/@Immutable)
-
-@Composable
-private fun in.evorez.browser.ui.browser.EvoShieldMark(size: androidx.compose.ui.unit.Dp): kotlin.Unit
-  skippable: true
-  restartable: true
-  params:
-    - size: STABLE (marked @Stable or @Immutable)
 
 @Composable
 public fun in.evorez.browser.ui.browser.FindBar(session: in.evorez.browser.engine.EngineSession?, onClose: kotlin.Function0<kotlin.Unit>): kotlin.Unit
@@ -1065,6 +1050,15 @@ private fun in.evorez.browser.ui.reader.SwatchRow(title: kotlin.String, colors: 
     - colors: RUNTIME (requires runtime check)
     - selected: STABLE (primitive type)
     - onPick: STABLE (function type)
+
+@Composable
+private fun in.evorez.browser.ui.settings.AboutRoundButton(glyph: in.evorez.browser.design.Glyph, label: kotlin.String, onClick: kotlin.Function0<kotlin.Unit>): kotlin.Unit
+  skippable: true
+  restartable: true
+  params:
+    - glyph: STABLE (marked @Stable or @Immutable)
+    - label: STABLE (String is immutable)
+    - onClick: STABLE (function type)
 
 @Composable
 internal fun in.evorez.browser.ui.settings.AboutSettings(settings: in.evorez.browser.model.BrowserSettings, update: kotlin.Function1<kotlin.Function1<in.evorez.browser.model.BrowserSettings, in.evorez.browser.model.BrowserSettings>, kotlin.Unit>): kotlin.Unit
