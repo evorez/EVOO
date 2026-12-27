@@ -51,6 +51,19 @@ internal fun WalletSettings() {
             .onFailure { vm.message = UiMessage(fail) }
     }
 
+    /**
+     * The documented way into MetaMask's own browser (link.metamask.io/dapp/{url}), where
+     * dApps actually find window.ethereum. EVO stays keyless: no provider is injected here.
+     */
+    fun openInMetaMask(raw: String) {
+        val target = raw.trim().removePrefix("https://").removePrefix("http://").trimEnd('/')
+        if (target.isNotEmpty()) {
+            openUrl("https://link.metamask.io/dapp/" + Uri.encode(target, "/"), "Could not open MetaMask")
+        }
+    }
+
+    val currentPage = vm.tabs.value.selected?.url?.takeIf { it.startsWith("http") }
+
     fun openWallet(wallet: WalletApp) {
         val launch = context.packageManager.getLaunchIntentForPackage(wallet.packageName)
         if (launch != null) {
@@ -76,16 +89,19 @@ internal fun WalletSettings() {
     }
 
     SectionHeader("MetaMask dApp browser")
+    ListRow(
+        "Open this page in MetaMask",
+        subtitle = currentPage ?: "No web page is open",
+        glyph = Glyphs.Wallet,
+        value = if (currentPage != null) "Open" else null,
+        enabled = currentPage != null,
+        onClick = { currentPage?.let(::openInMetaMask) },
+    )
     EvoTextField(dapp, { dapp = it }, "Site address, e.g. app.uniswap.org", Modifier.cell())
     Row(Modifier.padding(horizontal = CARD_MARGIN, vertical = 8.dp)) {
-        EvoButton("Open in MetaMask", {
-            val target = dapp.trim().removePrefix("https://").removePrefix("http://").trimEnd('/')
-            if (target.isNotEmpty()) {
-                openUrl("https://metamask.app.link/dapp/" + Uri.encode(target, "/"), "Could not open MetaMask")
-            }
-        }, Modifier.weight(1f), enabled = dapp.isNotBlank())
+        EvoButton("Open in MetaMask", { openInMetaMask(dapp) }, Modifier.weight(1f), enabled = dapp.isNotBlank())
     }
-    Note("Opens the site inside MetaMask's browser. EVO itself holds no keys and cannot move funds.")
+    Note("Opens the site inside MetaMask's browser, where wallet connect and signing actually work. EVO holds no keys and cannot sign — \u201cConnect Wallet\u201d buttons inside EVO will not find a wallet.")
 
     SectionHeader("Web3 shortcuts")
     DAPP_SHORTCUTS.forEach { (name, url) ->
