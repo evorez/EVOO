@@ -7,6 +7,7 @@ import androidx.compose.ui.test.click
 import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -323,6 +324,9 @@ class AddressBarTest : BrowserTest() {
 
     /** Holds a tab, then drags the whole bar [dx] by [dy] pixels across the screen. */
     private fun carryTabBar(dx: Float, dy: Float) {
+        // A side-docked bar rests as a slim line; tap it back out before carrying it.
+        val handle = compose.onAllNodesWithContentDescription("Show tab bar")
+        if (handle.fetchSemanticsNodes().isNotEmpty()) handle.onFirst().performClick()
         compose.onNodeWithContentDescription("Current tab:", substring = true).performTouchInput {
             down(center)
             advanceEventTime(viewConfiguration.longPressTimeoutMillis + 100)

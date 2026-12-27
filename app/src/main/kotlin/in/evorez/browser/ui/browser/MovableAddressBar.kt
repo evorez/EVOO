@@ -604,8 +604,18 @@ private fun DotFace(state: AddressBarState, progress: () -> Float) {
                 strokeWidth = 2.dp, trackColor = Color.Transparent,
             )
         }
-        val (icon, tint) = securityIcon(state)
-        EvoIcon(icon, null, tint = if (state.private) Evo.colors.privateAccent else tint, size = 20.dp)
+        // A secure page needs no mark; the dot wears the site's initial instead.
+        val mark = securityIcon(state)
+        if (mark != null) {
+            val (icon, tint) = mark
+            EvoIcon(icon, null, tint = if (state.private) Evo.colors.privateAccent else tint, size = 20.dp)
+        } else {
+            Text(
+                state.label.firstOrNull()?.uppercase() ?: "E",
+                style = Evo.type.label,
+                color = if (state.private) Evo.colors.privateAccent else Evo.colors.text,
+            )
+        }
         if (state.blocked > 0 && state.blockingEnabled) {
             Text(
                 if (state.blocked > 99) "99+" else state.blocked.toString(),

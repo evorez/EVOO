@@ -79,6 +79,7 @@ import `in`.evorez.browser.design.Evo
 import `in`.evorez.browser.design.EvoIcon
 import `in`.evorez.browser.design.EvoIconButton
 import `in`.evorez.browser.design.GlassSurface
+import `in`.evorez.browser.design.Glyph
 import `in`.evorez.browser.design.Glyphs
 import `in`.evorez.browser.engine.SecurityLevel
 import `in`.evorez.browser.model.HandMode
