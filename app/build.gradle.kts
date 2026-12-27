@@ -93,6 +93,14 @@ android {
         abortOnError = true
         warningsAsErrors = true
     }
+
+    testOptions {
+        unitTests {
+            // Robolectric (screenshot tests) needs the merged debug manifest,
+            // which declares the ComponentActivity compose hosts tests in.
+            isIncludeAndroidResources = true
+        }
+    }
 }
 
 composeCompiler {
