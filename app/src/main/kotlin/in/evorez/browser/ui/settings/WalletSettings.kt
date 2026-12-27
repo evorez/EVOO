@@ -13,6 +13,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import `in`.evorez.browser.browser.UiMessage
 import `in`.evorez.browser.design.CARD_MARGIN
 import `in`.evorez.browser.design.EvoButton
@@ -63,7 +64,8 @@ internal fun WalletSettings() {
         }
     }
 
-    val currentPage = vm.tabs.value.selected?.url?.takeIf { it.startsWith("http") }
+    val tabs by vm.tabs.collectAsStateWithLifecycle()
+    val currentPage = tabs.selected?.url?.takeIf { it.startsWith("http") }
 
     fun openWallet(wallet: WalletApp) {
         val launch = context.packageManager.getLaunchIntentForPackage(wallet.packageName)

@@ -138,6 +138,9 @@ class FeaturesTest : BrowserTest() {
             // Android flags the activity as soon as it asks. Wait until EVO is told the window has
             // arrived: asked back before that, EVO hears of neither change and the flag sticks.
             poll("picture-in-picture") { activity.inPictureInPicture }
+            // The mode change and the lock land back-to-back on the main thread; this poll
+            // (test thread, 200ms cadence) can observe the mode a beat before the lock.
+            poll("EVO to lock behind the small window") { !activity.appUnlocked && !activity.privateUnlocked }
             unlockedBehindTheWindow = activity.appUnlocked || activity.privateUnlocked
             Thread.sleep(1_000)
 
