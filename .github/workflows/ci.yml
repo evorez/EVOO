@@ -34,18 +34,7 @@ jobs:
           set -o pipefail
           ./gradlew --continue --no-configuration-cache \
             testDebugUnitTest test lintDebug assembleDebug assemblePreview assembleRelease :baselineprofile:assemble \
-            :app:stabilityDump :app:createDebugUnitTestCoverageReport 2>&1 | tee build.log
-      - name: Commit stability baseline
-        if: success() && github.event_name == 'push'
-        continue-on-error: true
-        run: |
-          git add app/stability
-          if ! git diff --cached --quiet; then
-            git -c user.name="github-actions[bot]" -c user.email="418982638446+github-actions[bot]@users.noreply.github.com" commit -m "chore: seed Compose stability baseline (CI dump)"
-            for i in 1 2 3; do git push && break; git fetch origin "$GITHUB_REF_NAME" && git rebase "origin/$GITHUB_REF_NAME"; done
-          else
-            echo "Stability baseline unchanged"
-          fi
+            :app:stabilityCheck :app:createDebugUnitTestCoverageReport 2>&1 | tee build.log
       - name: Report
         if: always()
         run: python3 .github/scripts/report.py unit build.log
@@ -116,7 +105,9 @@ jobs:
           emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           script: |
             adb shell settings put global hide_error_dialogs 1
-            ./gradlew --no-configuration-cache :app:generateBenchmarkBaselineProfile -P android.testInstrumentationRunnerArguments.androidx.benchmark.enabledRules=BaselineProfile
+            ./gradlew --no-configuration-cache :app:generateBenchmarkBaselineProfile --dry-run > dry.log 2>&1 || { grep -E "FAILURE|What went wrong|error:|> " dry.log | head -40 | sed 's/^/::error::DRYRUN /'; exit 1; }
+            ./gradlew --no-configuration-cache :app:generateBenchmarkBaselineProfile > gen.log 2>&1 || { grep -E "FAILURE|What went wrong|error:|FAILED|Exception" -A4 gen.log | head -60 | sed 's/^/::error::GEN /'; exit 1; }
+            find app/src -name baseline-prof.txt
       - name: Commit the generated profile
         if: success() && github.event_name == 'push'
         continue-on-error: true
