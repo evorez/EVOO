@@ -1,3 +1,10 @@
+EVO 0.3.8-legacy.1, on top of 0.3.7-legacy.1's sign-in fixes, ships a
+Baseline Profile generated from the browser's start-up and scrolling
+journeys, so the code those paths use most is ahead-of-time compiled when
+EVO installs, for a faster cold start and a smoother first scroll. The build
+also gains a Compose stability gate: every future change is checked so no
+screen can silently lose its skipping and start recomposing more than it
+needs to.
 EVO 0.3.7-legacy.1 fixes sign-ins that broke on sites such as GitHub and
 Google: third-party cookies are allowed by default again, so cross-site
 login redirects complete instead of stranding on a blank page; Google sign-
