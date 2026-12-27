@@ -5,6 +5,10 @@ import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -391,6 +395,11 @@ internal fun FloatingTabBar(
     topOffset: Dp = 8.dp,
     bottomOffset: Dp = 8.dp,
 ) {
+    // Docked along a side edge, the bar rests as a slim line; tapping it brings the bar out.
+    var edgeOpen by remember { mutableStateOf(false) }
+    LaunchedEffect(tabBar.position) { edgeOpen = false }
+    val activeTabId = state.tabBarTabs.firstOrNull { it.active }?.id
+    LaunchedEffect(activeTabId) { if (edgeOpen) edgeOpen = false }
     MovableArea(mover) {
         Box(Modifier.fillMaxSize()) {
             when (tabBar.position) {
@@ -405,10 +414,24 @@ internal fun FloatingTabBar(
                     contentAlignment = if (tabBar.position == TabBarPosition.LEFT) Alignment.CenterStart else Alignment.CenterEnd,
                 ) {
                     val length = maxHeight * 0.62f
-                    TabBarSurface(
-                        state, actions, tabBar, mover, backdrop, tint, vertical = true,
-                        modifier = Modifier.width(tabItemSize(tabBar.height.dp) + 16.dp).heightIn(max = length),
-                    )
+                    if (edgeOpen) {
+                        TabBarSurface(
+                            state, actions, tabBar, mover, backdrop, tint, vertical = true,
+                            modifier = Modifier.width(tabItemSize(tabBar.height.dp) + 16.dp).heightIn(max = length),
+                        )
+                    } else {
+                        Box(
+                            Modifier.width(10.dp).fillMaxHeight(0.4f)
+                                .clickable(role = Role.Button, onClickLabel = "Show tab bar") { edgeOpen = true }
+                                .semantics { contentDescription = "Show tab bar" },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Box(
+                                Modifier.fillMaxHeight().width(3.dp).clip(RoundedCornerShape(2.dp))
+                                    .background(Evo.colors.accent.copy(alpha = 0.9f)),
+                            )
+                        }
+                    }
                 }
             }
         }

@@ -480,6 +480,7 @@ private fun TabActions(state: TabsState, id: String, onDismiss: () -> Unit) {
     val context = scope.activity
     var naming by remember { mutableStateOf(false) }
     val mode = state.tabsOf(tab.isPrivate)
+    val profiles = settingsState().profiles
     val index = mode.indexOfFirst { it.id == id }
     val web = !UrlDisplay.isNewTab(tab.url)
     if (naming) {
@@ -511,6 +512,14 @@ private fun TabActions(state: TabsState, id: String, onDismiss: () -> Unit) {
             }
             ListRow("Add to new group", glyph = Glyphs.Grid, onClick = { naming = true })
             if (tab.groupId != null) ListRow("Remove from group", glyph = Glyphs.Close, onClick = { run { vm.setGroup(id, null) } })
+        }
+        if (!tab.isPrivate && vm.profilesSupported) {
+            profiles.filter { it.id != tab.profileId }.forEach { profile ->
+                ListRow(
+                    "Open in ${profile.name}", glyph = Glyphs.Layers,
+                    onClick = { run { vm.openInProfile(id, profile.id); scope.nav.back() } },
+                )
+            }
         }
         if (web) {
             GroupBreak(12.dp)
