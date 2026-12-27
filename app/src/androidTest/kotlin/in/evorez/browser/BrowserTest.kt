@@ -12,6 +12,7 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
@@ -195,6 +196,10 @@ abstract class BrowserTest {
 
     /** Clicks the clickable node showing [text], scrolling to it first when needed. */
     protected fun tap(text: String) {
+        // Slow emulators can lag a recomposition: wait for the node instead of tapping a stale tree.
+        waitFor("the clickable text \"$text\"") {
+            compose.onAllNodes(hasText(text) and hasClickAction()).fetchSemanticsNodes().isNotEmpty()
+        }
         val node = compose.onNode(hasText(text) and hasClickAction())
         runCatching { node.performScrollTo() }
         node.performClick()
@@ -202,6 +207,9 @@ abstract class BrowserTest {
     }
 
     protected fun tapIcon(description: String) {
+        waitFor("the icon \"$description\"") {
+            compose.onAllNodesWithContentDescription(description).fetchSemanticsNodes().isNotEmpty()
+        }
         val node = compose.onNodeWithContentDescription(description)
         runCatching { node.performScrollTo() }
         node.performClick()

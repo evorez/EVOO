@@ -666,7 +666,8 @@ class BrowserViewModel @Inject constructor(
         lastThumbnailAt = now
         val bitmap = session.captureThumbnail(360) ?: return
         thumbnails[tab.id] = bitmap
-        if (!tab.isPrivate && settings.restoreTabs) files.saveThumbnail(tab.id, bitmap)
+        // A thumbnail write must never crash browsing.
+        if (!tab.isPrivate && settings.restoreTabs) runCatching { files.saveThumbnail(tab.id, bitmap) }
     }
 
     // ---- Sessions ----
