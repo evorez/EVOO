@@ -1,6 +1,5 @@
 package `in`.evorez.evo.baselineprofile
 
-import androidx.benchmark.macro.ExperimentalBaselineProfilesApi
 import androidx.benchmark.macro.junit4.BaselineProfileRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Rule
@@ -14,7 +13,6 @@ import org.junit.runner.RunWith
  * Run on a device or emulator with `./gradlew :app:generateBaselineProfile`, then
  * commit the generated `app/src/main/baseline-prof.txt`.
  */
-@OptIn(ExperimentalBaselineProfilesApi::class)
 @RunWith(AndroidJUnit4::class)
 class BaselineProfileGenerator {
 
@@ -22,7 +20,7 @@ class BaselineProfileGenerator {
     val baselineProfileRule = BaselineProfileRule()
 
     @Test
-    fun startup() = baselineProfileRule.collectBaselineProfile(
+    fun startup() = baselineProfileRule.collect(
         packageName = "in.evorez.evo",
     ) {
         pressHome()
