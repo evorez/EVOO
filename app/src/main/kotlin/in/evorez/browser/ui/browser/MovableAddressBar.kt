@@ -4,6 +4,8 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -34,6 +36,8 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -80,6 +84,8 @@ import `in`.evorez.browser.model.TabBarSettings
 import `in`.evorez.browser.model.PillPosition
 import `in`.evorez.browser.model.AddressBarPlacement
 import `in`.evorez.browser.model.AddressBarSettings
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -147,16 +153,22 @@ class AddressBarMover {
         ) - rest.center
     }
 
-    /** Leaves the pill under the finger until its new place has been saved and [settle] is called. */
-    fun drop() {
-        lifted = false
-        val dropped = Rect(
+    /** Where the pill would land if dropped now, relative to [area]; null until both are known. */
+    fun landingRect(): Rect? {
+        if (area.isEmpty || rest.isEmpty) return null
+        return Rect(
             rest.left + drag.x - area.left,
             rest.top + drag.y - area.top,
             rest.right + drag.x - area.left,
             rest.bottom + drag.y - area.top,
         )
-        if (area.isEmpty || !onDrop(dropped, area)) returning = true
+    }
+
+    /** Leaves the pill under the finger until its new place has been saved and [settle] is called. */
+    fun drop() {
+        lifted = false
+        val dropped = landingRect()
+        if (dropped == null || !onDrop(dropped, area)) returning = true
     }
 
     /** Puts the pill back where it was picked up. */
@@ -382,7 +394,8 @@ internal fun Modifier.tabBarHoldDrag(mover: AddressBarMover?, onHold: () -> Unit
  * one edge of the screen — along the top or bottom, or standing upright along the left or
  * right. [topOffset] and [bottomOffset] stack it beside the addressBar when both share an
  * edge. Holding it and dragging carries it under the finger to another edge, where it
- * docks; holding it still opens the tab overview.
+ * docks; holding it still opens the tab overview. Carried to a side edge and held there,
+ * the bar tucks away to a slim line; once out, it stays out until then.
  */
 @Composable
 internal fun FloatingTabBar(
@@ -395,11 +408,54 @@ internal fun FloatingTabBar(
     topOffset: Dp = 8.dp,
     bottomOffset: Dp = 8.dp,
 ) {
-    // Docked along a side edge, the bar rests as a slim line; tapping it brings the bar out.
-    var edgeOpen by remember { mutableStateOf(false) }
-    LaunchedEffect(tabBar.position) { edgeOpen = false }
-    val activeTabId = state.tabBarTabs.firstOrNull { it.active }?.id
-    LaunchedEffect(activeTabId) { if (edgeOpen) edgeOpen = false }
+    // Docked along a side edge, the bar stays out once shown; it hides only when dragged
+    // to an edge and held there, then rests as a slim line to tap back out.
+    var edgeOpen by remember { mutableStateOf(true) }
+    val edgeZone = with(LocalDensity.current) { 36.dp.toPx() }
+    var edgeGlow by remember { mutableStateOf<Pair<TabBarPosition, Float>?>(null) }
+    val scope = rememberCoroutineScope()
+    var dwellJob by remember { mutableStateOf<Job?>(null) }
+    var dwellSide by remember { mutableStateOf<TabBarPosition?>(null) }
+    fun stopDwell() {
+        dwellJob?.cancel()
+        dwellJob = null
+        dwellSide = null
+        edgeGlow = null
+    }
+    LaunchedEffect(mover.lifted) {
+        if (!mover.lifted) {
+            stopDwell()
+            return@LaunchedEffect
+        }
+        snapshotFlow { mover.landingRect() }.collect { rect ->
+            val areaWidth = mover.area.width
+            val side = when {
+                rect == null || areaWidth <= 0f -> null
+                rect.left < edgeZone -> TabBarPosition.LEFT
+                areaWidth - rect.right < edgeZone -> TabBarPosition.RIGHT
+                else -> null
+            }
+            if (side == null) {
+                stopDwell()
+            } else if (dwellSide != side) {
+                stopDwell()
+                dwellSide = side
+                val held = side
+                dwellJob = scope.launch {
+                    animate(0f, 1f, animationSpec = tween(700, easing = LinearEasing)) { value, _ ->
+                        if (dwellSide == held) edgeGlow = held to value
+                    }
+                    if (dwellSide == held) {
+                        mover.drop()
+                        mover.settle()
+                        edgeOpen = false
+                        dwellSide = null
+                        edgeGlow = null
+                    }
+                }
+            }
+        }
+    }
     MovableArea(mover) {
         Box(Modifier.fillMaxSize()) {
             when (tabBar.position) {
@@ -421,18 +477,30 @@ internal fun FloatingTabBar(
                         )
                     } else {
                         Box(
-                            Modifier.width(10.dp).fillMaxHeight(0.4f)
+                            Modifier.width(10.dp).fillMaxHeight(0.16f)
                                 .clickable(role = Role.Button, onClickLabel = "Show tab bar") { edgeOpen = true }
                                 .semantics { contentDescription = "Show tab bar" },
                             contentAlignment = Alignment.Center,
                         ) {
                             Box(
-                                Modifier.fillMaxHeight().width(3.dp).clip(RoundedCornerShape(2.dp))
+                                Modifier.height(maxHeight * 0.08f).width(2.dp).clip(RoundedCornerShape(1.dp))
                                     .background(Evo.colors.accent.copy(alpha = 0.9f)),
                             )
                         }
                     }
                 }
+            }
+            val glow = edgeGlow
+            if (glow != null) {
+                val (side, fraction) = glow
+                Box(
+                    Modifier
+                        .align(if (side == TabBarPosition.LEFT) Alignment.CenterStart else Alignment.CenterEnd)
+                        .width((2f + 4f * fraction).dp)
+                        .fillMaxHeight(0.08f + 0.32f * fraction)
+                        .clip(RoundedCornerShape(3.dp))
+                        .background(Evo.colors.danger.copy(alpha = 0.4f + 0.6f * fraction)),
+                )
             }
         }
     }
