@@ -11,6 +11,24 @@ import android.provider.DocumentsContract
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -52,8 +70,10 @@ import `in`.evorez.browser.design.EvoButton
 import `in`.evorez.browser.design.EvoDialog
 import `in`.evorez.browser.design.EvoIconButton
 import `in`.evorez.browser.design.EvoPalette.Tiles
-import `in`.evorez.browser.design.EvoSheet
 import `in`.evorez.browser.design.EvoTextField
+import `in`.evorez.browser.R
+import `in`.evorez.browser.design.EvoIcon
+import `in`.evorez.browser.design.Glyph
 import `in`.evorez.browser.design.Glyphs
 import `in`.evorez.browser.design.GroupBreak
 import `in`.evorez.browser.design.ListRow
@@ -72,7 +92,6 @@ import `in`.evorez.browser.model.RefreshRate
 import `in`.evorez.browser.model.UserAgentProfile
 import `in`.evorez.browser.tabs.SessionCodec
 import `in`.evorez.browser.tabs.SuspensionPolicy
-import `in`.evorez.browser.ui.AppMark
 import `in`.evorez.browser.ui.app
 import `in`.evorez.browser.ui.copyText
 import java.text.SimpleDateFormat
@@ -250,7 +269,7 @@ private fun requestIgnoreBatteryOptimizations(context: Context) {
     runCatching { context.startActivity(intent) }
 }
 
-/** Which shortcuts the Toolbar (the 3-dots menu) shows. Settings and Exit always stay. */
+/** Which shortcuts the Toolbar (the 3-dots menu) shows; turn off anything not wanted. */
 @Composable
 internal fun ToolbarMenuSettings(settings: BrowserSettings, update: Update) {
     GroupBreak(8.dp)
@@ -266,7 +285,7 @@ internal fun ToolbarMenuSettings(settings: BrowserSettings, update: Update) {
             },
         )
     }
-    Note("Settings and Exit always stay in the Toolbar menu.")
+    Note("Hidden items disappear from the Toolbar menu until turned back on here.")
 }
 
 @Composable
@@ -560,41 +579,81 @@ private suspend fun restore(
 
 @Composable
 internal fun AboutSettings(settings: BrowserSettings, update: Update) {
-    val capabilities = app.container.engine.capabilities
-    Column(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        AppMark(84.dp)
-        Spacer(Modifier.height(12.dp))
-        Text("Evo", style = Evo.type.title, color = Evo.colors.text)
-        Text("Browse Evolved.", style = Evo.type.label, color = Evo.colors.textMuted)
-    }
-    ListRow("Version", value = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
-    ListRow("Developer", value = "EVOREZ")
-    ListRow("Web engine", subtitle = "${capabilities.enginePackage}\n${capabilities.engineVersion}")
-    Note("Keep Android System WebView up to date: it carries the engine's security fixes.")
-    GroupBreak(12.dp)
-    ListRow("Privacy", subtitle = "EVO has no accounts, analytics, crash reporting or ads. Your data stays on this device.", glyph = Glyphs.ShieldCheck, tile = Tiles.Blue)
-
-    SectionHeader("Open-source licences")
-    ListRow("Mozilla Readability 0.6.0", subtitle = "Apache License 2.0 · Copyright © 2010 Arc90 Inc")
-    ListRow("Jetpack and Compose, Kotlin, kotlinx libraries", subtitle = "Apache License 2.0")
-    ListRow("ZXing core", subtitle = "Apache License 2.0")
-    ListRow("Public Suffix List", subtitle = "Mozilla Public License 2.0 · publicsuffix.org")
-
-    // The licence asks for a copy of itself and of any notices to travel with the app.
     val context = LocalContext.current
-    var licence by remember { mutableStateOf<Pair<String, String>?>(null) }
-    fun show(title: String, vararg files: String) {
-        licence = title to files.joinToString("\n") { name ->
-            context.assets.open("licenses/$name").bufferedReader().use { it.readText() }
+    fun open(url: String) {
+        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri())) }
+    }
+    Column(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 24.dp)) {
+        // The latest app icon in a circle, the name, and the version — nothing else competes.
+        Box(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Evo.colors.surface)
+                .border(1.dp, Evo.colors.separator, RoundedCornerShape(24.dp))
+                .padding(vertical = 24.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(
+                    Modifier.size(96.dp).clip(CircleShape).background(Color.Black),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Image(
+                        painterResource(R.mipmap.ic_launcher_foreground),
+                        contentDescription = null,
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = ContentScale.FillBounds,
+                    )
+                }
+                Spacer(Modifier.height(16.dp))
+                Text("EVOREZ", style = Evo.type.title, color = Evo.colors.text)
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "Version ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
+                    style = Evo.type.caption,
+                    maxLines = 1,
+                    softWrap = false,
+                    color = Evo.colors.textMuted,
+                    modifier = Modifier.clip(RoundedCornerShape(50)).background(Evo.colors.surfaceRaised)
+                        .padding(horizontal = 14.dp, vertical = 6.dp),
+                )
+            }
+        }
+        Spacer(Modifier.height(24.dp))
+        Row(Modifier.align(Alignment.CenterHorizontally), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            AboutRoundButton(Glyphs.Send, "Telegram") { open("https://t.me/Evorezlabs") }
+            AboutRoundButton(Glyphs.Globe, "GitHub") { open("https://github.com/evorez/EVOO") }
+        }
+        Spacer(Modifier.height(24.dp))
+        Row(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Evo.colors.surface)
+                .border(1.dp, Evo.colors.separator, RoundedCornerShape(20.dp))
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            EvoIcon(Glyphs.Lightbulb, null, tint = Evo.colors.accent, size = 20.dp)
+            Text("Any new ideas?", style = Evo.type.body, color = Evo.colors.text, modifier = Modifier.weight(1f).padding(start = 8.dp))
+            Box(
+                Modifier.clip(RoundedCornerShape(50))
+                    .border(1.dp, Evo.colors.accent.copy(alpha = 0.45f), RoundedCornerShape(50))
+                    .heightIn(min = 48.dp)
+                    .clickable(role = Role.Button, onClickLabel = "Message EVOREZ on Telegram") { open("https://t.me/Evorezlabs") }
+                    .padding(horizontal = 16.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text("DM me", style = Evo.type.label, color = Evo.colors.accent, softWrap = false)
+            }
         }
     }
-    ListRow("Apache License 2.0", subtitle = "Full text and notices", opensPage = true, onClick = { show("Apache License 2.0", "NOTICE.txt", "Apache-2.0.txt") })
-    ListRow("Inter typeface", subtitle = "SIL Open Font License 1.1 · © The Inter Project Authors", opensPage = true, onClick = { show("Inter typeface", "Inter-OFL.txt") })
-    ListRow("Lucide icons", subtitle = "ISC License · parts from Feather, MIT", opensPage = true, onClick = { show("Lucide icons", "Lucide.txt") })
-    Note("Third-party filter lists are downloaded from their publishers under their own licences.")
-    licence?.let { (title, text) ->
-        EvoSheet(title, onDismiss = { licence = null }) {
-            Text(text, Modifier.padding(horizontal = 20.dp), style = Evo.type.caption, color = Evo.colors.text)
-        }
+}
+
+@Composable
+private fun AboutRoundButton(glyph: Glyph, label: String, onClick: () -> Unit) {
+    Box(
+        Modifier.size(56.dp).clip(CircleShape).background(Evo.colors.surface)
+            .border(1.dp, Evo.colors.separator, CircleShape)
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) {
+        EvoIcon(glyph, null, tint = Evo.colors.text, size = 24.dp)
     }
 }
