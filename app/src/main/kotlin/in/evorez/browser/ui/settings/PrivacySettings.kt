@@ -347,6 +347,17 @@ internal fun BlockingSettings(settings: BrowserSettings, update: Update) {
         if (updating) "Updating Evo Adblocker…" else "Update Evo Adblocker now", titleColor = Evo.colors.accent, enabled = !updating,
         onClick = { blocker.updateNow() },
     )
+    SectionHeader("Filter lists")
+    FilterListCatalog.lists.filter { it.url != null }.forEach { list ->
+        val on = list.id in settings.enabledFilterLists
+        val state = status[list.id]
+        ListRow(
+            list.name,
+            subtitle = state?.error ?: state?.takeIf { it.updatedAt > 0 }?.let(::ruleCounts) ?: if (on) "Not downloaded yet" else list.description,
+            onClick = { setEnabled(list.id, !on) },
+            trailing = { EvoSwitch(on, null, label = list.name) },
+        )
+    }
     SectionHeader("Your lists")
     settings.customFilterLists.forEach { list ->
         val on = list.id in settings.enabledFilterLists

@@ -12,6 +12,8 @@ data class FilterListInfo(
     /** Null for lists bundled with EVO. */
     val url: String?,
     val category: BlockCategory,
+    /** Official mirror tried when [url] cannot be reached. */
+    val fallbackUrl: String? = null,
 )
 
 object FilterListCatalog {
@@ -19,8 +21,8 @@ object FilterListCatalog {
 
     val lists = listOf(
         FilterListInfo(BASELINE, "EVO Ad Blocker", "Built-in EVO rules that work offline", null, BlockCategory.ADS),
-        FilterListInfo("easylist", "EasyList", "Primary ad-blocking list", "https://easylist.to/easylist/easylist.txt", BlockCategory.ADS),
-        FilterListInfo("easyprivacy", "EasyPrivacy", "Trackers and analytics", "https://easylist.to/easylist/easyprivacy.txt", BlockCategory.TRACKERS),
+        FilterListInfo("easylist", "EasyList", "Primary ad-blocking list", "https://easylist.to/easylist/easylist.txt", BlockCategory.ADS, fallbackUrl = "https://easylist-downloads.adblockplus.org/easylist.txt"),
+        FilterListInfo("easyprivacy", "EasyPrivacy", "Trackers and analytics", "https://easylist.to/easylist/easyprivacy.txt", BlockCategory.TRACKERS, fallbackUrl = "https://easylist-downloads.adblockplus.org/easyprivacy.txt"),
         FilterListInfo("adguard-base", "AdGuard Base", "Ads, alternative to EasyList", "https://filters.adtidy.org/extension/ublock/filters/2.txt", BlockCategory.ADS),
         FilterListInfo("adguard-tracking", "AdGuard Tracking Protection", "Trackers and web analytics", "https://filters.adtidy.org/extension/ublock/filters/3.txt", BlockCategory.TRACKERS),
         FilterListInfo("adguard-mobile", "AdGuard Mobile Ads", "Mobile-specific ads", "https://filters.adtidy.org/extension/ublock/filters/11.txt", BlockCategory.ADS),

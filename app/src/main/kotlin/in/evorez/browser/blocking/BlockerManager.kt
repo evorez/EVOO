@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -88,7 +89,8 @@ class BlockerManager(
                     val settings = settingsStore.current()
                     // Fetch newly enabled lists immediately, and stale ones on start.
                     val missing = targets(settings).any { !fileFor(it.id).isFile }
-                    if (missing || (first && settings.autoUpdateFilterLists)) scope.launch { update(force = false) }
+                    val failed = targets(settings).any { mutableStatus.value[it.id]?.error != null }
+                    if (missing || failed || (first && settings.autoUpdateFilterLists)) scope.launch { update(force = false) }
                     first = false
                 }
         }
@@ -98,10 +100,10 @@ class BlockerManager(
         scope.launch { update(force = true) }
     }
 
-    private data class Target(val id: String, val url: String, val category: BlockCategory)
+    private data class Target(val id: String, val url: String, val category: BlockCategory, val fallbackUrl: String? = null)
 
     private fun targets(settings: BrowserSettings): List<Target> {
-        val catalog = FilterListCatalog.lists.mapNotNull { info -> info.url?.let { Target(info.id, it, info.category) } }
+        val catalog = FilterListCatalog.lists.mapNotNull { info -> info.url?.let { Target(info.id, it, info.category, info.fallbackUrl) } }
         val custom = settings.customFilterLists.map { Target(it.id, it.url, BlockCategory.CUSTOM) }
         return (catalog + custom).filter { it.id in settings.enabledFilterLists }
     }
@@ -147,7 +149,7 @@ class BlockerManager(
                 val file = fileFor(target.id)
                 val fresh = previous != null && System.currentTimeMillis() - previous.updatedAt < MAX_AGE_MS
                 if (!force && fresh && file.isFile) continue
-                val result = withContext(Dispatchers.IO) { download(target.url, file, previous?.validator.takeIf { file.isFile }) }
+                val result = downloadList(target, file, previous?.validator.takeIf { file.isFile })
                 val now = System.currentTimeMillis()
                 mutableStatus.update { current ->
                     val entry = current[target.id] ?: ListStatus()
@@ -166,6 +168,20 @@ class BlockerManager(
             }
             mutableUpdating.value = false
         }
+    }
+
+    /**
+     * One list, three chances: the publisher, its official mirror, then the publisher
+     * again after a pause. A list that still will not come down keeps yesterday's file
+     * (and its error shows in Settings instead of failing silently into the baseline).
+     */
+    private suspend fun downloadList(target: Target, file: File, validator: String?): Download {
+        val primary = withContext(Dispatchers.IO) { download(target.url, file, validator) }
+        if (primary !is Download.Failed) return primary
+        val fallback = target.fallbackUrl?.let { url -> withContext(Dispatchers.IO) { download(url, file, null) } }
+        if (fallback != null && fallback !is Download.Failed) return fallback
+        delay(1_500)
+        return withContext(Dispatchers.IO) { download(target.url, file, validator) }
     }
 
     private sealed interface Download {
@@ -190,6 +206,7 @@ class BlockerManager(
                 connection.connectTimeout = 20_000
                 connection.readTimeout = 60_000
                 connection.instanceFollowRedirects = false
+                connection.setRequestProperty("User-Agent", DOWNLOAD_USER_AGENT)
                 if (hops == 0 && validator != null) {
                     connection.setRequestProperty(if (validator.startsWith("\"")) "If-None-Match" else "If-Modified-Since", validator)
                 }
@@ -260,5 +277,7 @@ class BlockerManager(
         private const val MAX_AGE_MS = 4L * 24 * 60 * 60 * 1000
         private val REDIRECT_CODES = setOf(301, 302, 303, 307, 308)
         private const val MAX_BYTES = 40L * 1024 * 1024
+        /** List servers sit behind CDNs that refuse UA-less clients; ask like a browser. */
+        private const val DOWNLOAD_USER_AGENT = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36"
     }
 }
