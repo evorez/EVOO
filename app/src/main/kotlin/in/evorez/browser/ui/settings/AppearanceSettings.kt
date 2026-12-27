@@ -158,13 +158,13 @@ internal fun AppearancePage(settings: BrowserSettings, update: Update) {
 }
 
 private typealias Change = BrowserSettings.() -> BrowserSettings
-private typealias Preview = (Change) -> Unit
+internal typealias Preview = (Change) -> Unit
 
 private const val MAX_SAVED_LOOKS = 12
 
 /** A slider that previews while dragged and saves when released. */
 @Composable
-private fun LiveSlider(
+internal fun LiveSlider(
     title: String,
     value: Int,
     range: IntRange,
@@ -198,7 +198,7 @@ private fun LiveSlider(
 
 private fun percentText(value: Int) = "$value%"
 
-private fun dpText(value: Int) = "$value dp"
+internal fun dpText(value: Int) = "$value dp"
 
 @Composable
 private fun LookSection(settings: BrowserSettings, update: Update) {
@@ -276,7 +276,7 @@ private fun ThemeSection(settings: BrowserSettings, update: Update) {
 
 /** A section header that folds its rows away; the section starts folded. */
 @Composable
-private fun CollapsibleHeader(title: String, open: Boolean, onToggle: () -> Unit) {
+internal fun CollapsibleHeader(title: String, open: Boolean, onToggle: () -> Unit) {
     val rotation by animateFloatAsState(if (open) 180f else 0f, spring(stiffness = 300f), label = "sectionChevron")
     Row(
         Modifier.fillMaxWidth()
