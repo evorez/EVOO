@@ -1,3 +1,11 @@
+EVO 0.3.9-legacy.1 lands the rebuilt built-in blocker: a 311-rule EVO
+baseline covering ads and trackers, managed from a single EVO Ad Blocker
+card, with list downloads that follow redirects and a correct main-frame
+exemption so sign-ins and documents keep working. The interface gets a
+unified lock across address-bar variants, site settings from the address
+bar, twelve new removable toolbar shortcuts, a regenerated launcher icon
+and sharper site favicons. About is now a minimal iOS-style card with the
+latest app icon, Telegram and GitHub links and a DM-me card.
 EVO 0.3.8-legacy.1, on top of 0.3.7-legacy.1's sign-in fixes, ships a
 Baseline Profile generated from the browser's start-up and scrolling
 journeys, so the code those paths use most is ahead-of-time compiled when
