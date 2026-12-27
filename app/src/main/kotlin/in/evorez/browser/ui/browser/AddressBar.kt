@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -60,8 +59,6 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
-import androidx.compose.ui.platform.LocalViewConfiguration
-import androidx.compose.ui.platform.ViewConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
@@ -377,162 +374,6 @@ private fun AddressRow(state: AddressBarState, actions: AddressBarActions, fille
             state.loading -> EvoIconButton(Glyphs.Close, "Stop loading", actions.stop, size = button, iconSize = 17.dp)
             star == null || roomy -> EvoIconButton(Glyphs.Reload, "Reload", actions.reload, size = button, iconSize = 17.dp)
         }
-    }
-}
-
-/** A single tap waits to see whether another follows; this keeps the wait too short to notice. */
-@Composable
-private fun QuickDoubleTap(content: @Composable () -> Unit) {
-    val current = LocalViewConfiguration.current
-    val quick = remember(current) {
-        object : ViewConfiguration by current {
-            override val doubleTapTimeoutMillis: Long get() = 200
-        }
-    }
-    CompositionLocalProvider(LocalViewConfiguration provides quick, content = content)
-}
-
-@Composable
-private fun BackButton(state: AddressBarState, actions: AddressBarActions, metrics: AddressBarMetrics) {
-    EvoIconButton(
-        Glyphs.Back, "Back", actions.back, enabled = state.canGoBack, onLongClick = actions.history,
-        size = metrics.button, iconSize = metrics.icon,
-    )
-}
-
-@Composable
-private fun ToolbarButton(actions: AddressBarActions, metrics: AddressBarMetrics) {
-    EvoIconButton(Glyphs.Menu, "Toolbar", actions.toolbar, size = metrics.button, iconSize = metrics.icon)
-}
-
-@Composable
-/** Site settings shortcut in the pill rows, with the blocked count riding along. */
-private fun SiteSettingsButton(state: AddressBarState, actions: AddressBarActions, metrics: AddressBarMetrics) {
-    Box(contentAlignment = Alignment.TopEnd) {
-        EvoIconButton(
-            Glyphs.Sliders,
-            if (state.blockingEnabled) "Protection: ${state.blocked} blocked" else "Protection off for this site",
-            actions.site,
-            tint = if (state.blocked > 0) Evo.colors.accent else Evo.colors.text,
-            size = metrics.button,
-            iconSize = metrics.icon,
-        )
-        if (state.blocked > 0 && state.blockingEnabled) {
-            Text(
-                if (state.blocked > 99) "99+" else state.blocked.toString(),
-                style = BADGE,
-                color = Evo.colors.onAccent,
-                modifier = Modifier.padding(top = 2.dp).clip(CircleShape).background(Evo.colors.accent).padding(horizontal = 6.dp),
-            )
-        }
-    }
-}
-
-/** The EVO logo badge that stands where Back would: tap it for the privacy dashboard. */
-@Composable
-private fun PrivacyPiece(onPrivacy: () -> Unit, metrics: AddressBarMetrics) {
-    Box(
-        Modifier
-            .size(metrics.button)
-            .clip(CircleShape)
-            .clickable(role = Role.Button, onClickLabel = "Privacy dashboard", onClick = onPrivacy)
-            .semantics { contentDescription = "Privacy dashboard" },
-        contentAlignment = Alignment.Center,
-    ) {
-        Image(
-            painterResource(R.drawable.evo_logo),
-            contentDescription = null,
-            modifier = Modifier.height(metrics.button * 0.40f),
-            contentScale = ContentScale.FillHeight,
-        )
-    }
-}
-
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun TabsButton(state: AddressBarState, actions: AddressBarActions, metrics: AddressBarMetrics) {
-    Box(
-        Modifier
-            .size(metrics.button)
-            .clip(CircleShape)
-            .combinedClickable(role = Role.Button, onClick = actions.tabs, onLongClick = actions.newTab)
-            .semantics { contentDescription = "Tabs: ${state.tabCount} open. Long press for a new tab" },
-        contentAlignment = Alignment.Center,
-    ) {
-        EvoIcon(Glyphs.Tabs, null, tint = if (state.private) Evo.colors.privateAccent else Evo.colors.text, size = metrics.icon)
-    }
-}
-
-/** Orders the outer controls for the preferred hand. */
-@Composable
-private fun RowScope.Sides(handMode: HandMode, start: @Composable RowScope.() -> Unit, middle: @Composable RowScope.() -> Unit, end: @Composable RowScope.() -> Unit) {
-    if (handMode == HandMode.RIGHT) {
-        start()
-        middle()
-        end()
-    } else {
-        end()
-        middle()
-        start()
-    }
-}
-
-/** One row of controls around the address, for the floating pill and the edge bar. */
-@Composable
-private fun RowScope.PillControls(
-    state: AddressBarState,
-    actions: AddressBarActions,
-    content: PillContent,
-    metrics: AddressBarMetrics,
-    filledAddress: Boolean,
-) {
-    Sides(
-        state.handMode,
-        start = {
-            if (content != PillContent.MINIMAL) BackButton(state, actions, metrics)
-            if (content == PillContent.FULL) SiteSettingsButton(state, actions, metrics)
-        },
-        middle = {
-            AddressField(
-                state, actions, Modifier.weight(1f), filled = filledAddress,
-                minHeight = min(44.dp, metrics.height - 8.dp),
-            )
-        },
-        end = {
-            if (content != PillContent.MINIMAL) TabsButton(state, actions, metrics)
-            ToolbarButton(actions, metrics)
-        },
-    )
-}
-
-/** The navigation buttons of the expanded and split styles. */
-@Composable
-private fun NavigationRow(
-    state: AddressBarState,
-    actions: AddressBarActions,
-    content: PillContent,
-    metrics: AddressBarMetrics,
-    modifier: Modifier = Modifier,
-) {
-    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-        val items = buildList<@Composable () -> Unit> {
-            add { BackButton(state, actions, metrics) }
-            if (content != PillContent.MINIMAL) {
-                add {
-                    EvoIconButton(
-                        Glyphs.Forward, "Forward", actions.forward, enabled = state.canGoForward,
-                        size = metrics.button, iconSize = metrics.icon,
-                    )
-                }
-            }
-            if (content == PillContent.FULL) {
-                add { EvoIconButton(Glyphs.Plus, "New tab", actions.newTab, size = metrics.button, iconSize = metrics.icon) }
-                add { SiteSettingsButton(state, actions, metrics) }
-            }
-            add { TabsButton(state, actions, metrics) }
-            add { ToolbarButton(actions, metrics) }
-        }
-        (if (state.handMode == HandMode.RIGHT) items else items.asReversed()).forEach { it() }
     }
 }
 
