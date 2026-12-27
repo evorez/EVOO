@@ -1,5 +1,6 @@
 package `in`.evorez.evo.baselineprofile
 
+import androidx.benchmark.macro.BaselineProfileMode
 import androidx.benchmark.macro.CompilationMode
 import androidx.benchmark.macro.StartupMode
 import androidx.benchmark.macro.StartupTimingMetric
@@ -10,9 +11,9 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * Cold-start measurement for the app. Once a generated baseline profile is committed,
- * switch to `CompilationMode.Partial(BaselineProfileMode.Require)` so a missing or
- * broken profile fails loudly instead of silently falling back to JIT numbers.
+ * Cold-start measurement for the app, run against the committed baseline profile
+ * (`app/src/main/baseline-prof.txt`, generated on a CI emulator). `Require` makes a
+ * missing or broken profile fail loudly instead of silently falling back to JIT numbers.
  */
 @RunWith(AndroidJUnit4::class)
 class StartupBenchmarks {
@@ -24,7 +25,7 @@ class StartupBenchmarks {
     fun startup() = benchmarkRule.measureRepeated(
         packageName = "in.evorez.evo",
         metrics = listOf(StartupTimingMetric()),
-        compilationMode = CompilationMode.Partial(),
+        compilationMode = CompilationMode.Partial(BaselineProfileMode.Require),
         startupMode = StartupMode.COLD,
         iterations = 10,
         setupBlock = { pressHome() },
