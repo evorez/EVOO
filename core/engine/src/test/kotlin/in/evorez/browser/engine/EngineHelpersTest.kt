@@ -30,4 +30,19 @@ class EngineHelpersTest {
         assertNull(CssColor.parse("var(--x)"))
         assertNull(CssColor.parse(null))
     }
+
+    @Test fun googleSignInHosts() {
+        assertTrue(isGoogleSignInHost("accounts.google.com"))
+        assertTrue(isGoogleSignInHost("accounts.google.co.uk"))
+        assertTrue(isGoogleSignInHost("accounts.google.de"))
+        assertTrue(isGoogleSignInHost("accounts.youtube.com"))
+        assertTrue(isGoogleSignInHost("ACCOUNTS.GOOGLE.COM"))
+        assertFalse(isGoogleSignInHost("accounts.google.com.evil.com"))
+        assertFalse(isGoogleSignInHost("accounts.google.evil.com"))
+        assertFalse(isGoogleSignInHost("evilaccounts.google.com"))
+        assertFalse(isGoogleSignInHost("google.com"))
+        assertFalse(isGoogleSignInHost("accounts.google"))
+        assertFalse(isGoogleSignInHost(""))
+        assertFalse(isGoogleSignInHost(null))
+    }
 }

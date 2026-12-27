@@ -27,8 +27,15 @@ data class EngineCapabilities(
 
 /** Google sign-in pages refuse to run inside WebViews; their flows belong in a Custom Tab. */
 fun isGoogleSignInUrl(url: String): Boolean =
-    url.startsWith("http", ignoreCase = true) &&
-        Uri.parse(url).host?.lowercase()?.startsWith("accounts.google.") == true
+    url.startsWith("http", ignoreCase = true) && isGoogleSignInHost(Uri.parse(url).host)
+
+private val GOOGLE_SIGN_IN_HOST = Regex("""^accounts\.google\.[a-z]{2,}(\.[a-z]{2})?$""")
+
+/** Pure host check behind [isGoogleSignInUrl], split out so it is unit-testable without android.net.Uri. */
+internal fun isGoogleSignInHost(host: String?): Boolean {
+    val normalized = host?.lowercase() ?: return false
+    return normalized == "accounts.youtube.com" || GOOGLE_SIGN_IN_HOST.matches(normalized)
+}
 
 enum class SecurityLevel { NONE, SECURE, INSECURE, DANGEROUS }
 

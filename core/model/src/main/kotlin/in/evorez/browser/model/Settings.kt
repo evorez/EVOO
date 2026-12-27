@@ -84,7 +84,7 @@ data class PrivacyToggles(
     val blockTrackers: Boolean = true,
     val cosmeticFiltering: Boolean = true,
     val blockPopups: Boolean = true,
-    val blockThirdPartyCookies: Boolean = true,
+    val blockThirdPartyCookies: Boolean = false,
     val blockThirdPartyScripts: Boolean = false,
     val blockThirdPartyFrames: Boolean = false,
     val httpsMode: HttpsMode = HttpsMode.HTTPS_FIRST,
