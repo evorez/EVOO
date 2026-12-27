@@ -167,7 +167,7 @@ class BrowserViewModel @Inject constructor(
     /** Whether [toolbarCollapse] is following the finger, rather than a state to animate to. */
     var toolbarTracking by mutableStateOf(false)
         private set
-    private val collapsedState = derivedStateOf { toolbarCollapse >= 0.5f }
+    private val collapsedState = derivedStateOf { GesturePolicy.settlesCollapsed(toolbarCollapse) }
     var toolbarCollapsed: Boolean
         get() = collapsedState.value
         set(value) = settleToolbar(value)
@@ -369,11 +369,11 @@ class BrowserViewModel @Inject constructor(
         // Recreation from recents re-delivers the original intent; do not open it twice.
         if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
         val input = when (intent.action) {
-            Intent.ACTION_VIEW -> intent.data?.toString()?.takeIf { it.startsWith("http://", true) || it.startsWith("https://", true) }
-            Intent.ACTION_SEND -> intent.getStringExtra(Intent.EXTRA_TEXT)?.let { text -> URL_IN_TEXT.find(text)?.value ?: text }
-            Intent.ACTION_WEB_SEARCH -> intent.getStringExtra("query")?.let { "? $it" }
+            Intent.ACTION_VIEW -> IntentInputs.fromView(intent.data?.toString())
+            Intent.ACTION_SEND -> IntentInputs.fromSend(intent.getStringExtra(Intent.EXTRA_TEXT))
+            Intent.ACTION_WEB_SEARCH -> IntentInputs.fromSearch(intent.getStringExtra("query"))
             else -> null
-        }?.take(8_000) ?: return
+        } ?: return
         val result = omnibox.classify(input, SearchEngines.all(settings), SearchEngines.selected(settings))
         when (result) {
             is OmniboxResult.Search -> openExternalUrl(result.url)
@@ -470,7 +470,7 @@ class BrowserViewModel @Inject constructor(
     /** Registers a fresh profile; its engine store is created on first use. */
     fun createProfile(name: String): String? {
         if (!profilesSupported) return null
-        val clean = name.trim().replace(Regex("\\s+"), " ").take(40)
+        val clean = cleanProfileName(name)
         if (clean.isEmpty()) return null
         val id = "evo-" + newId()
         container.updateSettings { it.copy(profiles = it.profiles + ProfileInfo(id, clean)) }
@@ -479,7 +479,7 @@ class BrowserViewModel @Inject constructor(
 
     fun renameProfile(id: String, name: String) {
         if (id.isEmpty()) return
-        val clean = name.trim().replace(Regex("\\s+"), " ").take(40)
+        val clean = cleanProfileName(name)
         if (clean.isEmpty()) return
         container.updateSettings { current ->
             current.copy(profiles = current.profiles.map { if (it.id == id) it.copy(name = clean) else it })
@@ -513,16 +513,11 @@ class BrowserViewModel @Inject constructor(
         activate()
     }
 
-    fun profileKindForId(profileId: String): ProfileKind = when {
-        !profilesSupported -> ProfileKind.Normal
-        profileId.isEmpty() -> ProfileKind.Normal
-        else -> ProfileKind.Named(profileId)
-    }
+    fun profileKindForId(profileId: String): ProfileKind =
+        profileKindForTab(profileId, isPrivate = false, profilesSupported = profilesSupported)
 
-    private fun profileKindFor(tab: Tab): ProfileKind = when {
-        tab.isPrivate -> ProfileKind.Private
-        else -> profileKindForId(tab.profileId)
-    }
+    private fun profileKindFor(tab: Tab): ProfileKind =
+        profileKindForTab(tab.profileId, tab.isPrivate, profilesSupported)
 
     /** The kind of the tab on screen, for engine calls scoped to its profile. */
     fun currentProfileKind(): ProfileKind =
@@ -904,38 +899,54 @@ class BrowserViewModel @Inject constructor(
     val canGoBackInTab: Boolean
         get() {
             val tab = mutableTabs.value.selected ?: return false
-            return page.value.canGoBack || (fromHome[tab.id] == true && !UrlDisplay.isNewTab(tab.url))
+            return BackPolicy.canGoBackInTab(
+                pageCanGoBack = page.value.canGoBack,
+                fromHome = fromHome[tab.id] == true,
+                currentIsNewTab = UrlDisplay.isNewTab(tab.url),
+            )
         }
 
     /** Handles Back inside the browser. Returns false to let Android leave the app. */
     fun goBack(): Boolean {
         val tab = mutableTabs.value.selected ?: return false
         val current = mutableSession.value
-        if (current != null && revealPreviousPage(tab, current)) return true
-        if (current != null && current.state.value.canGoBack) {
-            ownErrors.remove(tab.id)
-            current.goBack()
-            return true
-        }
-        if (fromHome[tab.id] == true && !UrlDisplay.isNewTab(tab.url)) {
-            release(tab.id, keepState = false)
-            fromHome.remove(tab.id)
-            ownErrors.remove(tab.id)
-            mutableTabs.update { TabReducer.update(it, tab.id, url = NEW_TAB_URL, title = "") }
-            activate()
-            return true
-        }
-        if (fromOutside[tab.id] == true) {
-            closeTab(tab.id, announce = false)
-            return false
-        }
+        // Revealing runs first: dismissing an error overlay is its side effect.
+        val revealed = current != null && revealPreviousPage(tab, current)
         val opener = tab.openerId?.let { mutableTabs.value.tab(it) }
-        if (opener != null) {
-            closeTab(tab.id, announce = false)
-            select(opener.id)
-            return true
+        return when (BackPolicy.decide(
+            revealedPrevious = revealed,
+            hasSession = current != null,
+            sessionCanGoBack = current?.state?.value?.canGoBack == true,
+            fromHome = fromHome[tab.id] == true,
+            currentIsNewTab = UrlDisplay.isNewTab(tab.url),
+            fromOutside = fromOutside[tab.id] == true,
+            hasOpener = opener != null,
+        )) {
+            BackAction.RevealPrevious -> true
+            BackAction.SessionBack -> {
+                ownErrors.remove(tab.id)
+                current?.goBack()
+                true
+            }
+            BackAction.GoHome -> {
+                release(tab.id, keepState = false)
+                fromHome.remove(tab.id)
+                ownErrors.remove(tab.id)
+                mutableTabs.update { TabReducer.update(it, tab.id, url = NEW_TAB_URL, title = "") }
+                activate()
+                true
+            }
+            BackAction.CloseAndLeave -> {
+                closeTab(tab.id, announce = false)
+                false
+            }
+            BackAction.CloseToOpener -> {
+                closeTab(tab.id, announce = false)
+                opener?.id?.let { select(it) }
+                true
+            }
+            BackAction.FallThrough -> false
         }
-        return false
     }
 
     /** An error shown over a page that is still loaded only needs to be dismissed. */
@@ -943,8 +954,12 @@ class BrowserViewModel @Inject constructor(
         val own = ownErrors[tab.id]
         val shown = current.state.value.url
         // HTTPS-only blocked a link before it loaded, so the page it was on is still there.
-        val blockedLink = own?.kind == PageErrorKind.HTTPS_ONLY && current.state.value.error == null &&
-            shown.isNotEmpty() && shown.substringAfter("://") != own.url.substringAfter("://")
+        val blockedLink = BackPolicy.isBlockedLink(
+            kind = own?.kind,
+            shownUrl = shown,
+            blockedUrl = own?.url,
+            shownHasError = current.state.value.error != null,
+        )
         if (!blockedLink && !current.dismissError()) return false
         ownErrors.remove(tab.id)
         mutableTabs.update { TabReducer.update(it, tab.id, url = current.state.value.url) }
@@ -1178,18 +1193,10 @@ class BrowserViewModel @Inject constructor(
         if (remember && prompt.session.profile != ProfileKind.Private) {
             val decision = if (allow) PermissionDecision.ALLOW else PermissionDecision.BLOCK
             updateSite(prompt.host) { site ->
-                prompt.asking.fold(site) { current, permission ->
-                    when (permission) {
-                        WebPermission.CAMERA -> current.copy(camera = decision)
-                        WebPermission.MICROPHONE -> current.copy(microphone = decision)
-                        WebPermission.LOCATION -> current.copy(location = decision)
-                        WebPermission.PROTECTED_MEDIA -> current.copy(protectedMedia = decision)
-                    }
-                }
+                prompt.asking.fold(site) { current, permission -> current.withPermission(permission, decision) }
             }
         }
-        val allowed = prompt.request.permissions.filter { decisionFor(prompt.host, it) == PermissionDecision.ALLOW }
-        val grant = if (allow) (allowed + prompt.asking).distinct() else allowed
+        val grant = answerGrant(prompt.request.permissions, prompt.asking, allow) { decisionFor(prompt.host, it) }
         if (grant.isEmpty()) prompt.request.deny() else grantWithSystem(prompt.request, grant)
     }
 
@@ -1552,12 +1559,12 @@ class BrowserViewModel @Inject constructor(
         if (session !== mutableSession.value) return
         if (!settings.collapseAddressBarOnScroll) return
         val density = getApplication<Application>().resources.displayMetrics.density
-        if (scrollY <= 40 * density) {
+        if (GesturePolicy.isAtTop(scrollY, density)) {
             if (toolbarCollapse != 0f) settleToolbar(false)
             return
         }
         if (delta == 0 || (delta < 0 && !settings.addressBar.expandOnScrollUp)) return
-        val distance = COLLAPSE_DISTANCE_DP * density * 100f / settings.motion.gestureSensitivity
+        val distance = GesturePolicy.collapseDistancePx(density, settings.motion.gestureSensitivity)
         val next = (toolbarCollapse + delta / distance).coerceIn(0f, 1f)
         if (next != toolbarCollapse) {
             toolbarTracking = true
@@ -1566,7 +1573,7 @@ class BrowserViewModel @Inject constructor(
         settleJob?.cancel()
         settleJob = viewModelScope.launch {
             delay(SETTLE_DELAY_MILLIS)
-            settleToolbar(toolbarCollapse >= 0.5f)
+            settleToolbar(GesturePolicy.settlesCollapsed(toolbarCollapse))
         }
     }
 
@@ -1583,7 +1590,10 @@ class BrowserViewModel @Inject constructor(
 
     /** How far a page is pulled, in pixels, before letting go reloads it. */
     fun pullThreshold(): Float =
-        PULL_THRESHOLD_DP * getApplication<Application>().resources.displayMetrics.density * 100f / settings.motion.gestureSensitivity
+        GesturePolicy.pullThresholdPx(
+            getApplication<Application>().resources.displayMetrics.density,
+            settings.motion.gestureSensitivity,
+        )
 
     override fun onMediaStateChanged(session: EngineSession, media: MediaState) {
         val tab = tabFor(session) ?: return
@@ -1591,11 +1601,8 @@ class BrowserViewModel @Inject constructor(
     }
 
     companion object {
-        private const val PULL_THRESHOLD_DP = 110
         private const val IDLE_CHECK_MILLIS = 30_000L
-        private const val COLLAPSE_DISTANCE_DP = 96
         private const val SETTLE_DELAY_MILLIS = 180L
         private const val MAX_BLOB = 25 * 1024 * 1024
-        private val URL_IN_TEXT = Regex("https?://[^\\s]+")
     }
 }

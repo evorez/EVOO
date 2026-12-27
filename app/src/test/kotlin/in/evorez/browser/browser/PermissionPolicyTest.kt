@@ -61,4 +61,40 @@ class PermissionPolicyTest {
         val site = SiteSettings(host = "example.com", protectedMedia = PermissionDecision.ALLOW)
         assertEquals(PermissionDecision.ALLOW, decide(WebPermission.PROTECTED_MEDIA, site))
     }
+
+    @Test
+    fun answerGrantHonoursAllowAndDeny() {
+        val requested = listOf(WebPermission.CAMERA, WebPermission.MICROPHONE, WebPermission.LOCATION)
+        fun grant(allow: Boolean, asking: List<WebPermission>) = answerGrant(
+            requested = requested,
+            asking = asking,
+            allow = allow,
+        ) { permission ->
+            if (permission == WebPermission.LOCATION) PermissionDecision.ALLOW else PermissionDecision.ASK
+        }
+        // Allow: the already-allowed permission plus what was asked, each once.
+        assertEquals(
+            listOf(WebPermission.LOCATION, WebPermission.CAMERA),
+            grant(allow = true, asking = listOf(WebPermission.CAMERA)),
+        )
+        // Deny: only what was already allowed passes.
+        assertEquals(listOf(WebPermission.LOCATION), grant(allow = false, asking = listOf(WebPermission.CAMERA)))
+        // Nothing allowed and denied: an empty grant.
+        assertEquals(
+            emptyList<WebPermission>(),
+            answerGrant(requested, listOf(WebPermission.CAMERA), allow = false) { PermissionDecision.ASK },
+        )
+    }
+
+    @Test
+    fun withPermissionWritesOnlyThatAnswer() {
+        val site = SiteSettings(host = "example.com", camera = PermissionDecision.BLOCK)
+        val updated = site.withPermission(WebPermission.CAMERA, PermissionDecision.ALLOW)
+            .withPermission(WebPermission.PROTECTED_MEDIA, PermissionDecision.BLOCK)
+        assertEquals(PermissionDecision.ALLOW, updated.camera)
+        assertEquals(PermissionDecision.BLOCK, updated.protectedMedia)
+        assertEquals(null, updated.microphone)
+        assertEquals(null, updated.location)
+        assertEquals("example.com", updated.host)
+    }
 }
