@@ -115,11 +115,12 @@ public fun in.evorez.browser.ui.SiteBadge(url: kotlin.String, title: kotlin.Stri
     - circleShape: STABLE (primitive type)
 
 @Composable
-private fun in.evorez.browser.ui.WindowPolicy(secure: kotlin.Boolean): kotlin.Unit
+private fun in.evorez.browser.ui.WindowPolicy(secure: kotlin.Boolean, immersive: kotlin.Boolean): kotlin.Unit
   skippable: true
   restartable: true
   params:
     - secure: STABLE (primitive type)
+    - immersive: STABLE (primitive type)
 
 @Composable
 public fun in.evorez.browser.ui.app(): in.evorez.browser.ui.AppScope
@@ -172,7 +173,7 @@ public fun in.evorez.browser.ui.browser.AddressEditor(initial: kotlin.String, on
     - onClose: STABLE (function type)
 
 @Composable
-public fun in.evorez.browser.ui.browser.AddressField(state: in.evorez.browser.ui.browser.AddressBarState, actions: in.evorez.browser.ui.browser.AddressBarActions, modifier: androidx.compose.ui.Modifier, filled: kotlin.Boolean, minHeight: androidx.compose.ui.unit.Dp): kotlin.Unit
+public fun in.evorez.browser.ui.browser.AddressField(state: in.evorez.browser.ui.browser.AddressBarState, actions: in.evorez.browser.ui.browser.AddressBarActions, modifier: androidx.compose.ui.Modifier, filled: kotlin.Boolean, minHeight: androidx.compose.ui.unit.Dp, barBack: kotlin.Boolean): kotlin.Unit
   skippable: true
   restartable: true
   params:
@@ -181,6 +182,7 @@ public fun in.evorez.browser.ui.browser.AddressField(state: in.evorez.browser.ui
     - modifier: STABLE (marked @Stable or @Immutable)
     - filled: STABLE (primitive type)
     - minHeight: STABLE (marked @Stable or @Immutable)
+    - barBack: STABLE (primitive type)
 
 @Composable
 internal fun in.evorez.browser.ui.browser.AddressMenu(url: kotlin.String, onDismiss: kotlin.Function0<kotlin.Unit>): kotlin.Unit
@@ -191,7 +193,7 @@ internal fun in.evorez.browser.ui.browser.AddressMenu(url: kotlin.String, onDism
     - onDismiss: STABLE (function type)
 
 @Composable
-private fun in.evorez.browser.ui.browser.AddressRow(state: in.evorez.browser.ui.browser.AddressBarState, actions: in.evorez.browser.ui.browser.AddressBarActions, filled: kotlin.Boolean, minHeight: androidx.compose.ui.unit.Dp, roomy: kotlin.Boolean): kotlin.Unit
+private fun in.evorez.browser.ui.browser.AddressRow(state: in.evorez.browser.ui.browser.AddressBarState, actions: in.evorez.browser.ui.browser.AddressBarActions, filled: kotlin.Boolean, minHeight: androidx.compose.ui.unit.Dp, roomy: kotlin.Boolean, barBack: kotlin.Boolean): kotlin.Unit
   skippable: true
   restartable: true
   params:
@@ -200,6 +202,7 @@ private fun in.evorez.browser.ui.browser.AddressRow(state: in.evorez.browser.ui.
     - filled: STABLE (primitive type)
     - minHeight: STABLE (marked @Stable or @Immutable)
     - roomy: STABLE (primitive type)
+    - barBack: STABLE (primitive type)
 
 @Composable
 internal fun in.evorez.browser.ui.browser.BackButton(state: in.evorez.browser.ui.browser.AddressBarState, actions: in.evorez.browser.ui.browser.AddressBarActions, metrics: in.evorez.browser.ui.browser.AddressBarMetrics): kotlin.Unit
@@ -529,7 +532,7 @@ private fun in.evorez.browser.ui.browser.PermissionChoice(name: kotlin.String, v
     - onChange: STABLE (function type)
 
 @Composable
-internal fun in.evorez.browser.ui.browser.PillControls(state: in.evorez.browser.ui.browser.AddressBarState, actions: in.evorez.browser.ui.browser.AddressBarActions, content: in.evorez.browser.model.PillContent, metrics: in.evorez.browser.ui.browser.AddressBarMetrics, filledAddress: kotlin.Boolean): kotlin.Unit
+internal fun in.evorez.browser.ui.browser.PillControls(state: in.evorez.browser.ui.browser.AddressBarState, actions: in.evorez.browser.ui.browser.AddressBarActions, content: in.evorez.browser.model.PillContent, metrics: in.evorez.browser.ui.browser.AddressBarMetrics, filledAddress: kotlin.Boolean, barStyle: kotlin.Boolean): kotlin.Unit
   skippable: true
   restartable: true
   params:
@@ -538,6 +541,7 @@ internal fun in.evorez.browser.ui.browser.PillControls(state: in.evorez.browser.
     - content: STABLE (class with no mutable properties)
     - metrics: STABLE (marked @Stable or @Immutable)
     - filledAddress: STABLE (primitive type)
+    - barStyle: STABLE (primitive type)
 
 @Composable
 private fun in.evorez.browser.ui.browser.PrivacySummary(blocked: kotlin.Long, upgrades: kotlin.Long, onClick: kotlin.Function0<kotlin.Unit>): kotlin.Unit
