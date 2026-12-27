@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
@@ -54,6 +55,7 @@ import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -72,6 +74,7 @@ import `in`.evorez.browser.design.LocalCardColor
 import `in`.evorez.browser.dns.DnsProfiles
 import `in`.evorez.browser.model.ThemeId
 import `in`.evorez.browser.model.FullscreenMode
+import `in`.evorez.browser.model.ProfileInfo
 import `in`.evorez.browser.model.ToolbarShortcut
 import `in`.evorez.browser.navigation.UrlDisplay
 import `in`.evorez.browser.ui.Screen
@@ -111,6 +114,7 @@ fun ToolbarPopup(
     val bookmarked = onPage && bookmarks.any { it.url == url }
     var qr by remember { mutableStateOf(false) }
     var dnsOpen by remember { mutableStateOf(false) }
+    var profilesOpen by remember { mutableStateOf(false) }
     var shown by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { shown = true }
 
@@ -242,6 +246,68 @@ fun ToolbarPopup(
                         row("All DNS settings", Glyphs.Settings, chevron = true, showDivider = false) {
                             open(Screen.Settings("privacy"))
                         }
+                    } else if (profilesOpen) {
+                        // Compact floating switcher (like the DNS one above): picking a
+                        // profile switches instantly on this screen; Settings is only
+                        // reached through Manage Profiles.
+                        row("Profiles", Glyphs.Back) { profilesOpen = false }
+
+                        @Composable
+                        fun profileOption(profile: ProfileInfo) {
+                            val active = profile.id == settings.activeProfile.id
+                            Column {
+                                Row(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .clickable(role = Role.Button, onClickLabel = "Switch to ${profile.name}") {
+                                            vm.switchProfile(profile.id)
+                                            onDismiss()
+                                        }
+                                        .semantics(mergeDescendants = true) {
+                                            contentDescription =
+                                                if (active) "${profile.name}, current profile" else "Switch to ${profile.name}"
+                                        }
+                                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Box(
+                                        Modifier.size(36.dp).clip(CircleShape).background(profileColor(profile)),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text(
+                                            profile.name.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "?",
+                                            style = Evo.type.body.copy(fontWeight = FontWeight.SemiBold),
+                                            color = Color.White,
+                                        )
+                                    }
+                                    Spacer(Modifier.width(14.dp))
+                                    Column(Modifier.weight(1f)) {
+                                        Text(
+                                            profile.name,
+                                            style = Evo.type.body.copy(fontSize = 14.sp, lineHeight = 19.sp),
+                                            color = Evo.colors.text,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        if (active) {
+                                            Text(
+                                                "Current profile",
+                                                style = Evo.type.caption,
+                                                color = Evo.colors.textMuted,
+                                                maxLines = 1,
+                                            )
+                                        }
+                                    }
+                                    if (active) EvoIcon(Glyphs.Check, null, tint = Evo.colors.accent, size = 18.dp)
+                                }
+                                divider()
+                            }
+                        }
+
+                        settings.profiles.forEach { profile -> profileOption(profile) }
+                        row("Manage Profiles", Glyphs.Settings, chevron = true, showDivider = false) {
+                            open(Screen.Settings("profiles"))
+                        }
                     } else {
                         if (ToolbarShortcut.NEW_TAB in shownShortcuts) row("New tab", Glyphs.Plus) { act { vm.newTab(private = false) } }
                         if (ToolbarShortcut.NEW_INCOGNITO_TAB in shownShortcuts) row("New incognito tab", Glyphs.Private) { act { vm.newTab(private = true) } }
@@ -272,7 +338,12 @@ fun ToolbarPopup(
                         if (ToolbarShortcut.PRIVATE_DNS in shownShortcuts) row("Private DNS", Glyphs.Server, value = dnsName, chevron = true) { dnsOpen = true }
 
                         if (ToolbarShortcut.SETTINGS in shownShortcuts) row("Settings", Glyphs.Settings) { open(Screen.Settings()) }
-                        if (ToolbarShortcut.PROFILES in shownShortcuts) row("Profiles", Glyphs.Layers) { open(Screen.Settings("profiles")) }
+                        if (ToolbarShortcut.PROFILES in shownShortcuts) row(
+                            "Profiles", Glyphs.Layers,
+                            value = settings.activeProfile.name, chevron = true,
+                        ) {
+                            if (vm.profilesSupported) profilesOpen = true else open(Screen.Settings("profiles"))
+                        }
                         if (ToolbarShortcut.ALL_TABS in shownShortcuts) row("All tabs", Glyphs.Tabs, value = tabs.visibleTabs.size.toString()) {
                             vm.captureThumbnail()
                             open(Screen.Tabs)
@@ -445,4 +516,15 @@ internal fun ActionTile(
             color = if (highlighted) Evo.colors.accent else Evo.colors.text,
         )
     }
+}
+
+private val PROFILE_AVATAR_COLORS: List<Color> = listOf(
+    Color(0xFF7C6CF0), Color(0xFF30D158), Color(0xFFFF9F0A), Color(0xFF64D2FF),
+    Color(0xFFFF375F), Color(0xFFBF5AF2), Color(0xFF40C8E0), Color(0xFFFFD60A),
+)
+
+/** A profile's avatar tint, stable for its id+name so the switcher and Settings agree. */
+private fun profileColor(profile: ProfileInfo): Color {
+    val seed = (profile.id.ifEmpty { "personal" } + profile.name).hashCode()
+    return PROFILE_AVATAR_COLORS[(seed and 0x7fffffff) % PROFILE_AVATAR_COLORS.size]
 }
