@@ -7,6 +7,7 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.os.Build
 import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.LargeTest
 import androidx.test.platform.app.InstrumentationRegistry
@@ -56,7 +57,7 @@ class ScreensTest : BrowserTest() {
     }
 
     @Test
-    fun settingsShowWhetherEvoIsTheDefaultBrowser() {
+    fun settingsHideTheDefaultBrowserOptionOnceDefault() {
         assumeTrue("Browser roles need Android 10", Build.VERSION.SDK_INT >= 29)
         // Android only grants the role to an app that qualifies as a browser. It isn't
         // taken back: revoking a role can stop the app, and the test run with it.
@@ -67,7 +68,10 @@ class ScreensTest : BrowserTest() {
         }
         openMenu()
         tap("Settings")
-        waitForText("Links from other apps open in EVO")
+        // Once EVO is the default, the option itself is gone.
+        waitFor("the default browser option to be gone") {
+            compose.onAllNodesWithText("Default browser").fetchSemanticsNodes().isEmpty()
+        }
         screenshot("16-default-browser")
     }
 
