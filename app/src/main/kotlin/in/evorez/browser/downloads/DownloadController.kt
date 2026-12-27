@@ -156,7 +156,8 @@ class DownloadController @Inject constructor(
                 )
             }.getOrElse { record.copy(status = DownloadStatus.FAILED, error = it.message) }
             persist(result)
-            if (result.status == DownloadStatus.COMPLETED) notifyDone(result) else mutableMessages.tryEmit("Could not save $fileName")
+            // Failures show in the island's failed state; the toast is gone.
+            if (result.status == DownloadStatus.COMPLETED) notifyDone(result)
         }
     }
 
@@ -221,9 +222,6 @@ class DownloadController @Inject constructor(
     }
 
     fun isPrivate(record: DownloadRecord) = record.id in privateIds
-
-    /** A private tab's file name isn't announced: it may finish long after that tab was left. */
-    private fun announcedName(record: DownloadRecord) = if (isPrivate(record)) "a private file" else record.fileName
 
     fun openIntent(record: DownloadRecord): Intent? {
         val location = record.targetUri ?: return null
@@ -485,8 +483,8 @@ class DownloadController @Inject constructor(
     }
 
     private fun fail(record: DownloadRecord, reason: String) {
+        // The island carries the failure (record.error); no toast duplicate.
         persist(record.copy(status = DownloadStatus.FAILED, error = reason))
-        mutableMessages.tryEmit("${announcedName(record)}: $reason")
     }
 
     private fun persist(record: DownloadRecord) {
@@ -501,7 +499,8 @@ class DownloadController @Inject constructor(
     }
 
     private fun notifyDone(record: DownloadRecord) {
-        mutableMessages.tryEmit("Downloaded ${announcedName(record)}")
+        // Completion shows in the island; the system notification still covers
+        // downloads that finish while EVO is in the background.
         val manager = context.getSystemService(NotificationManager::class.java)
         val open = Intent(context, MainActivity::class.java).setAction(MainActivity.ACTION_SHOW_DOWNLOADS)
         val pending = PendingIntent.getActivity(context, record.id.hashCode(), open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)

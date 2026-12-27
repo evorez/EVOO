@@ -1180,7 +1180,7 @@ class BrowserViewModel @Inject constructor(
         }
         bridge?.ensureNotificationPermission()
         container.downloads.enqueue(request, fileName, private)
-        message = UiMessage("Downloading $fileName")
+        // No toast: progress lives in the download island (DownloadIsland).
     }
 
     /** blob: URLs only exist inside the page, so the page reads them and hands the bytes back. */
