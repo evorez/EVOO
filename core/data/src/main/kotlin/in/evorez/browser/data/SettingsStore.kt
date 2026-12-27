@@ -49,12 +49,12 @@ class SettingsStore(context: Context) {
         fun decode(text: String?): BrowserSettings {
             val decoded = text?.let { runCatching { json.decodeFromString(BrowserSettings.serializer(), it) }.getOrNull() }
                 ?: return BrowserSettings()
-            // Only the built-in EVO baseline and the user's own lists stay enabled.
-            val kept = decoded.enabledFilterLists.filter { id ->
-                id == "evo-baseline" || decoded.customFilterLists.any { it.id == id }
-            }.toSet()
-            val cleaned = if (kept == decoded.enabledFilterLists) decoded
-            else decoded.copy(enabledFilterLists = kept)
+            // Enabled filter lists are kept as saved: the catalog lists live in the
+            // blocker module, which this store cannot see, and filtering here would
+            // strip them on every read (toggles in Settings flipped straight back
+            // off). Ids of retired lists are harmless — compiling and downloading
+            // only ever look up catalog and custom lists.
+            val cleaned = decoded
             // Installs saved before the fuller Toolbar menu never chose its new entries;
             // show them once, keeping the choices they already made. Persisted on next save.
             var result = cleaned
