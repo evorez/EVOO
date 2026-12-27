@@ -691,7 +691,7 @@ private fun FullPill(
 /** Space between the pieces of the addressBar. */
 private val ISLAND_GAP = 8.dp
 
-private val BADGE = TextStyle(fontWeight = FontWeight.SemiBold, fontSize = 10.sp, lineHeight = 13.sp)
+internal val BADGE = TextStyle(fontWeight = FontWeight.SemiBold, fontSize = 10.sp, lineHeight = 13.sp)
 
 /**
  * The addressBar in pieces, each its own [piece] of glass: back — or site settings, while
