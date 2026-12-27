@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_bg"
+    android:gravity="center_vertical"
+    android:orientation="horizontal"
+    android:paddingStart="14dp"
+    android:paddingTop="10dp"
+    android:paddingEnd="10dp"
+    android:paddingBottom="10dp">
+
+    <ImageView
+        android:id="@+id/widget_logo"
+        android:layout_width="36dp"
+        android:layout_height="36dp"
+        android:contentDescription="@string/widget_open_evo"
+        android:src="@mipmap/ic_launcher_foreground" />
+
+    <TextView
+        android:id="@+id/widget_search"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="12dp"
+        android:layout_weight="1"
+        android:background="@drawable/widget_pill"
+        android:ellipsize="end"
+        android:maxLines="1"
+        android:paddingStart="16dp"
+        android:paddingTop="11dp"
+        android:paddingEnd="16dp"
+        android:paddingBottom="11dp"
+        android:text="@string/widget_search_hint"
+        android:textColor="#B3FFFFFF"
+        android:textSize="15sp" />
+
+    <ImageView
+        android:id="@+id/widget_new_tab"
+        android:layout_width="42dp"
+        android:layout_height="42dp"
+        android:layout_marginStart="8dp"
+        android:contentDescription="@string/widget_new_tab"
+        android:padding="9dp"
+        android:src="@drawable/widget_plus" />
+
+    <ImageView
+        android:id="@+id/widget_private"
+        android:layout_width="42dp"
+        android:layout_height="42dp"
+        android:contentDescription="@string/widget_private"
+        android:padding="9dp"
+        android:src="@drawable/widget_private" />
+
+</LinearLayout>

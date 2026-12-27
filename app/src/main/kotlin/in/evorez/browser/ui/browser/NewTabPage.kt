@@ -25,6 +25,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import android.net.Uri
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -218,6 +223,7 @@ private fun StartSections(onSearch: () -> Unit, backdrop: Backdrop?, onAdd: () -
         when (section) {
             HomeSection.GREETING -> Greeting(settings.greeting)
             HomeSection.SEARCH -> SearchPill(onSearch, backdrop)
+            HomeSection.YOUTUBE_SEARCH -> YoutubePill(backdrop)
             HomeSection.SHORTCUTS -> {
                 StartHeader("Shortcuts")
                 TileGrid(
@@ -366,6 +372,51 @@ private fun SearchPill(onSearch: () -> Unit, backdrop: Backdrop?) {
                 "Search with ${SearchEngines.selected(settings).name}",
                 style = Evo.type.body, color = Evo.colors.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
+        }
+    }
+}
+
+/** The YouTube pill: tap to type, and the search goes straight to YouTube results. */
+@Composable
+private fun YoutubePill(backdrop: Backdrop?) {
+    val scope = app
+    var active by remember { mutableStateOf(false) }
+    var query by remember { mutableStateOf("") }
+    val focus = remember { FocusRequester() }
+    fun submit() {
+        val q = query.trim()
+        if (q.isNotEmpty()) scope.vm.load("https://www.youtube.com/results?search_query=" + Uri.encode(q))
+    }
+    LaunchedEffect(active) { if (active) runCatching { focus.requestFocus() } }
+    GlassSurface(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), backdrop = backdrop, shadow = 0.6f) {
+        if (active) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                EvoIcon(Glyphs.Play, null, tint = Evo.colors.danger, size = 20.dp)
+                EvoTextField(
+                    query, { query = it }, "Search YouTube", Modifier.weight(1f),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = { submit() }),
+                    focusRequester = focus, plain = true,
+                )
+                Text(
+                    "Search", style = Evo.type.label, color = Evo.colors.accent,
+                    modifier = Modifier.clip(CircleShape).clickable(role = Role.Button, onClickLabel = "Search YouTube") { submit() }
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                )
+            }
+        } else {
+            Row(
+                Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "Search YouTube") { active = true }
+                    .padding(horizontal = 18.dp, vertical = 15.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                EvoIcon(Glyphs.Play, null, tint = Evo.colors.danger, size = 20.dp)
+                Spacer(Modifier.width(10.dp))
+                Text("YouTube", style = Evo.type.body, color = Evo.colors.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
         }
     }
 }
