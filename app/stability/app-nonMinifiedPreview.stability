@@ -540,14 +540,6 @@ internal fun in.evorez.browser.ui.browser.PillControls(state: in.evorez.browser.
     - filledAddress: STABLE (primitive type)
 
 @Composable
-internal fun in.evorez.browser.ui.browser.PrivacyPiece(onPrivacy: kotlin.Function0<kotlin.Unit>, metrics: in.evorez.browser.ui.browser.AddressBarMetrics): kotlin.Unit
-  skippable: true
-  restartable: true
-  params:
-    - onPrivacy: STABLE (function type)
-    - metrics: STABLE (marked @Stable or @Immutable)
-
-@Composable
 private fun in.evorez.browser.ui.browser.PrivacySummary(blocked: kotlin.Long, upgrades: kotlin.Long, onClick: kotlin.Function0<kotlin.Unit>): kotlin.Unit
   skippable: true
   restartable: true
@@ -858,6 +850,13 @@ private fun in.evorez.browser.ui.browser.WebContent(session: in.evorez.browser.e
     - session: UNKNOWN (interface or non-final class; concrete implementation unknown)
     - vm: UNSTABLE (has mutable properties or unstable members)
     - edgeSwipe: STABLE (primitive type)
+
+@Composable
+private fun in.evorez.browser.ui.browser.YoutubePill(backdrop: in.evorez.browser.design.Backdrop?): kotlin.Unit
+  skippable: true
+  restartable: true
+  params:
+    - backdrop: STABLE (marked @Stable or @Immutable)
 
 @Composable
 internal fun in.evorez.browser.ui.browser.borderProgress(state: in.evorez.browser.ui.browser.AddressBarState, corner: androidx.compose.ui.unit.Dp): androidx.compose.ui.Modifier
@@ -1249,6 +1248,28 @@ internal fun in.evorez.browser.ui.settings.HomeSettings(settings: in.evorez.brow
   params:
     - settings: STABLE (marked @Stable or @Immutable)
     - update: STABLE (function type)
+
+@Composable
+private fun in.evorez.browser.ui.settings.LegalDivider(): kotlin.Unit
+  skippable: true
+  restartable: true
+  params:
+
+@Composable
+private fun in.evorez.browser.ui.settings.LegalRow(title: kotlin.String, onClick: kotlin.Function0<kotlin.Unit>): kotlin.Unit
+  skippable: true
+  restartable: true
+  params:
+    - title: STABLE (String is immutable)
+    - onClick: STABLE (function type)
+
+@Composable
+private fun in.evorez.browser.ui.settings.LegalSheet(kind: kotlin.String, onDismiss: kotlin.Function0<kotlin.Unit>): kotlin.Unit
+  skippable: true
+  restartable: true
+  params:
+    - kind: STABLE (String is immutable)
+    - onDismiss: STABLE (function type)
 
 @Composable
 internal fun in.evorez.browser.ui.settings.LiveSlider(title: kotlin.String, value: kotlin.Int, range: kotlin.ranges.IntRange, format: kotlin.Function1<kotlin.Int, kotlin.String>, preview: kotlin.Function1<@[ExtensionFunctionType] kotlin.Function1<in.evorez.browser.model.BrowserSettings, in.evorez.browser.model.BrowserSettings>, kotlin.Unit>, update: kotlin.Function1<kotlin.Function1<in.evorez.browser.model.BrowserSettings, in.evorez.browser.model.BrowserSettings>, kotlin.Unit>, set: @[ExtensionFunctionType] kotlin.Function2<in.evorez.browser.model.BrowserSettings, kotlin.Int, in.evorez.browser.model.BrowserSettings>): kotlin.Unit
