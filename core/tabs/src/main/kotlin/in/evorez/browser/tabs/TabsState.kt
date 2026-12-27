@@ -1,6 +1,5 @@
 package `in`.evorez.browser.tabs
 
-import androidx.compose.runtime.Immutable
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -30,7 +29,6 @@ data class ClosedTab(val tab: Tab, val index: Int, val closedAt: Long)
  * are always presented and manipulated per mode; pinned tabs sort first in a mode.
  */
 @Serializable
-@Immutable
 data class TabsState(
     val tabs: List<Tab> = emptyList(),
     val selectedNormalId: String? = null,

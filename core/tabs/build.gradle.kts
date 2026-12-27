@@ -17,8 +17,6 @@ kotlin {
 dependencies {
     api(project(":core:model"))
     api(libs.kotlinx.coroutines.core)
-    implementation(platform(libs.compose.bom))
-    implementation(libs.compose.runtime)
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.junit)
 }
