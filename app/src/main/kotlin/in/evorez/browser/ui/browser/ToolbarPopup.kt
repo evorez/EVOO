@@ -63,6 +63,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -356,7 +357,7 @@ private fun ThemeSlider(selected: ThemeId, onSelect: (ThemeId) -> Unit) {
         )
         // The sliding thumb: frosted glass with water bubbles floating inside.
         Box(
-            Modifier.offset(x = thumbX + 3.dp, y = 4.dp)
+            Modifier.offset { IntOffset((thumbX + 3.dp).roundToPx(), 4.dp.roundToPx()) }
                 .width(segW - 6.dp)
                 .height(40.dp)
                 .clip(RoundedCornerShape(20.dp))
@@ -369,9 +370,9 @@ private fun ThemeSlider(selected: ThemeId, onSelect: (ThemeId) -> Unit) {
                     .width(segW * 0.55f).height(8.dp).clip(RoundedCornerShape(4.dp))
                     .background(Color.White.copy(alpha = 0.55f)),
             )
-            Bubble(Modifier.align(Alignment.BottomStart).offset(x = 12.dp, y = (-6f - floatPhase * 5f).dp), 11.dp)
-            Bubble(Modifier.align(Alignment.BottomEnd).offset(x = (-16).dp, y = (-14f + floatPhase * 6f).dp), 7.dp)
-            Bubble(Modifier.align(Alignment.TopEnd).offset(x = (-26).dp, y = (10f + floatPhase * 3f).dp), 5.dp)
+            Bubble(Modifier.align(Alignment.BottomStart).offset { IntOffset(12.dp.roundToPx(), (-6f - floatPhase * 5f).dp.roundToPx()) }, 11.dp)
+            Bubble(Modifier.align(Alignment.BottomEnd).offset { IntOffset((-16).dp.roundToPx(), (-14f + floatPhase * 6f).dp.roundToPx()) }, 7.dp)
+            Bubble(Modifier.align(Alignment.TopEnd).offset { IntOffset((-26).dp.roundToPx(), (10f + floatPhase * 3f).dp.roundToPx()) }, 5.dp)
         }
         Row(Modifier.fillMaxWidth().height(48.dp).selectableGroup()) {
             order.forEach { theme ->

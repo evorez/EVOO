@@ -3,6 +3,7 @@ package `in`.evorez.browser.ui.settings
 import android.content.Context
 import android.content.Intent
 import android.net.ConnectivityManager
+import android.annotation.SuppressLint
 import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
@@ -238,11 +239,13 @@ private fun folderName(tree: String): String = runCatching {
 }.getOrDefault("Chosen folder")
 
 /** The system's direct "allow" dialog excusing EVO from battery limits, so 2X transfers are not throttled in the background. */
+    // Sideloaded builds have no Play review; this fires only from the user's own settings toggle.
+@SuppressLint("BatteryLife")
 private fun requestIgnoreBatteryOptimizations(context: Context) {
     val power = context.getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return
     if (power.isIgnoringBatteryOptimizations(context.packageName)) return
     val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS)
-        .setData(Uri.parse("package:${context.packageName}"))
+        .setData("package:${context.packageName}".toUri())
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     runCatching { context.startActivity(intent) }
 }

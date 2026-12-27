@@ -16,6 +16,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.core.net.toUri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -1305,7 +1306,7 @@ class BrowserViewModel @Inject constructor(
         }
         val now = System.currentTimeMillis()
         if (url == lastOAuthUrl && now - lastOAuthAt < 10_000) return
-        val uri = android.net.Uri.parse(url)
+        val uri = url.toUri()
         val customTabs = androidx.browser.customtabs.CustomTabsIntent.Builder().build().intent.apply {
             data = uri
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
