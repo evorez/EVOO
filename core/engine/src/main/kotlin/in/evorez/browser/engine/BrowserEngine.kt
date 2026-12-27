@@ -25,14 +25,19 @@ data class EngineCapabilities(
     val engineVersion: String,
 )
 
-/** Google sign-in pages refuse to run inside WebViews; their flows belong in a Custom Tab. */
+/**
+ * Google sign-in pages (accounts.google.*, accounts.youtube.com). These run inside
+ * EVO like any page — the default user agent carries no WebView markers and no
+ * X-Requested-With is sent — but the strict-mode third-party script/frame toggles
+ * must never block them, or the sign-in button itself disappears.
+ */
 fun isGoogleSignInUrl(url: String): Boolean =
     url.startsWith("http", ignoreCase = true) && isGoogleSignInHost(Uri.parse(url).host)
 
 private val GOOGLE_SIGN_IN_HOST = Regex("""^accounts\.google\.[a-z]{2,}(\.[a-z]{2})?$""")
 
 /** Pure host check behind [isGoogleSignInUrl], split out so it is unit-testable without android.net.Uri. */
-internal fun isGoogleSignInHost(host: String?): Boolean {
+fun isGoogleSignInHost(host: String?): Boolean {
     val normalized = host?.lowercase() ?: return false
     return normalized == "accounts.youtube.com" || GOOGLE_SIGN_IN_HOST.matches(normalized)
 }

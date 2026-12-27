@@ -56,7 +56,6 @@ import `in`.evorez.browser.engine.PageErrorKind
 import `in`.evorez.browser.engine.PageState
 import `in`.evorez.browser.engine.PermissionPrompt
 import `in`.evorez.browser.engine.ProfileKind
-import `in`.evorez.browser.engine.isGoogleSignInUrl
 import `in`.evorez.browser.engine.ResourceRequest
 import `in`.evorez.browser.engine.SecurityLevel
 import `in`.evorez.browser.engine.SessionConfig
@@ -544,13 +543,6 @@ internal class WebViewSession(
                 pendingMainFrameUrl = info.url
                 // Form posts and scripted navigations are only seen here.
                 if (requestedAt == 0L) requestedAt = SystemClock.elapsedRealtime()
-                // Google sign-in refuses WebViews (including popup and form-post flows);
-                // the delegate hands those to a Custom Tab and the load stops here.
-                if (isGoogleSignInUrl(info.url) &&
-                    delegate.onNavigationRequest(this@WebViewSession, info.url, true, request.isRedirect, false)
-                ) {
-                    return WebViewEngine.blockedResponse()
-                }
             }
             return when (delegate.intercept(this@WebViewSession, info)) {
                 InterceptDecision.Allow -> null

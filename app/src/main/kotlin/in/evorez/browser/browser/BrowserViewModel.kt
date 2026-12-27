@@ -16,7 +16,6 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.core.net.toUri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -42,7 +41,6 @@ import `in`.evorez.browser.engine.PageErrorKind
 import `in`.evorez.browser.engine.PageState
 import `in`.evorez.browser.engine.PermissionPrompt
 import `in`.evorez.browser.engine.ProfileKind
-import `in`.evorez.browser.engine.isGoogleSignInUrl
 import `in`.evorez.browser.model.ProfileInfo
 import `in`.evorez.browser.engine.ResourceRequest
 import `in`.evorez.browser.engine.SessionConfig
@@ -218,7 +216,6 @@ class BrowserViewModel @Inject constructor(
             httpAllowedHosts = httpAllowedHosts,
             popupOpeners = popupOpeners,
             tabIds = tabIds,
-            isGoogleSignIn = ::isGoogleSignInUrl,
             tabFor = ::tabFor,
             prepare = ::prepare,
             policyFor = ::policyFor,
@@ -227,7 +224,6 @@ class BrowserViewModel @Inject constructor(
             stopSession = { it.stop() },
             configureSession = { session, config -> session.configure(config) },
             openExternal = ::askExternal,
-            openGoogleSignIn = ::openGoogleSignIn,
             announce = { message = UiMessage(it) },
             matchPopup = { url, opener -> container.blocker.engine.value.matchPopup(url, opener) != null },
             countAdBlocked = { count(it, BlockCategory.ADS) },
@@ -1317,38 +1313,6 @@ class BrowserViewModel @Inject constructor(
     }
 
     private fun tabFor(session: EngineSession): Tab? = tabIds[session]?.let { mutableTabs.value.tab(it) }
-
-    private var lastOAuthUrl: String? = null
-    private var lastOAuthAt = 0L
-
-    /**
-     * Google blocks its sign-in flow inside WebViews, so it opens in a Custom Tab
-     * instead. Nothing carries back: the page here won't know the user signed in.
-     */
-    private fun openGoogleSignIn(url: String) {
-        // The request interceptor calls from a background thread; keep the launch on the main one.
-        if (android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) {
-            viewModelScope.launch(Dispatchers.Main.immediate) { openGoogleSignIn(url) }
-            return
-        }
-        val now = System.currentTimeMillis()
-        if (url == lastOAuthUrl && now - lastOAuthAt < 10_000) return
-        val uri = url.toUri()
-        val customTabs = androidx.browser.customtabs.CustomTabsIntent.Builder().build().intent.apply {
-            data = uri
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        val plainView = Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        fun launch(intent: Intent): Boolean =
-            bridge?.launch(intent) == true || runCatching { hostContext.startActivity(intent); true }.getOrDefault(false)
-        if (!launch(customTabs) && !launch(plainView)) {
-            message = UiMessage("No other browser found to open sign-in")
-            return
-        }
-        lastOAuthUrl = url
-        lastOAuthAt = now
-        message = UiMessage("Sign-in opens in your browser. This page may not know you signed in.")
-    }
 
     override fun onNavigationRequest(session: EngineSession, url: String, isMainFrame: Boolean, isRedirect: Boolean, hasGesture: Boolean): Boolean =
         navigationPolicy.onNavigationRequest(session, url, isMainFrame, isRedirect, hasGesture)

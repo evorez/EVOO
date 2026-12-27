@@ -25,7 +25,6 @@ class NavigationPolicy<S>(
     private val httpAllowedHosts: Set<String>,
     private val popupOpeners: MutableMap<S, String>,
     private val tabIds: MutableMap<S, String>,
-    private val isGoogleSignIn: (String) -> Boolean,
     private val tabFor: (S) -> Tab?,
     private val prepare: (String) -> String,
     private val policyFor: (String) -> EffectivePolicy,
@@ -34,17 +33,12 @@ class NavigationPolicy<S>(
     private val stopSession: (S) -> Unit,
     private val configureSession: (S, SessionConfig) -> Unit,
     private val openExternal: (String, S) -> Unit,
-    private val openGoogleSignIn: (String) -> Unit,
     private val announce: (String) -> Unit,
     private val matchPopup: (String, String) -> Boolean,
     private val countAdBlocked: (PageContext?) -> Unit,
     private val closeTabLater: (String) -> Unit,
 ) {
     fun onNavigationRequest(session: S, url: String, isMainFrame: Boolean, isRedirect: Boolean, hasGesture: Boolean): Boolean {
-        if (isMainFrame && isGoogleSignIn(url)) {
-            openGoogleSignIn(url)
-            return true
-        }
         val tab = tabFor(session) ?: return false
         when (ExternalSchemes.classify(url, isMainFrame)) {
             SchemeAction.BLOCK -> {

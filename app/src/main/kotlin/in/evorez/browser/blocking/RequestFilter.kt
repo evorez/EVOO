@@ -5,6 +5,7 @@ import `in`.evorez.browser.blocker.FilterEngine
 import `in`.evorez.browser.blocker.RequestTypes
 import `in`.evorez.browser.blocker.ResourceTypes
 import `in`.evorez.browser.engine.ResourceRequest
+import `in`.evorez.browser.engine.isGoogleSignInHost
 import `in`.evorez.browser.model.ParsedUrl
 import `in`.evorez.browser.model.hostOf
 import `in`.evorez.browser.privacy.EffectivePolicy
@@ -89,7 +90,9 @@ class RequestFilter(
         val types = RequestTypes.infer(request.url, request.headers, false)
         val host = hostOf(request.url) ?: return null
         val topHost = hostOf(top)
-        if (topHost != null && suffixes.isThirdParty(host, topHost)) {
+        // Sign-in endpoints are exempt from the blunt third-party toggles: blocking
+        // accounts.google.com's script or frame is how strict mode breaks Google login.
+        if (topHost != null && suffixes.isThirdParty(host, topHost) && !isGoogleSignInHost(host)) {
             if (policy.toggles.blockThirdPartyFrames && types == ResourceTypes.SUBDOCUMENT) return BlockCategory.ADS
             if (policy.toggles.blockThirdPartyScripts && looksLikeScript(request, types)) return BlockCategory.ADS
         }

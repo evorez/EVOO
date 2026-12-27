@@ -27,7 +27,6 @@ class NavigationPolicyTest {
         val tab = Tab(id = "tab-1", url = "https://example.com/")
         val announced = mutableListOf<String>()
         val external = mutableListOf<String>()
-        val google = mutableListOf<String>()
         val loaded = mutableListOf<Pair<String, String>>()
         val stopped = mutableListOf<String>()
         val configured = mutableListOf<Pair<String, SessionConfig>>()
@@ -48,7 +47,6 @@ class NavigationPolicyTest {
             httpAllowedHosts = allowed,
             popupOpeners = popups,
             tabIds = tabIds,
-            isGoogleSignIn = { it.contains("accounts.google.") },
             tabFor = { tab },
             prepare = { prepared(it) },
             policyFor = { policy },
@@ -57,7 +55,6 @@ class NavigationPolicyTest {
             stopSession = { stopped += it },
             configureSession = { session, config -> configured += session to config },
             openExternal = { url, _ -> external += url },
-            openGoogleSignIn = { google += it },
             announce = { announced += it },
             matchPopup = { _, _ -> popupMatches },
             countAdBlocked = { adBlocks++ },
@@ -70,11 +67,17 @@ class NavigationPolicyTest {
     }
 
     @Test
-    fun googleSignInIsDivertedFromTheMainFrame() {
+    fun googleSignInLoadsInsideTheBrowser() {
         val h = Harness()
+        val page = PageContext(h.policy)
+        h.pages["s1"] = page
         val url = "https://accounts.google.com/signin/oauth"
-        assertTrue(h.navigation.onNavigationRequest("s1", url, isMainFrame = true, isRedirect = false, hasGesture = false))
-        assertEquals(listOf(url), h.google)
+        // EVO is a browser, not an embedded webview: sign-in runs in-page (popups keep
+        // their opener through the window transport), never diverted to a Custom Tab
+        // whose cookies and postMessage could never carry the result back.
+        assertTrue(!h.navigation.onNavigationRequest("s1", url, isMainFrame = true, isRedirect = false, hasGesture = false))
+        assertEquals(url, page.pending)
+        assertEquals(listOf("s1"), h.configured.map { it.first })
     }
 
     @Test
