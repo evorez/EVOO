@@ -15,6 +15,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import `in`.evorez.browser.browser.UiMessage
+import `in`.evorez.browser.design.ButtonEmphasis
 import `in`.evorez.browser.design.CARD_MARGIN
 import `in`.evorez.browser.design.EvoButton
 import `in`.evorez.browser.design.EvoTextField
@@ -23,6 +24,7 @@ import `in`.evorez.browser.design.ListRow
 import `in`.evorez.browser.design.SectionHeader
 import `in`.evorez.browser.design.cell
 import `in`.evorez.browser.ui.app
+import `in`.evorez.browser.ui.copyText
 
 private data class WalletApp(val name: String, val packageName: String, val site: String)
 
@@ -40,23 +42,30 @@ private val DAPP_SHORTCUTS = listOf(
     "Aave" to "https://app.aave.com",
 )
 
-/** EVO holds no keys: wallets live in their own apps, and this page only opens them. */
+/**
+ * Two ways to use web3 in EVO:
+ *  - the built-in EVO Wallet (below), which works inside EVO's own pages the way
+ *    Brave Wallet and the MetaMask extension do — the key is encrypted on this
+ *    device and every signature needs the user's approval in a sheet;
+ *  - external wallet apps such as MetaMask, opened through their own browser.
+ */
 @Composable
 internal fun WalletSettings() {
     val context = LocalContext.current
     val vm = app.vm
     val nav = app.nav
+    val wallet = vm.wallet
     var dapp by remember { mutableStateOf("") }
+    var importText by remember { mutableStateOf("") }
+    var recovery by remember { mutableStateOf<String?>(null) }
+    var confirmRemove by remember { mutableStateOf(false) }
 
     fun openUrl(url: String, fail: String) {
         runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri())) }
             .onFailure { vm.message = UiMessage(fail) }
     }
 
-    /**
-     * The documented way into MetaMask's own browser (link.metamask.io/dapp/{url}), where
-     * dApps actually find window.ethereum. EVO stays keyless: no provider is injected here.
-     */
+    /** The documented way into MetaMask's own browser (link.metamask.io/dapp/{url}). */
     fun openInMetaMask(raw: String) {
         val target = raw.trim().removePrefix("https://").removePrefix("http://").trimEnd('/')
         if (target.isNotEmpty()) {
@@ -64,30 +73,170 @@ internal fun WalletSettings() {
         }
     }
 
+    val created by wallet.created.collectAsStateWithLifecycle()
+    val unlocked by wallet.unlocked.collectAsStateWithLifecycle()
+    val address by wallet.address.collectAsStateWithLifecycle()
+    val chain by wallet.chain.collectAsStateWithLifecycle()
+    val hosts by wallet.approvedHosts.collectAsStateWithLifecycle()
     val tabs by vm.tabs.collectAsStateWithLifecycle()
     val currentPage = tabs.selected?.url?.takeIf { it.startsWith("http") }
 
-    fun openWallet(wallet: WalletApp) {
-        val launch = context.packageManager.getLaunchIntentForPackage(wallet.packageName)
+    fun openWallet(walletApp: WalletApp) {
+        val launch = context.packageManager.getLaunchIntentForPackage(walletApp.packageName)
         if (launch != null) {
             runCatching { context.startActivity(launch) }
-                .onFailure { vm.message = UiMessage("Could not open ${wallet.name}") }
+                .onFailure { vm.message = UiMessage("Could not open ${walletApp.name}") }
         } else {
-            openUrl(wallet.site, "Could not open ${wallet.name}'s download page")
+            openUrl(walletApp.site, "Could not open ${walletApp.name}'s download page")
         }
     }
 
-    SectionHeader("Crypto wallets")
-    WALLETS.forEach { wallet ->
-        val installed = remember(wallet.packageName) {
-            context.packageManager.getLaunchIntentForPackage(wallet.packageName) != null
+    SectionHeader("EVO Wallet")
+    if (!created) {
+        Note(
+            "Built-in web3 wallet, like Brave's. The key is encrypted on this device and " +
+                "never leaves it; sites can only ask, and you approve every signature and transaction.",
+        )
+        val phrase = recovery
+        if (phrase != null) {
+            EvoTextField(phrase, {}, "Recovery phrase", Modifier.cell(), singleLine = false, plain = true)
+            Note(
+                "Write these 12 words down in order, somewhere offline. Anyone who has them " +
+                    "has your wallet and its funds — EVO cannot recover them for you.",
+            )
+            Row(Modifier.padding(horizontal = CARD_MARGIN, vertical = 8.dp)) {
+                EvoButton(
+                    "I've saved it — create wallet",
+                    {
+                        wallet.createFromMnemonic(phrase).fold(
+                            onSuccess = {
+                                recovery = null
+                                vm.message = UiMessage("EVO Wallet created")
+                            },
+                            onFailure = { vm.message = UiMessage(it.message ?: "Could not create the wallet") },
+                        )
+                    },
+                    Modifier.weight(1f),
+                    emphasis = ButtonEmphasis.PRIMARY,
+                )
+            }
+        } else {
+            Row(Modifier.padding(horizontal = CARD_MARGIN, vertical = 8.dp)) {
+                EvoButton(
+                    "Create new wallet",
+                    { recovery = wallet.newMnemonic() },
+                    Modifier.weight(1f),
+                    emphasis = ButtonEmphasis.PRIMARY,
+                )
+            }
+        }
+        EvoTextField(
+            importText, { importText = it },
+            "Recovery phrase (12/24 words) or private key (0x\u2026)",
+            Modifier.cell(), singleLine = false, plain = true,
+        )
+        Row(Modifier.padding(horizontal = CARD_MARGIN, vertical = 8.dp)) {
+            EvoButton(
+                "Import wallet",
+                {
+                    wallet.importSecret(importText).fold(
+                        onSuccess = {
+                            importText = ""
+                            vm.message = UiMessage("Wallet imported")
+                        },
+                        onFailure = { vm.message = UiMessage(it.message ?: "Could not import that wallet") },
+                    )
+                },
+                Modifier.weight(1f),
+                enabled = importText.isNotBlank(),
+            )
+        }
+        Note("After creating or importing, reload any web3 page — sites find the wallet when they load.")
+    } else if (!unlocked) {
+        ListRow(
+            "EVO Wallet is locked",
+            subtitle = address ?: "",
+            glyph = Glyphs.Lock,
+            value = "Unlock",
+            onClick = {
+                if (!wallet.unlock()) vm.message = UiMessage("Could not unlock the wallet")
+            },
+        )
+    } else {
+        ListRow(
+            "Wallet address",
+            subtitle = address ?: "",
+            glyph = Glyphs.Wallet,
+            value = "Copy",
+            onClick = {
+                address?.let { context.copyText("EVO Wallet address", it, sensitive = true) }
+                vm.message = UiMessage("Address copied")
+            },
+        )
+        ListRow(
+            chain.name,
+            subtitle = "Network · chain ${chain.chainId}",
+            glyph = Glyphs.Globe,
+            value = chain.symbol,
+        )
+        Row(Modifier.padding(horizontal = CARD_MARGIN, vertical = 8.dp)) {
+            EvoButton(
+                "Lock wallet",
+                { wallet.lock() },
+                Modifier.weight(1f),
+                glyph = Glyphs.Lock,
+            )
+        }
+        if (hosts.isNotEmpty()) {
+            SectionHeader("Connected sites")
+            hosts.sorted().forEach { host ->
+                ListRow(
+                    host,
+                    subtitle = "Can see your address; each action still needs approval",
+                    glyph = Glyphs.ShieldCheck,
+                    value = "Disconnect",
+                    onClick = { wallet.disconnect(host) },
+                )
+            }
+            Row(Modifier.padding(horizontal = CARD_MARGIN, vertical = 8.dp)) {
+                EvoButton(
+                    "Disconnect all sites",
+                    { wallet.disconnectAll() },
+                    Modifier.weight(1f),
+                )
+            }
+        }
+        Row(Modifier.padding(horizontal = CARD_MARGIN, vertical = 8.dp)) {
+            EvoButton(
+                if (confirmRemove) "Tap again to remove wallet forever" else "Remove wallet",
+                {
+                    if (confirmRemove) {
+                        wallet.removeWallet()
+                        confirmRemove = false
+                        vm.message = UiMessage("Wallet removed from this device")
+                    } else {
+                        confirmRemove = true
+                    }
+                },
+                Modifier.weight(1f),
+                emphasis = if (confirmRemove) ButtonEmphasis.DANGER else ButtonEmphasis.TONAL,
+                glyph = Glyphs.Trash,
+            )
+        }
+        Note("Removing the wallet deletes the key from this device. Without your recovery phrase or private key, the funds are gone.")
+    }
+
+    SectionHeader("External wallets")
+    WALLETS.forEach { walletApp ->
+        val installed = remember(walletApp.packageName) {
+            context.packageManager.getLaunchIntentForPackage(walletApp.packageName) != null
         }
         ListRow(
-            wallet.name,
+            walletApp.name,
             subtitle = if (installed) "Installed on this device" else "Not installed",
             glyph = Glyphs.Wallet,
             value = if (installed) "Open" else "Get",
-            onClick = { openWallet(wallet) },
+            onClick = { openWallet(walletApp) },
         )
     }
 
@@ -104,7 +253,7 @@ internal fun WalletSettings() {
     Row(Modifier.padding(horizontal = CARD_MARGIN, vertical = 8.dp)) {
         EvoButton("Open in MetaMask", { openInMetaMask(dapp) }, Modifier.weight(1f), enabled = dapp.isNotBlank())
     }
-    Note("Opens the site inside MetaMask's browser, where wallet connect and signing actually work. EVO holds no keys and cannot sign — \u201cConnect Wallet\u201d buttons inside EVO will not find a wallet.")
+    Note("Prefer MetaMask itself? This opens the site inside MetaMask's browser. EVO Wallet above works inside EVO's pages instead, and is what \u201cConnect Wallet\u201d buttons here will find.")
 
     SectionHeader("Web3 shortcuts")
     DAPP_SHORTCUTS.forEach { (name, url) ->

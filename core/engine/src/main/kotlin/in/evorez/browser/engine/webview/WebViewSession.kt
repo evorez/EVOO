@@ -20,6 +20,7 @@ import android.view.ViewGroup
 import android.webkit.GeolocationPermissions
 import android.webkit.HttpAuthHandler
 import android.webkit.JsPromptResult
+import android.webkit.JavascriptInterface
 import android.webkit.JsResult
 import android.webkit.PermissionRequest
 import android.webkit.RenderProcessGoneDetail
@@ -270,6 +271,19 @@ internal class WebViewSession(
         if (wanted == null) startScripts.remove(slot)
         else startScripts[slot] = wanted to WebViewCompat.addDocumentStartJavaScript(webView, wanted, setOf("*"))
         return true
+    }
+
+    @Volatile private var scriptBridgeHandler: ((String) -> String)? = null
+    private val scriptBridge = object {
+        @JavascriptInterface
+        fun post(message: String): String =
+            runCatching { scriptBridgeHandler?.invoke(message) }.getOrNull().orEmpty()
+    }
+
+    override fun setScriptBridge(name: String, handler: ((String) -> String)?) {
+        scriptBridgeHandler = handler
+        if (handler == null) webView.removeJavascriptInterface(name)
+        else webView.addJavascriptInterface(scriptBridge, name)
     }
 
     override fun evaluate(script: String, callback: ((String?) -> Unit)?) {

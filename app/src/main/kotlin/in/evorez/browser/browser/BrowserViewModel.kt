@@ -76,6 +76,8 @@ import `in`.evorez.browser.tabs.TabGroup
 import `in`.evorez.browser.tabs.TabReducer
 import `in`.evorez.browser.tabs.ProfileTabs
 import `in`.evorez.browser.tabs.TabsState
+import `in`.evorez.browser.wallet.WalletManager
+import `in`.evorez.browser.wallet.WalletProviderScript
 import java.time.LocalDate
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
@@ -126,6 +128,8 @@ class BrowserViewModel @Inject constructor(
     private val container: AppContainer,
 ) : AndroidViewModel(application), SessionDelegate {
     val engine = container.engine
+    /** The built-in EVM wallet (Brave-style): keys stay on-device, sites only ever ask. */
+    val wallet = WalletManager(application, container.scope)
     private val files = SessionFiles(application)
     private val omnibox = Omnibox()
     private val filter = RequestFilter({ container.blocker.engine.value })
@@ -723,6 +727,7 @@ class BrowserViewModel @Inject constructor(
         tabIds[created] = tab.id
         pages[created] = PageContext(policy).also { it.pending = tab.url }
         installCosmetics(created)
+        installWallet(created, profile)
         val state = savedStates.remove(tab.id)?.takeIf { it.first == tab.url }?.second
             ?: if (tab.isPrivate) null else files.loadState(tab.id, tab.url)
         val restoredState = state != null && created.restoreState(state)
@@ -849,6 +854,25 @@ class BrowserViewModel @Inject constructor(
         val enabled = ProtectionPolicy.toggles(settings.protection, settings.customProtection).cosmeticFiltering
         val script = if (enabled) cosmetics.documentStartScript(container.blocker.engine.value, disabled) else null
         session.setDocumentStartScript("cosmetics", script)
+    }
+
+    /**
+     * Puts the EVM provider (window.ethereum) into the page before its scripts run,
+     * like Brave Wallet and the MetaMask extension do. Private tabs get no wallet.
+     */
+    private fun installWallet(session: EngineSession, profile: ProfileKind) {
+        if (profile is ProfileKind.Private) return
+        session.setScriptBridge("EVO_WALLET") { raw -> wallet.onBridgeRequest(session, raw) }
+        session.setDocumentStartScript(
+            "wallet",
+            if (engine.capabilities.documentStartScripts) WalletProviderScript.SCRIPT else null,
+        )
+    }
+
+    /** Engines without document-start scripts get the provider as soon as the page commits. */
+    private fun applyWalletScript(session: EngineSession) {
+        if (session.profile is ProfileKind.Private) return
+        if (!engine.capabilities.documentStartScripts) session.evaluate(WalletProviderScript.SCRIPT)
     }
 
     private fun applyCosmetics(session: EngineSession, url: String) {
@@ -1346,6 +1370,7 @@ class BrowserViewModel @Inject constructor(
     override fun onPageCommitted(session: EngineSession, url: String) {
         uncommittedPopups.remove(session)
         applyCosmetics(session, url)
+        applyWalletScript(session)
     }
 
     override fun onPageFinished(session: EngineSession, url: String) {
@@ -1430,6 +1455,7 @@ class BrowserViewModel @Inject constructor(
         popupOpeners[created] = pages[session]?.committed ?: opener.url
         uncommittedPopups.add(created)
         installCosmetics(created)
+        installWallet(created, profile)
         mutableTabs.update { TabReducer.open(it, tab, select) }
         if (select) activate() else message = UiMessage("Opened in a new tab", "Show") { select(tab.id) }
         return created

@@ -233,6 +233,12 @@ interface EngineSession {
      * Slots are independent. False when this engine can't run scripts that early.
      */
     fun setDocumentStartScript(slot: String, script: String?): Boolean
+
+    /**
+     * Exposes [handler] to pages as window.[name]: a synchronous string-in,
+     * string-out bridge for features pages drive directly (no-op by default).
+     */
+    fun setScriptBridge(name: String, handler: ((String) -> String)?) {}
     fun evaluate(script: String, callback: ((String?) -> Unit)? = null)
 
     fun find(query: String)
