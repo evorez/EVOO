@@ -99,6 +99,7 @@ data class PrivacyToggles(
 data class QuickLink(val title: String, val url: String)
 
 @Serializable
+@Immutable
 data class SearchEngine(
     val id: String,
     val name: String,
@@ -259,6 +260,8 @@ data class BrowserSettings(
     val customSearchEngines: List<SearchEngine> = emptyList(),
     val remoteSuggestions: Boolean = false,
     val localSuggestions: Boolean = true,
+    /** Searches typed in the address bar open in a new tab instead of the current one. */
+    val searchInNewTab: Boolean = false,
     // Privacy and security
     val protection: ProtectionLevel = ProtectionLevel.BALANCED,
     val customProtection: PrivacyToggles = PrivacyToggles(),

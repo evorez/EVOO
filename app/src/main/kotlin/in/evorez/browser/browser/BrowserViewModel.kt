@@ -871,7 +871,7 @@ class BrowserViewModel @Inject constructor(
             null -> Unit
             is OmniboxResult.External -> askExternal(result.url, mutableSession.value)
             is OmniboxResult.Internal -> if (UrlDisplay.isNewTab(result.url)) goHome()
-            else -> load(result.url)
+            else -> if (result is OmniboxResult.Search && settings.searchInNewTab) newTab(result.url) else load(result.url)
         }
     }
 

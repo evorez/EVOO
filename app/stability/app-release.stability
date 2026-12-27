@@ -1107,12 +1107,13 @@ private fun in.evorez.browser.ui.settings.AddResolver(onDismiss: kotlin.Function
     - onAdd: STABLE (function type)
 
 @Composable
-private fun in.evorez.browser.ui.settings.AddSearchEngine(onDismiss: kotlin.Function0<kotlin.Unit>, onAdd: kotlin.Function1<in.evorez.browser.model.SearchEngine, kotlin.Unit>): kotlin.Unit
+private fun in.evorez.browser.ui.settings.AddSearchEngine(onDismiss: kotlin.Function0<kotlin.Unit>, onAdd: kotlin.Function1<in.evorez.browser.model.SearchEngine, kotlin.Unit>, existing: in.evorez.browser.model.SearchEngine?): kotlin.Unit
   skippable: true
   restartable: true
   params:
     - onDismiss: STABLE (function type)
     - onAdd: STABLE (function type)
+    - existing: STABLE (marked @Stable or @Immutable)
 
 @Composable
 internal fun in.evorez.browser.ui.settings.AddressBarPreview(settings: in.evorez.browser.model.BrowserSettings): kotlin.Unit

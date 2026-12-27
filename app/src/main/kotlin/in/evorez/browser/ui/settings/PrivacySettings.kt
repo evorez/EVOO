@@ -9,6 +9,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -63,17 +64,19 @@ import kotlinx.coroutines.launch
 @Composable
 internal fun SearchSettings(settings: BrowserSettings, update: Update) {
     var adding by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf<SearchEngine?>(null) }
     val selected = SearchEngines.selected(settings)
 
     SectionHeader("Search engine")
     SearchEngines.all(settings).forEach { engine ->
         CheckRow(
             engine.name,
-            subtitle = engine.keyword?.let { "Type \"$it\" before a search to use it once" },
+            subtitle = engine.keyword?.let { "Type \"$it\" before a search to use it once" } ?: hostOf(engine.searchUrl),
             selected = engine.id == selected.id,
             onSelect = { update { it.copy(searchEngineId = engine.id) } },
             actions = {
                 if (!engine.builtIn) {
+                    EvoIconButton(Glyphs.Edit, "Edit ${engine.name}", { editing = engine }, iconSize = 16.dp)
                     EvoIconButton(Glyphs.Trash, "Delete ${engine.name}", {
                         update { it.copy(customSearchEngines = it.customSearchEngines.filterNot { e -> e.id == engine.id }) }
                     }, iconSize = 16.dp)
@@ -93,20 +96,40 @@ internal fun SearchSettings(settings: BrowserSettings, update: Update) {
         subtitle = "Sends what you type to ${selected.name}. Never used in private tabs.",
     )
 
-    if (adding) AddSearchEngine(onDismiss = { adding = false }) { engine ->
-        update { it.copy(customSearchEngines = it.customSearchEngines + engine, searchEngineId = engine.id) }
-        adding = false
+    SectionHeader("Results")
+    SwitchRow(
+        "Open searches in a new tab", settings.searchInNewTab, { on -> update { it.copy(searchInNewTab = on) } },
+        subtitle = "Searches open beside the current tab",
+    )
+
+    if (adding || editing != null) {
+        key(editing?.id ?: "new") {
+            AddSearchEngine(onDismiss = { adding = false; editing = null }, existing = editing) { engine ->
+                update {
+                    it.copy(
+                        customSearchEngines = if (it.customSearchEngines.any { e -> e.id == engine.id }) {
+                            it.customSearchEngines.map { e -> if (e.id == engine.id) engine else e }
+                        } else {
+                            it.customSearchEngines + engine
+                        },
+                        searchEngineId = engine.id,
+                    )
+                }
+                adding = false
+                editing = null
+            }
+        }
     }
 }
 
 @Composable
-private fun AddSearchEngine(onDismiss: () -> Unit, onAdd: (SearchEngine) -> Unit) {
-    var name by remember { mutableStateOf("") }
-    var url by remember { mutableStateOf("") }
-    var suggest by remember { mutableStateOf("") }
-    var keyword by remember { mutableStateOf("") }
+private fun AddSearchEngine(onDismiss: () -> Unit, onAdd: (SearchEngine) -> Unit, existing: SearchEngine? = null) {
+    var name by remember { mutableStateOf(existing?.name.orEmpty()) }
+    var url by remember { mutableStateOf(existing?.searchUrl.orEmpty()) }
+    var suggest by remember { mutableStateOf(existing?.suggestUrl.orEmpty()) }
+    var keyword by remember { mutableStateOf(existing?.keyword.orEmpty()) }
     var error by remember { mutableStateOf<String?>(null) }
-    EvoDialog("Add search engine", onDismiss, confirmText = "Add", onConfirm = {
+    EvoDialog(if (existing == null) "Add search engine" else "Edit search engine", onDismiss, confirmText = if (existing == null) "Add" else "Save", onConfirm = {
         error = when {
             name.isBlank() -> "Give it a name"
             !SearchEngines.isValidTemplate(url.trim()) -> "The address needs https:// and %s where the search goes"
@@ -117,7 +140,7 @@ private fun AddSearchEngine(onDismiss: () -> Unit, onAdd: (SearchEngine) -> Unit
         if (error == null) {
             onAdd(
                 SearchEngine(
-                    id = "custom-" + UUID.randomUUID(),
+                    id = existing?.id ?: ("custom-" + UUID.randomUUID()),
                     name = name.trim(),
                     searchUrl = url.trim(),
                     suggestUrl = suggest.trim().ifEmpty { null },
