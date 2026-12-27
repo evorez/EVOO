@@ -35,6 +35,20 @@ jobs:
           ./gradlew --continue --no-configuration-cache -Proborazzi.test.record=true \
             testDebugUnitTest test lintDebug assembleDebug assemblePreview assembleRelease :baselineprofile:assemble \
             :app:stabilityDump :app:createDebugUnitTestCoverageReport 2>&1 | tee build.log
+      - name: Commit recorded screenshot goldens
+        if: success() && github.event_name == 'push'
+        continue-on-error: true
+        run: |
+          mkdir -p app/src/test/screenshot
+          cp -rn app/build/outputs/roborazzi/. app/src/test/screenshot/ 2>/dev/null || true
+          find app/src/test/screenshot app/build/outputs/roborazzi -name '*.png' 2>/dev/null | head -20
+          git add app/src/test/screenshot
+          if ! git diff --cached --quiet; then
+            git -c user.name="github-actions[bot]" -c user.email="418982638446+github-actions[bot]@users.noreply.github.com" commit -m "chore: record Roborazzi goldens (CI record run)"
+            git push
+          else
+            echo "No new screenshot goldens to commit"
+          fi
       - name: Report
         if: always()
         run: python3 .github/scripts/report.py unit build.log
@@ -47,7 +61,9 @@ jobs:
         if: always()
         with:
           name: roborazzi-goldens
-          path: app/src/test/screenshot/**/*.png
+          path: |
+            app/src/test/screenshot/**
+            app/build/outputs/roborazzi/**
           if-no-files-found: ignore
       - uses: actions/upload-artifact@v7
         if: always()
