@@ -19,6 +19,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.Dp
@@ -66,7 +67,8 @@ fun FaviconIcon(url: String, size: Dp, modifier: Modifier = Modifier, circleShap
             Image(
                 icon.asImageBitmap(),
                 contentDescription = null,
-                modifier = Modifier.fillMaxSize(),
+                // Slightly enlarged: favicons ship with padding, so the mark itself rarely fills its box.
+                modifier = Modifier.fillMaxSize().graphicsLayer { scaleX = 1.12f; scaleY = 1.12f },
                 contentScale = ContentScale.Crop,
             )
         } else {
@@ -102,9 +104,45 @@ private object FaviconCache {
     }
 }
 
+/**
+ * Crops away the transparent padding most favicons ship with, so the mark itself
+ * fills its box instead of floating small in the middle.
+ */
+private fun trimPadding(bitmap: Bitmap): Bitmap {
+    val width = bitmap.width
+    val height = bitmap.height
+    if (width < 8 || height < 8) return bitmap
+    val pixels = IntArray(width * height)
+    bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
+    var left = width
+    var top = height
+    var right = -1
+    var bottom = -1
+    for (y in 0 until height) {
+        for (x in 0 until width) {
+            if ((pixels[y * width + x] ushr 24) > 16) {
+                if (x < left) left = x
+                if (x > right) right = x
+                if (y < top) top = y
+                if (y > bottom) bottom = y
+            }
+        }
+    }
+    if (right < 0) return bitmap
+    val margin = (maxOf(width, height) * 0.06f).toInt()
+    val fromX = (left - margin).coerceAtLeast(0)
+    val fromY = (top - margin).coerceAtLeast(0)
+    val toX = (right + margin).coerceAtMost(width - 1)
+    val toY = (bottom + margin).coerceAtMost(height - 1)
+    val croppedW = toX - fromX + 1
+    val croppedH = toY - fromY + 1
+    if (croppedW >= width && croppedH >= height) return bitmap
+    return runCatching { Bitmap.createBitmap(bitmap, fromX, fromY, croppedW, croppedH) }.getOrDefault(bitmap)
+}
+
 private fun loadFavicon(host: String): Bitmap? {
     val sources = listOf(
-        "https://www.google.com/s2/favicons?domain=$host&sz=64",
+        "https://www.google.com/s2/favicons?domain=$host&sz=128",
         "https://$host/favicon.ico",
     )
     for (source in sources) {
@@ -137,7 +175,7 @@ private fun loadFavicon(host: String): Bitmap? {
             }
         }.getOrNull()
         // A 1x1 image is a placeholder for "no icon", not an icon.
-        if (bitmap != null && bitmap.width > 1 && bitmap.height > 1) return bitmap
+        if (bitmap != null && bitmap.width > 1 && bitmap.height > 1) return trimPadding(bitmap)
     }
     return null
 }

@@ -226,15 +226,15 @@ internal data class AddressBarMetrics(val height: Dp, val button: Dp, val icon: 
     fun fittingIslands(content: PillContent, width: Dp): PillContent =
         PillContent.entries.drop(content.ordinal).firstOrNull {
             width >= when (it) {
-                PillContent.FULL -> height * 3 + ISLAND_GAP * 2
-                PillContent.COMPACT -> height * 2 + ISLAND_GAP * 2
+                PillContent.FULL -> height * 4 + ISLAND_GAP * 2
+                PillContent.COMPACT -> height * 3 + ISLAND_GAP * 2
                 PillContent.MINIMAL -> height + ISLAND_GAP
             } + MIN_ADDRESS
         } ?: PillContent.MINIMAL
 
     private fun buttonsOf(content: PillContent) = when (content) {
         PillContent.FULL -> 4
-        PillContent.COMPACT -> 3
+        PillContent.COMPACT -> 4
         PillContent.MINIMAL -> 1
     }
 
@@ -249,19 +249,6 @@ internal fun AddressBarSettings.metrics() = AddressBarMetrics(
     icon = iconSize.dp,
     spacing = spacing.dp,
 )
-
-/** The EVO logo standing in for the lock on secure pages: same 17dp footprint, instantly recognisable. */
-@Composable
-private fun EvoShieldMark(size: Dp) {
-    Box(Modifier.height(size), contentAlignment = Alignment.Center) {
-        Image(
-            painterResource(R.drawable.evo_logo),
-            contentDescription = null,
-            modifier = Modifier.height(size),
-            contentScale = ContentScale.FillHeight,
-        )
-    }
-}
 
 @Composable
 internal fun securityIcon(state: AddressBarState) = when {
@@ -301,28 +288,14 @@ private fun AddressRow(state: AddressBarState, actions: AddressBarActions, fille
             .defaultMinSize(minHeight = minHeight),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (!state.onNewTabPage && state.security == SecurityLevel.SECURE) {
-            // The EVO shield in the lock's place: same 17dp footprint, accent-filled so it stands out.
-            Box(
-                Modifier
-                    .size(button)
-                    .clip(CircleShape)
-                    .clickable(role = Role.Button, onClickLabel = "Site information: secure", onClick = actions.site)
-                    .semantics { contentDescription = "Site information: secure" },
-                contentAlignment = Alignment.Center,
-            ) {
-                EvoShieldMark(17.dp)
-            }
-        } else {
-            EvoIconButton(
-                icon,
-                if (state.onNewTabPage) "Search" else "Site information: " + state.security.name.lowercase(),
-                if (state.onNewTabPage) actions.edit else actions.site,
-                tint = tint,
-                size = button,
-                iconSize = 17.dp,
-            )
-        }
+        EvoIconButton(
+            icon,
+            if (state.onNewTabPage) "Search" else "Site information: " + state.security.name.lowercase(),
+            if (state.onNewTabPage) actions.edit else actions.site,
+            tint = tint,
+            size = button,
+            iconSize = 17.dp,
+        )
         QuickDoubleTap {
             Column(
                 Modifier
@@ -726,13 +699,17 @@ private fun Islands(
     val more: @Composable () -> Unit = {
         if (whole) {
             piece {
-                if (content == PillContent.FULL) {
-                    Row(Modifier.height(metrics.height).padding(horizontal = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                when (content) {
+                    PillContent.FULL -> Row(Modifier.height(metrics.height).padding(horizontal = 3.dp), verticalAlignment = Alignment.CenterVertically) {
                         TabsButton(state, actions, inner)
+                        SiteSettingsButton(state, actions, inner)
                         ToolbarButton(actions, inner)
                     }
-                } else {
-                    ToolbarButton(actions, round)
+                    PillContent.COMPACT -> Row(Modifier.height(metrics.height).padding(horizontal = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                        SiteSettingsButton(state, actions, inner)
+                        ToolbarButton(actions, inner)
+                    }
+                    PillContent.MINIMAL -> ToolbarButton(actions, round)
                 }
             }
         }

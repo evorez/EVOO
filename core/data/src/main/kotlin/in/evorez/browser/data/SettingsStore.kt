@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import `in`.evorez.browser.model.BrowserSettings
+import `in`.evorez.browser.model.NEW_TOOLBAR_SHORTCUTS
 import java.io.IOException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
@@ -44,7 +45,16 @@ class SettingsStore(context: Context) {
             encodeDefaults = true
         }
 
-        fun decode(text: String?): BrowserSettings =
-            text?.let { runCatching { json.decodeFromString(BrowserSettings.serializer(), it) }.getOrNull() } ?: BrowserSettings()
+        fun decode(text: String?): BrowserSettings {
+            val decoded = text?.let { runCatching { json.decodeFromString(BrowserSettings.serializer(), it) }.getOrNull() }
+                ?: return BrowserSettings()
+            // Installs saved before the fuller Toolbar menu never chose its new entries;
+            // show them once, keeping the choices they already made. Persisted on next save.
+            if (decoded.toolbarShortcutsV2) return decoded
+            return decoded.copy(
+                toolbarShortcuts = decoded.toolbarShortcuts + NEW_TOOLBAR_SHORTCUTS,
+                toolbarShortcutsV2 = true,
+            )
+        }
     }
 }

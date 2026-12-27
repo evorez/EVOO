@@ -3,11 +3,9 @@ package `in`.evorez.browser.ui.browser
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,8 +16,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -52,12 +48,10 @@ import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.platform.ViewConfiguration
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onLongClick
@@ -82,7 +76,6 @@ import `in`.evorez.browser.model.HandMode
 import `in`.evorez.browser.model.PillAlignment
 import `in`.evorez.browser.model.hostOf
 import `in`.evorez.browser.navigation.UrlDisplay
-import `in`.evorez.browser.R
 import `in`.evorez.browser.ui.SiteBadge
 import `in`.evorez.browser.model.PillContent
 import `in`.evorez.browser.model.AddressBarSettings
@@ -140,24 +133,17 @@ internal fun SiteSettingsButton(state: AddressBarState, actions: AddressBarActio
     }
 }
 
-/** The EVO logo badge that stands where Back would: tap it for the privacy dashboard. */
+/** The lock that stands where Back would: tap it for the privacy dashboard. */
 @Composable
 internal fun PrivacyPiece(onPrivacy: () -> Unit, metrics: AddressBarMetrics) {
-    Box(
-        Modifier
-            .size(metrics.button)
-            .clip(CircleShape)
-            .clickable(role = Role.Button, onClickLabel = "Privacy dashboard", onClick = onPrivacy)
-            .semantics { contentDescription = "Privacy dashboard" },
-        contentAlignment = Alignment.Center,
-    ) {
-        Image(
-            painterResource(R.drawable.evo_logo),
-            contentDescription = null,
-            modifier = Modifier.height(metrics.button * 0.40f),
-            contentScale = ContentScale.FillHeight,
-        )
-    }
+    EvoIconButton(
+        Glyphs.Lock,
+        "Privacy dashboard",
+        onPrivacy,
+        tint = Evo.colors.privateAccent,
+        size = metrics.button,
+        iconSize = metrics.icon,
+    )
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -201,8 +187,10 @@ internal fun RowScope.PillControls(
     Sides(
         state.handMode,
         start = {
-            if (content != PillContent.MINIMAL) BackButton(state, actions, metrics)
-            if (content == PillContent.FULL) SiteSettingsButton(state, actions, metrics)
+            if (content != PillContent.MINIMAL) {
+                BackButton(state, actions, metrics)
+                SiteSettingsButton(state, actions, metrics)
+            }
         },
         middle = {
             AddressField(
@@ -239,6 +227,8 @@ internal fun NavigationRow(
             }
             if (content == PillContent.FULL) {
                 add { EvoIconButton(Glyphs.Plus, "New tab", actions.newTab, size = metrics.button, iconSize = metrics.icon) }
+            }
+            if (content != PillContent.MINIMAL) {
                 add { SiteSettingsButton(state, actions, metrics) }
             }
             add { TabsButton(state, actions, metrics) }

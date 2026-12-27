@@ -140,7 +140,7 @@ data class CustomFilterList(val id: String, val name: String, val url: String)
 /** The most tabs of one kind EVO keeps open. */
 const val MAX_TABS = 99
 
-/** The shortcuts that can appear in the Toolbar (the 3-dots menu); Settings and Exit always stay. */
+/** The shortcuts that can appear in the Toolbar (the 3-dots menu); every one of them can be hidden. */
 @Serializable
 enum class ToolbarShortcut(val title: String) {
     NEW_TAB("New tab"),
@@ -151,13 +151,22 @@ enum class ToolbarShortcut(val title: String) {
     FIND_IN_PAGE("Find in page"),
     BOOKMARK_PAGE("Add to bookmarks"),
     SHARE_PAGE("Share page"),
+    COPY_LINK("Copy link"),
     DESKTOP_SITE("Desktop site"),
     DARK_MODE("Dark mode"),
     PRIVATE_DNS("Private DNS"),
     ALL_TABS("All tabs"),
     READING_LIST("Reading list"),
+    PIN_TAB("Pin tab"),
+    DUPLICATE_TAB("Duplicate tab"),
+    CLOSE_TAB("Close current tab"),
+    CLOSE_OTHER_TABS("Close other tabs"),
+    REOPEN_CLOSED_TAB("Reopen closed tab"),
     RELOAD("Reload"),
+    STOP_LOADING("Stop loading"),
+    BACK("Back"),
     FORWARD("Forward"),
+    HOME("Home"),
     READER_VIEW("Reader view"),
     SITE_SETTINGS("Site settings"),
     ADD_TO_HOME("Add to Home screen"),
@@ -165,7 +174,26 @@ enum class ToolbarShortcut(val title: String) {
     SAVE_OFFLINE("Save page for offline"),
     QR_CODE("Show QR code"),
     PRIVACY_DASHBOARD("Privacy dashboard"),
+    SETTINGS("Settings"),
+    PROFILES("Profiles"),
+    EXIT("Exit"),
 }
+
+/** Menu entries added in the fuller Toolbar menu; installs from before get them shown by default. */
+val NEW_TOOLBAR_SHORTCUTS: Set<ToolbarShortcut> = setOf(
+    ToolbarShortcut.COPY_LINK,
+    ToolbarShortcut.PIN_TAB,
+    ToolbarShortcut.DUPLICATE_TAB,
+    ToolbarShortcut.CLOSE_TAB,
+    ToolbarShortcut.CLOSE_OTHER_TABS,
+    ToolbarShortcut.REOPEN_CLOSED_TAB,
+    ToolbarShortcut.STOP_LOADING,
+    ToolbarShortcut.BACK,
+    ToolbarShortcut.HOME,
+    ToolbarShortcut.SETTINGS,
+    ToolbarShortcut.PROFILES,
+    ToolbarShortcut.EXIT,
+)
 
 @Serializable
 @Immutable
@@ -256,6 +284,8 @@ data class BrowserSettings(
     val fastDownloads: Boolean = false,
     /** Which shortcuts the Toolbar (3-dots) menu shows; all by default. */
     val toolbarShortcuts: Set<ToolbarShortcut> = ToolbarShortcut.entries.toSet(),
+    /** True once [NEW_TOOLBAR_SHORTCUTS] were offered to this install; see SettingsStore. */
+    val toolbarShortcutsV2: Boolean = false,
     // Media
     val autoPictureInPicture: Boolean = true,
     val backgroundPlayback: Boolean = false,
