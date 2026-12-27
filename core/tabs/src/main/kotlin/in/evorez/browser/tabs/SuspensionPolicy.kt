@@ -32,6 +32,27 @@ object SuspensionPolicy {
             .map { it.id }
     }
 
+    /**
+     * Builds the live-session view the suspension rules decide over: one entry per
+     * session whose tab still exists, last seen at whichever is later of the tab's
+     * own activity time and when it was last left.
+     */
+    fun liveSessions(
+        state: TabsState,
+        sessionIds: Collection<String>,
+        leftAt: Map<String, Long>,
+        playingById: (String) -> Boolean,
+    ): List<LiveSession> = sessionIds.mapNotNull { id ->
+        val tab = state.tab(id) ?: return@mapNotNull null
+        LiveSession(
+            id = id,
+            lastActiveAt = maxOf(tab.lastActiveAt, leftAt[id] ?: 0),
+            selected = id == state.selectedId,
+            playingMedia = playingById(id),
+            pinned = tab.pinned,
+        )
+    }
+
     /** Sessions left alone for [minutes] or longer. 0 turns this off. */
     fun idle(live: List<LiveSession>, now: Long, minutes: Int): List<String> {
         if (minutes <= 0) return emptyList()

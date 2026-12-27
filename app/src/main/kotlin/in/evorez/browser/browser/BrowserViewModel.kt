@@ -644,7 +644,10 @@ class BrowserViewModel @Inject constructor(
     fun recolorGroup(groupId: String, colorIndex: Int) = mutableTabs.update { TabReducer.recolorGroup(it, groupId, colorIndex) }
     fun ungroup(groupId: String) = mutableTabs.update { TabReducer.ungroup(it, groupId) }
 
-    fun clearRecentlyClosed() = mutableTabs.update { TabReducer.clearRecentlyClosed(it) }
+    fun clearRecentlyClosed() {
+        mutableTabs.update { TabReducer.clearRecentlyClosed(it) }
+        releaseOrphans()
+    }
 
     fun captureThumbnail() {
         val tab = mutableTabs.value.selected ?: return
@@ -736,19 +739,26 @@ class BrowserViewModel @Inject constructor(
     }
 
     private fun releaseOrphans() {
-        val live = mutableTabs.value.tabs.mapTo(HashSet()) { it.id }
+        val state = mutableTabs.value
+        val live = state.tabs.mapTo(HashSet()) { it.id }
         sessions.keys.filter { it !in live }.forEach { release(it, keepState = false) }
         leftAt.keys.retainAll(live)
+        // Per-tab caches (saved page state, thumbnails, load markers, errors) live only
+        // while their tab is open or still reopenable/undoable; the reducer trims the
+        // history stacks over time, and whatever it drops is freed here.
+        val kept = live +
+            state.recentlyClosed.mapTo(HashSet()) { it.tab.id } +
+            state.undoStack.mapTo(HashSet()) { it.tab.id }
+        savedStates.keys.retainAll(kept)
+        thumbnails.keys.retainAll(kept)
+        fromHome.keys.retainAll(kept)
+        ownErrors.keys.retainAll(kept)
     }
 
-    private fun liveSessions(): List<LiveSession> {
-        val state = mutableTabs.value
-        return sessions.mapNotNull { (id, session) ->
-            val tab = state.tab(id) ?: return@mapNotNull null
-            val seen = maxOf(tab.lastActiveAt, leftAt[id] ?: 0)
-            LiveSession(id, seen, id == state.selectedId, session.state.value.media.playing, tab.pinned)
+    private fun liveSessions(): List<LiveSession> =
+        SuspensionPolicy.liveSessions(mutableTabs.value, sessions.keys, leftAt) { id ->
+            sessions[id]?.state?.value?.media?.playing == true
         }
-    }
 
     private fun suspendExcess() {
         SuspensionPolicy.toSuspend(liveSessions(), SuspensionPolicy.maxLiveSessions(settings.performance))
