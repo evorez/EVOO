@@ -549,7 +549,7 @@ internal class WebViewSession(
             }
             return when (delegate.intercept(this@WebViewSession, info)) {
                 InterceptDecision.Allow -> null
-                InterceptDecision.Block -> WebViewEngine.blockedResponse()
+                InterceptDecision.Block -> WebViewEngine.blockedResponseFor(info)
             }
         }
 
