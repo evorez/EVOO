@@ -4,6 +4,7 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.ksp)
     alias(libs.plugins.hilt)
+    alias(libs.plugins.baselineprofile)
 }
 
 // Release signing is read from the environment only; no release secret lives in the repo.
@@ -134,6 +135,7 @@ dependencies {
     implementation(libs.androidx.lifecycle.process)
     implementation(libs.zxing.core)
     implementation(libs.hilt.android)
+    implementation(libs.androidx.profileinstaller)
     ksp(libs.hilt.compiler)
 
     testImplementation(libs.junit)
