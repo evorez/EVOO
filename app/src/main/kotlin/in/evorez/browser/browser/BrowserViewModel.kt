@@ -1193,15 +1193,14 @@ class BrowserViewModel @Inject constructor(
         if (grant.isEmpty()) prompt.request.deny() else grantWithSystem(prompt.request, grant)
     }
 
-    private fun decisionFor(host: String, permission: WebPermission): PermissionDecision {
-        val site = container.siteMap.value[host]
-        return when (permission) {
-            WebPermission.CAMERA -> site?.camera ?: settings.cameraDefault
-            WebPermission.MICROPHONE -> site?.microphone ?: settings.microphoneDefault
-            WebPermission.LOCATION -> site?.location ?: settings.locationDefault
-            WebPermission.PROTECTED_MEDIA -> site?.protectedMedia ?: PermissionDecision.ASK
-        }
-    }
+    private fun decisionFor(host: String, permission: WebPermission): PermissionDecision =
+        permissionDecision(
+            container.siteMap.value[host],
+            permission,
+            settings.cameraDefault,
+            settings.microphoneDefault,
+            settings.locationDefault,
+        )
 
     private fun androidPermissions(permission: WebPermission): List<String> = when (permission) {
         WebPermission.CAMERA -> listOf(Manifest.permission.CAMERA)
