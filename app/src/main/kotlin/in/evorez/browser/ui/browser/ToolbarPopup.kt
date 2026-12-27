@@ -71,12 +71,14 @@ import `in`.evorez.browser.design.Glyphs
 import `in`.evorez.browser.design.LocalCardColor
 import `in`.evorez.browser.dns.DnsProfiles
 import `in`.evorez.browser.model.ThemeId
+import `in`.evorez.browser.model.FullscreenMode
 import `in`.evorez.browser.model.ToolbarShortcut
 import `in`.evorez.browser.navigation.UrlDisplay
 import `in`.evorez.browser.ui.Screen
 import `in`.evorez.browser.ui.app
 import `in`.evorez.browser.ui.copyText
 import `in`.evorez.browser.ui.settingsState
+import `in`.evorez.browser.ui.settings.label
 import `in`.evorez.browser.ui.shareText
 
 /**
@@ -320,6 +322,23 @@ fun ToolbarPopup(
                                 }
                             }
                             if (ToolbarShortcut.QR_CODE in shownShortcuts) row("Show QR code", Glyphs.QrCode) { qr = true }
+                        }
+                        if (ToolbarShortcut.FULLSCREEN in shownShortcuts) row(
+                            "Fullscreen", Glyphs.Expand,
+                            value = settings.fullscreenMode.label().takeIf { settings.fullscreenMode != FullscreenMode.OFF },
+                            checked = settings.fullscreenMode != FullscreenMode.OFF,
+                        ) {
+                            act {
+                                scope.container.updateSettings { current ->
+                                    current.copy(
+                                        fullscreenMode = when (current.fullscreenMode) {
+                                            FullscreenMode.OFF -> FullscreenMode.FULLSCREEN
+                                            FullscreenMode.FULLSCREEN -> FullscreenMode.IMMERSIVE
+                                            FullscreenMode.IMMERSIVE -> FullscreenMode.OFF
+                                        },
+                                    )
+                                }
+                            }
                         }
                         if (ToolbarShortcut.PRIVACY_DASHBOARD in shownShortcuts) row("Privacy dashboard", Glyphs.ShieldCheck) { open(Screen.Privacy) }
                         if (ToolbarShortcut.EXIT in shownShortcuts) row("Exit", Glyphs.External, showDivider = false) {

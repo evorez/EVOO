@@ -113,7 +113,6 @@ import `in`.evorez.browser.model.ThemeId
 import `in`.evorez.browser.model.AddressBarRanges
 import `in`.evorez.browser.model.AddressBarSettings
 import `in`.evorez.browser.model.AddressBarStyle
-import `in`.evorez.browser.model.FullscreenBar
 import `in`.evorez.browser.model.FullscreenMode
 import `in`.evorez.browser.model.TypographyStyle
 import `in`.evorez.browser.model.UiDensity
@@ -390,9 +389,6 @@ private fun ToolbarSection(settings: BrowserSettings, update: Update, preview: P
 
     SwitchRow("Collapse while scrolling", settings.collapseAddressBarOnScroll, { on -> update { it.copy(collapseAddressBarOnScroll = on) } })
     ChoiceRow("Fullscreen mode", FullscreenMode.entries, settings.fullscreenMode, { it.label() }) { mode -> update { it.copy(fullscreenMode = mode) } }
-    if (settings.fullscreenMode != FullscreenMode.OFF) {
-        ChoiceRow("Address bar in fullscreen", FullscreenBar.entries, settings.fullscreenBar, { it.label() }) { bar -> update { it.copy(fullscreenBar = bar) } }
-    }
     if (settings.collapseAddressBarOnScroll) {
         SwitchRow(
             "Hide completely while reading", look.hideWhenScrolling, { on -> set { copy(hideWhenScrolling = on) } },

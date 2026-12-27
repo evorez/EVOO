@@ -49,11 +49,8 @@ data class ProfileInfo(
 
 @Serializable enum class TypographyStyle { MODERN, EDITORIAL, SYSTEM, MONOSPACE, EVO }
 
-/** App-level fullscreen: the site fills the screen and the address bar rests collapsed (or minimized). */
+/** App-level fullscreen: IMMERSIVE also hides the system bars. The address bar stays whole. */
 @Serializable enum class FullscreenMode { OFF, FULLSCREEN, IMMERSIVE }
-
-/** What the address bar becomes in [FullscreenMode]: shrunk to the site name, or minimized to its dot. */
-@Serializable enum class FullscreenBar { COLLAPSED, MINIMIZED }
 
 @Serializable enum class TabOverviewStyle { GRID, LIST, CAROUSEL }
 
@@ -175,6 +172,7 @@ enum class ToolbarShortcut(val title: String) {
     HOME("Home"),
     READER_VIEW("Reader view"),
     SITE_SETTINGS("Site settings"),
+    FULLSCREEN("Fullscreen"),
     ADD_TO_HOME("Add to Home screen"),
     PRINT("Print or save as PDF"),
     SAVE_OFFLINE("Save page for offline"),
@@ -292,14 +290,14 @@ data class BrowserSettings(
     val toolbarShortcuts: Set<ToolbarShortcut> = ToolbarShortcut.entries.toSet(),
     /** True once [NEW_TOOLBAR_SHORTCUTS] were offered to this install; see SettingsStore. */
     val toolbarShortcutsV2: Boolean = false,
+    /** True once the Fullscreen shortcut joined the Toolbar menu; see SettingsStore. */
+    val toolbarShortcutsV3: Boolean = false,
     // Media
     val autoPictureInPicture: Boolean = true,
     val backgroundPlayback: Boolean = false,
     val landscapeFullscreenVideo: Boolean = true,
     /** Fullscreen browsing mode; IMMERSIVE also hides the system bars. */
     val fullscreenMode: FullscreenMode = FullscreenMode.OFF,
-    /** How the address bar rests while a fullscreen mode is on. */
-    val fullscreenBar: FullscreenBar = FullscreenBar.COLLAPSED,
     // Website permission defaults
     val cameraDefault: PermissionDecision = PermissionDecision.ASK,
     val microphoneDefault: PermissionDecision = PermissionDecision.ASK,

@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import `in`.evorez.browser.model.BrowserSettings
 import `in`.evorez.browser.model.NEW_TOOLBAR_SHORTCUTS
+import `in`.evorez.browser.model.ToolbarShortcut
 import java.io.IOException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
@@ -56,11 +57,20 @@ class SettingsStore(context: Context) {
             else decoded.copy(enabledFilterLists = kept)
             // Installs saved before the fuller Toolbar menu never chose its new entries;
             // show them once, keeping the choices they already made. Persisted on next save.
-            if (cleaned.toolbarShortcutsV2) return cleaned
-            return cleaned.copy(
-                toolbarShortcuts = cleaned.toolbarShortcuts + NEW_TOOLBAR_SHORTCUTS,
-                toolbarShortcutsV2 = true,
-            )
+            var result = cleaned
+            if (!result.toolbarShortcutsV2) {
+                result = result.copy(
+                    toolbarShortcuts = result.toolbarShortcuts + NEW_TOOLBAR_SHORTCUTS,
+                    toolbarShortcutsV2 = true,
+                )
+            }
+            if (!result.toolbarShortcutsV3) {
+                result = result.copy(
+                    toolbarShortcuts = result.toolbarShortcuts + ToolbarShortcut.FULLSCREEN,
+                    toolbarShortcutsV3 = true,
+                )
+            }
+            return result
         }
     }
 }

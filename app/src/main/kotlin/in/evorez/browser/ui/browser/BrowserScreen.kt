@@ -67,8 +67,6 @@ import `in`.evorez.browser.design.glassSamples
 import `in`.evorez.browser.design.rememberBackdrop
 import `in`.evorez.browser.engine.EngineSession
 import `in`.evorez.browser.model.DoubleTapAction
-import `in`.evorez.browser.model.FullscreenBar
-import `in`.evorez.browser.model.FullscreenMode
 import `in`.evorez.browser.model.PillPosition
 import `in`.evorez.browser.model.TabBarPosition
 import `in`.evorez.browser.model.AddressBarPlacement
@@ -109,21 +107,14 @@ fun BrowserScreen() {
     val newTabPage = tab == null || UrlDisplay.isNewTab(tab.url)
     val error = tab?.let { vm.ownErrors[it.id] } ?: page.error
     val collapsible = !newTabPage && error == null && !findOpen
-    // Fullscreen modes rest the bar collapsed (or minimized) until it is tapped back open;
-    // a new page, or scrolling down, rests it again.
-    var fsExpanded by remember { mutableStateOf(false) }
-    val fsMode = settings.fullscreenMode
-    LaunchedEffect(tab?.id, fsMode) { fsExpanded = false }
-    val collapsed = (vm.toolbarCollapsed ||
-        (fsMode != FullscreenMode.OFF && settings.fullscreenBar == FullscreenBar.COLLAPSED && !fsExpanded)) && collapsible
+    val collapsed = vm.toolbarCollapsed && collapsible
     val look = settings.addressBar
     val tabBar = settings.tabBar
     // A split addressBar keeps its address at the top and its buttons at the bottom.
     val top = look.position == PillPosition.TOP && look.style != AddressBarStyle.SPLIT
     val free = look.isFree
     // The new tab page has nothing to uncover, so the addressBar is always whole there.
-    val minimized = (vm.toolbarMinimized ||
-        (fsMode != FullscreenMode.OFF && settings.fullscreenBar == FullscreenBar.MINIMIZED && !fsExpanded)) && collapsible
+    val minimized = vm.toolbarMinimized && collapsible
 
     val url = if (newTabPage) "" else error?.url ?: tab?.url.orEmpty()
     val policy = remember(url, settings, siteMap) { vm.policyFor(url) }
@@ -218,7 +209,7 @@ fun BrowserScreen() {
             panel = panel.takeIf { look.dragToExpand },
             selectNeighbour = { vm.selectNeighbour(it) },
             openOverview = ::openTabs,
-            collapse = { vm.toolbarCollapsed = true; fsExpanded = false },
+            collapse = { vm.toolbarCollapsed = true },
             thumbnail = { vm.thumbnails[it] },
         ),
     )
@@ -293,7 +284,6 @@ fun BrowserScreen() {
     }
     fun expand() {
         vm.toolbarCollapsed = false
-        if (fsMode != FullscreenMode.OFF) fsExpanded = true
     }
     LaunchedEffect(vm.searchFocusRequested) {
         if (vm.searchFocusRequested) {
@@ -395,7 +385,6 @@ fun BrowserScreen() {
                 onOpen = {
                     vm.toolbarMinimized = false
                     vm.toolbarCollapsed = false
-                    if (fsMode != FullscreenMode.OFF) fsExpanded = true
                 },
                 onHold = { addressMenu = true },
                 onMoved = { moved -> scope.container.updateSettings { it.withAddressBar { bar -> bar.copy(dotX = moved.dotX, dotY = moved.dotY) } } },
