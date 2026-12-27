@@ -35,7 +35,7 @@ internal fun DefaultBrowserRow() {
         resumed++
         onPauseOrDispose {}
     }
-    val isDefault = remember(resumed) { isDefaultBrowser(context) }
+    val isDefault = remember(resumed) { runCatching { isDefaultBrowser(context) }.getOrDefault(false) }
     var asked by remember { mutableLongStateOf(0L) }
 
     fun openDefaultApps() {
