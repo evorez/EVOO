@@ -1,3 +1,13 @@
+EVO 0.3.7-legacy.1 fixes sign-ins that broke on sites such as GitHub and
+Google: third-party cookies are allowed by default again, so cross-site
+login redirects complete instead of stranding on a blank page; Google sign-
+in detection now matches only the real accounts hosts, so lookalike
+addresses no longer trigger the hand-off to another browser; and blocked
+images no longer leave broken-image glyphs behind. Under the hood the build
+now fails on lint warnings, screenshot-tests its core components, measures
+unit-test coverage and tracks Compose stability, while the browser's
+navigation, permission and gesture decisions moved into tested policy units
+with no behaviour change.
 EVO 0.3.6-legacy.1 replaces the Islands shield with a winged EVO badge
 on black that opens the privacy dashboard, adds a Block ads switch at
 the top of the dashboard, polishes the start page, lists and menus
