@@ -113,6 +113,8 @@ import `in`.evorez.browser.model.ThemeId
 import `in`.evorez.browser.model.AddressBarRanges
 import `in`.evorez.browser.model.AddressBarSettings
 import `in`.evorez.browser.model.AddressBarStyle
+import `in`.evorez.browser.model.FullscreenBar
+import `in`.evorez.browser.model.FullscreenMode
 import `in`.evorez.browser.model.TypographyStyle
 import `in`.evorez.browser.model.UiDensity
 import `in`.evorez.browser.ui.app
@@ -372,12 +374,6 @@ private fun ToolbarSection(settings: BrowserSettings, update: Update, preview: P
         "Bookmark star", look.showBookmarkStar, { on -> set { copy(showBookmarkStar = on) } },
         subtitle = "Beside the address; on narrow address bars it takes the place of Reload",
     )
-    if (look.style == AddressBarStyle.ISLANDS) {
-        SwitchRow(
-            "Privacy shield", look.showPrivacyShield, { on -> set { copy(showPrivacyShield = on) } },
-            subtitle = "The shield with the app emblem opens the privacy dashboard; off shows Back instead",
-        )
-    }
     SwitchRow("Page load time", look.showLoadTime, { on -> set { copy(showLoadTime = on) } })
     ChoiceRow("Buttons", PillContent.entries, look.content, { it.label() }) { chosen -> set { copy(content = chosen) } }
     LiveSlider("Height", look.height, AddressBarRanges.height, ::dpText, preview, update, addressBarOf { copy(height = it) })
@@ -393,6 +389,10 @@ private fun ToolbarSection(settings: BrowserSettings, update: Update, preview: P
     LiveSlider("Button spacing", look.spacing, AddressBarRanges.spacing, ::dpText, preview, update, addressBarOf { copy(spacing = it) })
 
     SwitchRow("Collapse while scrolling", settings.collapseAddressBarOnScroll, { on -> update { it.copy(collapseAddressBarOnScroll = on) } })
+    ChoiceRow("Fullscreen mode", FullscreenMode.entries, settings.fullscreenMode, { it.label() }) { mode -> update { it.copy(fullscreenMode = mode) } }
+    if (settings.fullscreenMode != FullscreenMode.OFF) {
+        ChoiceRow("Address bar in fullscreen", FullscreenBar.entries, settings.fullscreenBar, { it.label() }) { bar -> update { it.copy(fullscreenBar = bar) } }
+    }
     if (settings.collapseAddressBarOnScroll) {
         SwitchRow(
             "Hide completely while reading", look.hideWhenScrolling, { on -> set { copy(hideWhenScrolling = on) } },
@@ -417,11 +417,13 @@ private fun ToolbarSection(settings: BrowserSettings, update: Update, preview: P
 
 @Composable
 private fun MotionSection(settings: BrowserSettings, update: Update, preview: Preview) {
+    var open by remember { mutableStateOf(false) }
     val motion = settings.motion
     fun motionOf(change: MotionSettings.(Int) -> MotionSettings): BrowserSettings.(Int) -> BrowserSettings =
         { value -> withMotion { it.change(value) } }
 
-    SectionHeader("Motion")
+    CollapsibleHeader("Motion", open) { open = !open }
+    if (open) {
     ChoiceRow("Animation", AnimationIntensity.entries, settings.animationIntensity, { it.label() }) { value -> update { it.copy(animationIntensity = value) } }
     LiveSlider("Spring stiffness", motion.stiffness, MotionRanges.stiffness, { "$it" }, preview, update, motionOf { copy(stiffness = it) })
     LiveSlider("Spring damping", motion.damping, MotionRanges.damping, ::percentText, preview, update, motionOf { copy(damping = it) })
@@ -429,13 +431,23 @@ private fun MotionSection(settings: BrowserSettings, update: Update, preview: Pr
     SwitchRow("Haptic feedback", settings.haptics, { on -> update { it.copy(haptics = on) } })
     ListRow("Reset motion", titleColor = Evo.colors.accent, onClick = { update { it.copy(savedMotion = MotionSettings()) } })
     Note("Lower damping bounces more. Android's \"Remove animations\" setting is always respected.")
+    }
 }
 
 @Composable
 private fun OtherSections(settings: BrowserSettings, update: Update) {
     val scope = app
     SectionHeader("Type and icons")
-    ChoiceRow("Typography", TypographyStyle.entries, settings.typography, { it.label() }) { style -> update { it.copy(typography = style) } }
+    ChoiceRow(
+        "Typography",
+        listOf(TypographyStyle.MODERN, TypographyStyle.SYSTEM, TypographyStyle.EVO),
+        when (settings.typography) {
+            TypographyStyle.EDITORIAL -> TypographyStyle.EVO
+            TypographyStyle.MONOSPACE -> TypographyStyle.SYSTEM
+            else -> settings.typography
+        },
+        { if (it == TypographyStyle.EVO) "EVO" else it.label() },
+    ) { style -> update { it.copy(typography = style) } }
     ChoiceRow("Icon weight", IconStyle.entries, settings.iconStyle, { it.label() }) { style -> update { it.copy(iconStyle = style) } }
 
     SectionHeader("Tabs")

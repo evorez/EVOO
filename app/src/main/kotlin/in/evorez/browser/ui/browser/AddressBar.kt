@@ -161,8 +161,6 @@ class AddressBarActions(
     val selectTab: (String) -> Unit = {},
     /** Closes the tab with this id; only the tab bar uses it. */
     val closeTab: (String) -> Unit = {},
-    /** Opens the privacy dashboard; Islands shows it there instead of Back while this is set. */
-    val privacyPiece: (() -> Unit)? = null,
 )
 
 /** "840 ms", or "2.4 s" once a second has passed. */
@@ -251,9 +249,10 @@ internal fun AddressBarSettings.metrics() = AddressBarMetrics(
 )
 
 @Composable
-internal fun securityIcon(state: AddressBarState) = when {
+internal fun securityIcon(state: AddressBarState): Pair<Glyph, Color>? = when {
     state.onNewTabPage -> Glyphs.Search to Evo.colors.textMuted
-    state.security == SecurityLevel.SECURE -> Glyphs.Lock to Evo.colors.textMuted
+    // A secure page needs no mark: the site-settings emblem sits beside the address.
+    state.security == SecurityLevel.SECURE -> null
     state.security == SecurityLevel.INSECURE -> Glyphs.Warning to Evo.colors.warning
     state.security == SecurityLevel.DANGEROUS -> Glyphs.Warning to Evo.colors.danger
     else -> Glyphs.Info to Evo.colors.textMuted
@@ -267,16 +266,18 @@ fun AddressField(
     modifier: Modifier = Modifier,
     filled: Boolean = true,
     minHeight: Dp = 44.dp,
+    /** Bar style: Back stands on the left inside the field and Reload steps aside. */
+    barBack: Boolean = false,
 ) {
     // The star and Reload both fit beside the address only when there is room to spare.
-    BoxWithConstraints(modifier) { AddressRow(state, actions, filled, minHeight, roomy = maxWidth >= 205.dp) }
+    BoxWithConstraints(modifier) { AddressRow(state, actions, filled, minHeight, roomy = maxWidth >= 205.dp, barBack = barBack) }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun AddressRow(state: AddressBarState, actions: AddressBarActions, filled: Boolean, minHeight: Dp, roomy: Boolean) {
+private fun AddressRow(state: AddressBarState, actions: AddressBarActions, filled: Boolean, minHeight: Dp, roomy: Boolean, barBack: Boolean = false) {
     val colors = Evo.colors
-    val (icon, tint) = securityIcon(state)
+    val secure = securityIcon(state)
     val button = min(40.dp, minHeight)
     Row(
         Modifier
@@ -288,14 +289,22 @@ private fun AddressRow(state: AddressBarState, actions: AddressBarActions, fille
             .defaultMinSize(minHeight = minHeight),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        EvoIconButton(
-            icon,
-            if (state.onNewTabPage) "Search" else "Site information: " + state.security.name.lowercase(),
-            if (state.onNewTabPage) actions.edit else actions.site,
-            tint = tint,
-            size = button,
-            iconSize = 17.dp,
-        )
+        if (barBack) {
+            EvoIconButton(
+                Glyphs.Back, "Back", actions.back, enabled = state.canGoBack, onLongClick = actions.history,
+                size = button, iconSize = 17.dp,
+            )
+        } else if (secure != null) {
+            val (icon, tint) = secure
+            EvoIconButton(
+                icon,
+                if (state.onNewTabPage) "Search" else "Site information: " + state.security.name.lowercase(),
+                if (state.onNewTabPage) actions.edit else actions.site,
+                tint = tint,
+                size = button,
+                iconSize = 17.dp,
+            )
+        }
         QuickDoubleTap {
             Column(
                 Modifier
@@ -343,7 +352,7 @@ private fun AddressRow(state: AddressBarState, actions: AddressBarActions, fille
         }
         when {
             // Nothing to balance the search button with: the placeholder needs the room.
-            state.onNewTabPage -> Spacer(Modifier.width(8.dp))
+            state.onNewTabPage || barBack -> Spacer(Modifier.width(8.dp))
             state.loading -> EvoIconButton(Glyphs.Close, "Stop loading", actions.stop, size = button, iconSize = 17.dp)
             star == null || roomy -> EvoIconButton(Glyphs.Reload, "Reload", actions.reload, size = button, iconSize = 17.dp)
         }
@@ -691,8 +700,7 @@ private fun Islands(
     val back: @Composable () -> Unit = {
         if (whole && content != PillContent.MINIMAL) {
             piece {
-                val privacyPiece = actions.privacyPiece
-                if (privacyPiece != null) PrivacyPiece(privacyPiece, round) else BackButton(state, actions, round)
+                BackButton(state, actions, round)
             }
         }
     }
@@ -821,7 +829,7 @@ fun EdgeBar(
                 horizontalArrangement = Arrangement.spacedBy(metrics.spacing),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                PillControls(state, actions, content, metrics, filledAddress = true)
+                PillControls(state, actions, content, metrics, filledAddress = true, barStyle = true)
             }
         }
     }

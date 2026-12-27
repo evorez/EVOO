@@ -67,6 +67,8 @@ import `in`.evorez.browser.design.glassSamples
 import `in`.evorez.browser.design.rememberBackdrop
 import `in`.evorez.browser.engine.EngineSession
 import `in`.evorez.browser.model.DoubleTapAction
+import `in`.evorez.browser.model.FullscreenBar
+import `in`.evorez.browser.model.FullscreenMode
 import `in`.evorez.browser.model.PillPosition
 import `in`.evorez.browser.model.TabBarPosition
 import `in`.evorez.browser.model.AddressBarPlacement
@@ -107,14 +109,21 @@ fun BrowserScreen() {
     val newTabPage = tab == null || UrlDisplay.isNewTab(tab.url)
     val error = tab?.let { vm.ownErrors[it.id] } ?: page.error
     val collapsible = !newTabPage && error == null && !findOpen
-    val collapsed = vm.toolbarCollapsed && collapsible
+    // Fullscreen modes rest the bar collapsed (or minimized) until it is tapped back open;
+    // a new page, or scrolling down, rests it again.
+    var fsExpanded by remember { mutableStateOf(false) }
+    val fsMode = settings.fullscreenMode
+    LaunchedEffect(tab?.id, fsMode) { fsExpanded = false }
+    val collapsed = (vm.toolbarCollapsed ||
+        (fsMode != FullscreenMode.OFF && settings.fullscreenBar == FullscreenBar.COLLAPSED && !fsExpanded)) && collapsible
     val look = settings.addressBar
     val tabBar = settings.tabBar
     // A split addressBar keeps its address at the top and its buttons at the bottom.
     val top = look.position == PillPosition.TOP && look.style != AddressBarStyle.SPLIT
     val free = look.isFree
     // The new tab page has nothing to uncover, so the addressBar is always whole there.
-    val minimized = vm.toolbarMinimized && collapsible
+    val minimized = (vm.toolbarMinimized ||
+        (fsMode != FullscreenMode.OFF && settings.fullscreenBar == FullscreenBar.MINIMIZED && !fsExpanded)) && collapsible
 
     val url = if (newTabPage) "" else error?.url ?: tab?.url.orEmpty()
     val policy = remember(url, settings, siteMap) { vm.policyFor(url) }
@@ -139,7 +148,10 @@ fun BrowserScreen() {
         loadMillis = page.loadMillis.takeIf { look.showLoadTime && !newTabPage && error == null && !page.loading },
         bookmarked = bookmarked,
         tabBarTabs = if (tabBar.enabled) {
-            tabs.visibleTabs.map { TabBarTab(it.id, it.url, it.title, it.id == tabs.selectedId) }
+            // Each group has its own tab bar; ungrouped tabs share the plain one.
+            val activeGroup = tabs.tabs.firstOrNull { it.id == tabs.selectedId }?.groupId
+            tabs.visibleTabs.filter { it.groupId == activeGroup }
+                .map { TabBarTab(it.id, it.url, it.title, it.id == tabs.selectedId) }
         } else {
             emptyList()
         },
@@ -206,7 +218,7 @@ fun BrowserScreen() {
             panel = panel.takeIf { look.dragToExpand },
             selectNeighbour = { vm.selectNeighbour(it) },
             openOverview = ::openTabs,
-            collapse = { vm.toolbarCollapsed = true },
+            collapse = { vm.toolbarCollapsed = true; fsExpanded = false },
             thumbnail = { vm.thumbnails[it] },
         ),
     )
@@ -228,8 +240,6 @@ fun BrowserScreen() {
         mover = mover,
         selectTab = vm::select,
         closeTab = { vm.closeTab(it) },
-        // Islands shows the winged privacy badge while the privacy shield is on.
-        privacyPiece = if (look.showPrivacyShield) ({ nav.open(Screen.Privacy) }) else null,
     )
 
     // Back walks the tab's history, then returns to the opener; at the root it leaves the app.
@@ -283,6 +293,13 @@ fun BrowserScreen() {
     }
     fun expand() {
         vm.toolbarCollapsed = false
+        if (fsMode != FullscreenMode.OFF) fsExpanded = true
+    }
+    LaunchedEffect(vm.searchFocusRequested) {
+        if (vm.searchFocusRequested) {
+            editing = true
+            vm.searchFocusRequested = false
+        }
     }
     val wholeScreen = newTabPage && look.style != AddressBarStyle.BAR && look.style != AddressBarStyle.SPLIT
     val statusBar = WindowInsets.statusBars.asPaddingValues().calculateTopPadding().takeIf { wholeScreen } ?: 0.dp
@@ -378,6 +395,7 @@ fun BrowserScreen() {
                 onOpen = {
                     vm.toolbarMinimized = false
                     vm.toolbarCollapsed = false
+                    if (fsMode != FullscreenMode.OFF) fsExpanded = true
                 },
                 onHold = { addressMenu = true },
                 onMoved = { moved -> scope.container.updateSettings { it.withAddressBar { bar -> bar.copy(dotX = moved.dotX, dotY = moved.dotY) } } },

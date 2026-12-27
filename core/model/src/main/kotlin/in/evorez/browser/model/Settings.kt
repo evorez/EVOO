@@ -47,7 +47,13 @@ data class ProfileInfo(
 
 @Serializable enum class IconStyle { FINE, REGULAR, BOLD }
 
-@Serializable enum class TypographyStyle { MODERN, EDITORIAL, SYSTEM, MONOSPACE }
+@Serializable enum class TypographyStyle { MODERN, EDITORIAL, SYSTEM, MONOSPACE, EVO }
+
+/** App-level fullscreen: the site fills the screen and the address bar rests collapsed (or minimized). */
+@Serializable enum class FullscreenMode { OFF, FULLSCREEN, IMMERSIVE }
+
+/** What the address bar becomes in [FullscreenMode]: shrunk to the site name, or minimized to its dot. */
+@Serializable enum class FullscreenBar { COLLAPSED, MINIMIZED }
 
 @Serializable enum class TabOverviewStyle { GRID, LIST, CAROUSEL }
 
@@ -74,7 +80,7 @@ enum class RefreshRate(val hertz: Int?) { SYSTEM(null), HZ_60(60), HZ_90(90), HZ
 @Serializable enum class UserAgentProfile { DEFAULT, DESKTOP_LINUX, DESKTOP_MAC, IPHONE, CUSTOM }
 
 @Serializable
-enum class HomeSection { GREETING, SEARCH, SHORTCUTS, FAVORITES, FREQUENT, RECENTLY_CLOSED, PRIVACY_STATS }
+enum class HomeSection { GREETING, SEARCH, SHORTCUTS, FAVORITES, FREQUENT, RECENTLY_CLOSED, PRIVACY_STATS, YOUTUBE_SEARCH }
 
 @Serializable enum class ClearableData { HISTORY, COOKIES, CACHE, SITE_STORAGE, PERMISSIONS, DOWNLOAD_RECORDS }
 
@@ -290,6 +296,10 @@ data class BrowserSettings(
     val autoPictureInPicture: Boolean = true,
     val backgroundPlayback: Boolean = false,
     val landscapeFullscreenVideo: Boolean = true,
+    /** Fullscreen browsing mode; IMMERSIVE also hides the system bars. */
+    val fullscreenMode: FullscreenMode = FullscreenMode.OFF,
+    /** How the address bar rests while a fullscreen mode is on. */
+    val fullscreenBar: FullscreenBar = FullscreenBar.COLLAPSED,
     // Website permission defaults
     val cameraDefault: PermissionDecision = PermissionDecision.ASK,
     val microphoneDefault: PermissionDecision = PermissionDecision.ASK,

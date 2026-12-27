@@ -109,12 +109,13 @@ private val InterDisplay by lazy { inter(32f) }
 private fun typography(style: TypographyStyle): EvoType {
     val display = when (style) {
         TypographyStyle.MODERN -> InterDisplay
-        TypographyStyle.EDITORIAL -> FontFamily.Serif
+        TypographyStyle.EDITORIAL, TypographyStyle.EVO -> FontFamily.Serif
         TypographyStyle.SYSTEM -> FontFamily.Default
         TypographyStyle.MONOSPACE -> FontFamily.Monospace
     }
     val body = when (style) {
         TypographyStyle.MODERN, TypographyStyle.EDITORIAL -> InterText
+        TypographyStyle.EVO -> FontFamily.Serif
         TypographyStyle.SYSTEM -> FontFamily.SansSerif
         TypographyStyle.MONOSPACE -> FontFamily.Monospace
     }
