@@ -38,7 +38,9 @@ jobs:
       - name: Verify baseline profile shipped in release APK
         if: success()
         run: |
-          unzip -l app/build/outputs/apk/release/app-release.apk | grep -q 'assets/dexopt/baseline.prof' || { echo "::error::assets/dexopt/baseline.prof missing from release APK"; exit 1; }
+          apk=$(ls app/build/outputs/apk/release/*.apk | head -1)
+          echo "checking $apk"
+          unzip -l "$apk" | grep -q 'assets/dexopt/baseline.prof' || { echo "::error::assets/dexopt/baseline.prof missing from release APK"; unzip -l "$apk" | grep -i dexopt | sed 's/^/::error::APKENTRY /'; exit 1; }
       - name: Report
         if: always()
         run: python3 .github/scripts/report.py unit build.log
