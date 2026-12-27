@@ -834,8 +834,7 @@ class BrowserViewModel @Inject constructor(
 
     private fun applyCosmetics(session: EngineSession, url: String) {
         val page = pages[session] ?: return
-        if (!page.policy.javaScript || !url.startsWith("http")) return
-        val enabled = page.policy.blockingEnabled && page.policy.toggles.cosmeticFiltering
+        val enabled = cosmeticEnabled(page.policy, url) ?: return
         session.evaluate(
             cosmetics.pageScript(container.blocker.engine.value, url, enabled, engine.capabilities.documentStartScripts),
         )
