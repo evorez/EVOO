@@ -350,6 +350,17 @@ class WalletManager(context: Context, private val scope: CoroutineScope) {
         touchActivity()
     }
 
+    private val mutableDevMode = MutableStateFlow(
+        prefs.getBoolean(KEY_DEV_MODE, false),
+    )
+    /** Developer mode: chain/RPC diagnostics on the wallet page. */
+    val devMode: StateFlow<Boolean> = mutableDevMode.asStateFlow()
+
+    fun setDevMode(on: Boolean) {
+        prefs.edit { putBoolean(KEY_DEV_MODE, on) }
+        mutableDevMode.value = on
+    }
+
     private val mutableBiometricGate = MutableStateFlow(
         prefs.getBoolean(KEY_BIOMETRIC_GATE, false),
     )
@@ -754,6 +765,60 @@ class WalletManager(context: Context, private val scope: CoroutineScope) {
         mutableCanDerive.value = true
     }
 
+    /**
+     * Sanitized diagnostics for support reports: chain/RPC health, account
+     * labels+addresses, token symbols and transaction hashes/statuses.
+     * Never includes keys, phrases, signatures or request payloads.
+     */
+    fun diagnosticsJson(): String = buildJsonObject {
+        put("wallet", JsonPrimitive("EVO Wallet 0.6.0-legacy.1"))
+        put("currentChainId", JsonPrimitive(mutableChain.value.chainId))
+        put("chains", buildJsonArray {
+            allChains().forEach { chainInfo ->
+                add(buildJsonObject {
+                    put("chainId", JsonPrimitive(chainInfo.chainId))
+                    put("name", JsonPrimitive(chainInfo.name))
+                    put("testnet", JsonPrimitive(chainInfo.testnet))
+                    put("rpcHost", JsonPrimitive(hostOf(chainInfo.rpcUrl) ?: chainInfo.rpcUrl))
+                    put("rpcFallbacks", JsonPrimitive(chainInfo.rpcUrls.size))
+                    mutableHealth.value[chainInfo.chainId]?.let { status ->
+                        put("rpcOk", JsonPrimitive(status.ok))
+                        status.block?.let { put("block", JsonPrimitive(it)) }
+                        status.latencyMs?.let { put("latencyMs", JsonPrimitive(it)) }
+                    }
+                })
+            }
+        })
+        put("accounts", buildJsonArray {
+            mutableAccounts.value.forEach { account ->
+                add(buildJsonObject {
+                    put("label", JsonPrimitive(account.label))
+                    put("address", JsonPrimitive(account.address))
+                    put("watchOnly", JsonPrimitive(account.watchOnly))
+                    put("index", JsonPrimitive(account.index))
+                })
+            }
+        })
+        put("tokens", buildJsonArray {
+            mutableTokens.value.forEach { token ->
+                add(buildJsonObject {
+                    put("chainId", JsonPrimitive(token.chainId))
+                    put("symbol", JsonPrimitive(token.symbol))
+                    put("address", JsonPrimitive(token.address))
+                })
+            }
+        })
+        put("transactions", buildJsonArray {
+            mutableTxHistory.value.forEach { record ->
+                add(buildJsonObject {
+                    put("hash", JsonPrimitive(record.hash))
+                    put("chainId", JsonPrimitive(record.chainId))
+                    put("status", JsonPrimitive(record.status))
+                })
+            }
+        })
+    }.toString()
+
     /** Stored recovery phrase for the backup flow; only while unlocked. */
     fun recoveryPhrase(): String? =
         if (mutableUnlocked.value) vault.loadMnemonic() else null
@@ -1058,6 +1123,7 @@ class WalletManager(context: Context, private val scope: CoroutineScope) {
         mutableAutoLockMinutes.value = 0
         mutableBiometricGate.value = false
         mutableNftContracts.value = emptyList()
+        mutableDevMode.value = false
     }
 
     fun disconnect(host: String) {
@@ -1878,6 +1944,7 @@ class WalletManager(context: Context, private val scope: CoroutineScope) {
         const val KEY_BIOMETRIC_GATE = "biometricGate"
         const val KEY_NFT_CONTRACTS = "nftContracts"
         const val MAX_NFT_IDS = 100
+        const val KEY_DEV_MODE = "devMode"
         const val AUTO_LOCK_CHECK_MS = 15_000L
         const val PRICE_CACHE_MS = 120_000L
 

@@ -166,6 +166,8 @@ internal fun WalletSettings() {
     val hosts by wallet.approvedHosts.collectAsStateWithLifecycle()
     val biometricGate by wallet.biometricGate.collectAsStateWithLifecycle()
     val autoLockMinutes by wallet.autoLockMinutes.collectAsStateWithLifecycle()
+    val devMode by wallet.devMode.collectAsStateWithLifecycle()
+    val chainHealth by wallet.chainHealth.collectAsStateWithLifecycle()
     var biometricFailed by remember { mutableStateOf(false) }
     val tabs by vm.tabs.collectAsStateWithLifecycle()
     val currentPage = tabs.selected?.url?.takeIf { it.startsWith("http") }
@@ -333,6 +335,63 @@ internal fun WalletSettings() {
             opensPage = true,
             onClick = { walletSubPage = "networks" },
         )
+        if (devMode) {
+            val health = chainHealth[chain.chainId]
+            SectionHeader("Developer")
+            ListRow(
+                "Chain ID",
+                subtitle = "${chain.name} \u00B7 ${chain.hexChainId()}",
+                glyph = Glyphs.Server,
+                value = chain.chainId.toString(),
+            )
+            ListRow(
+                "Active RPC",
+                subtitle = hostOf(chain.rpcUrl) ?: chain.rpcUrl,
+                glyph = Glyphs.Gauge,
+                value = "+${chain.rpcUrls.size} fallback",
+            )
+            ListRow(
+                "RPC health",
+                subtitle = when {
+                    health == null -> "Not checked yet"
+                    health.ok -> "Block ${health.block} \u00B7 ${health.latencyMs} ms"
+                    else -> "Unreachable"
+                },
+                glyph = Glyphs.Gauge,
+                value = "Probe",
+                onClick = { wallet.probeChain(chain.chainId) },
+            )
+            ListRow(
+                "Sepolia faucet",
+                subtitle = if (chain.chainId == 11155111L) {
+                    "Get free test ETH for Sepolia"
+                } else {
+                    "Switch to Sepolia to use the faucet"
+                },
+                glyph = Glyphs.Download,
+                value = if (chain.chainId == 11155111L) "Open" else null,
+                enabled = chain.chainId == 11155111L,
+                onClick = {
+                    vm.load("https://cloud.google.com/application/web3/faucet/ethereum/sepolia")
+                    nav.home()
+                },
+            )
+            Row(Modifier.padding(horizontal = CARD_MARGIN, vertical = 8.dp)) {
+                EvoButton(
+                    "Copy diagnostics",
+                    {
+                        context.copyText(
+                            "EVO Wallet diagnostics",
+                            wallet.diagnosticsJson(),
+                            sensitive = true,
+                        )
+                        vm.message = UiMessage("Diagnostics copied — no keys or signatures included")
+                    },
+                    Modifier.weight(1f),
+                    glyph = Glyphs.Copy,
+                )
+            }
+        }
         AccountsSection(onSecretVisible = { secretOnScreen = it })
         SectionHeader("Security")
         ListRow(
@@ -365,6 +424,19 @@ internal fun WalletSettings() {
                 )
             },
             onClick = { wallet.setBiometricGate(!biometricGate) },
+        )
+        ListRow(
+            "Developer mode",
+            subtitle = "Chain ID, RPC health, faucets and copyable diagnostics",
+            glyph = Glyphs.Gauge,
+            trailing = {
+                EvoSwitch(
+                    devMode,
+                    { wallet.setDevMode(it) },
+                    label = "Developer mode",
+                )
+            },
+            onClick = { wallet.setDevMode(!devMode) },
         )
         Note(
             "Auto-lock and biometric unlock guard the wallet UI. The key " +
