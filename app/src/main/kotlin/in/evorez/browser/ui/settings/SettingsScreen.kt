@@ -128,7 +128,7 @@ fun SettingsScreen(page: String?) {
             Modifier.weight(1f).verticalScroll(rememberScrollState()).navigationBarsPadding().imePadding(),
         ) {
             when {
-                searching && current == null -> settingsSearchContent(
+                searching && current == null -> SettingsSearchContent(
                     query = query,
                     onQueryChange = { query = it },
                     focusRequester = focusRequester,
@@ -261,7 +261,7 @@ private fun searchSettingsIndex(query: String): List<SettingsEntry> {
 }
 
 @Composable
-private fun settingsSearchContent(
+private fun SettingsSearchContent(
     query: String,
     onQueryChange: (String) -> Unit,
     focusRequester: FocusRequester,

@@ -48,7 +48,7 @@ class Erc20AbiTest {
     fun `string decoding reads an ABI symbol`() {
         // offset 0x20, length 4, "USDC" + zero padding to a 32-byte word.
         val encoded = "0x" +
-            "0".repeat(63) + "20" +
+            "0".repeat(62) + "20" +
             "0".repeat(63) + "4" +
             "55534443" + "0".repeat(56)
         assertEquals("USDC", abiDecodeString(encoded))
@@ -58,7 +58,7 @@ class Erc20AbiTest {
     fun `string decoding rejects truncated results`() {
         assertNull(abiDecodeString("0x1234"))
         // Length claims 64 bytes but the body is absent.
-        val truncated = "0x" + "0".repeat(63) + "20" + "0".repeat(62) + "40"
+        val truncated = "0x" + "0".repeat(62) + "20" + "0".repeat(62) + "40"
         assertNull(abiDecodeString(truncated))
     }
 }
