@@ -26,6 +26,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
+import `in`.evorez.browser.design.EvoDialog
 import `in`.evorez.browser.design.CheckRow
 import `in`.evorez.browser.design.EmptyState
 import `in`.evorez.browser.design.Evo

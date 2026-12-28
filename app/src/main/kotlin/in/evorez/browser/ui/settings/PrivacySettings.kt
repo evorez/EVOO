@@ -42,7 +42,6 @@ import `in`.evorez.browser.design.Glyphs
 import `in`.evorez.browser.design.GroupBreak
 import `in`.evorez.browser.design.ListRow
 import `in`.evorez.browser.design.MenuRow
-import `in`.evorez.browser.ui.Screen
 import `in`.evorez.browser.ui.formatRelative
 import `in`.evorez.browser.design.SectionHeader
 import `in`.evorez.browser.design.cell
@@ -331,6 +330,7 @@ internal fun BlockingSettings(settings: BrowserSettings, update: Update) {
         .reduceOrNull { acc, stats -> acc + stats }
     val allowed = (settings.allowlist + siteMap.values.filter { it.blockingEnabled == false }.map { it.host }).sorted()
 
+    @Composable
     fun sourceDetail(id: String, lines: Int, parsed: Int, skipped: Int) {
         Column(Modifier.cell().fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 10.dp)) {
             val state = status[id]

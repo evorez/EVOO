@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -308,7 +309,9 @@ internal fun ThemeModeSlider(
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
                         val startFraction = thumb.value
-                        thumb.stop()
+                        // Gesture lambdas are restricted-suspending: Animatable
+                        // calls go through the (immediate) composition scope.
+                        scope.launch { thumb.stop() }
                         var isDragging = false
                         var cancelled = false
                         var upX = down.position.x
@@ -329,7 +332,8 @@ internal fun ThemeModeSlider(
                                 change.consume()
                                 val usable = (size.width - thumbPx).coerceAtLeast(1f)
                                 val delta = (change.position.x - down.position.x) / usable * if (rtl) -1f else 1f
-                                thumb.snapTo((startFraction + delta).coerceIn(0f, 1f))
+                                val target = (startFraction + delta).coerceIn(0f, 1f)
+                                scope.launch { thumb.snapTo(target) }
                             }
                         }
                         dragging = false

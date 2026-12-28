@@ -502,7 +502,7 @@ internal fun WalletSettings() {
 
         ListRow(
             "Auto-lock wallet",
-            value = when (autoLockMinutes) {
+            subtitle = when (autoLockMinutes) {
                 0 -> "Never"
                 1 -> "After 1 min"
                 else -> "After $autoLockMinutes min"
