@@ -8,6 +8,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
 import kotlin.math.PI
 import kotlin.math.sin
 
@@ -35,7 +36,14 @@ class TestServer : Closeable {
         executor.execute {
             while (!socket.isClosed) {
                 val client = runCatching { socket.accept() }.getOrNull() ?: break
-                executor.execute { runCatching { serve(client) } }
+                // close() may shut the pool down between accept() and here;
+                // a rejected serve task must never crash the test process.
+                try {
+                    executor.execute { runCatching { serve(client) } }
+                } catch (rejected: RejectedExecutionException) {
+                    runCatching { client.close() }
+                    break
+                }
             }
         }
     }
