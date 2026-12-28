@@ -127,7 +127,7 @@ data class AddressBarSettings(
     /** Bring the pill back as soon as the page is scrolled up. */
     val expandOnScrollUp: Boolean = true,
     /** Float over pages with their own bottom bar instead of sitting below them. */
-    val floatOverPageBars: Boolean = true,
+    val floatOverPageBars: Boolean = false,
     /** Dragging the pill up opens its panel. */
     val dragToExpand: Boolean = false,
     /** How long the page took to load, under its address. */

@@ -102,8 +102,8 @@ class AddressBarTest : BrowserTest() {
 
     @Test
     fun pagesWithBottomBarsKeepThemAboveTheAddressBar() {
-        // The default addressBar floats over page bars; this checks the docked kind.
-        ui { container.updateSettings { it.withAddressBar { bar -> bar.copy(floatOverPageBars = false) } } }
+        // By default (floatOverPageBars off) the addressBar docks below a
+        // page's own fixed bottom bar instead of covering it.
         try {
             load("/fixedbar", "Fixed bar")
             waitFor("the addressBar to dock below the page") { pageBottom() <= pillBounds().first }

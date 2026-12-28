@@ -402,15 +402,10 @@ fun BrowserScreen() {
                 val topInset = statusBar + if (floating && top) extent else 0.dp
                 // A free pill can cover the end of a list, which still has to scroll clear of it.
                 val bottomInset = if (free) (look.height + 24).dp else if (floating && !top) extent else 0.dp
-                val below = when {
-                    !floating -> with(density) { chromeHeight.toDp() }
-                    free || top -> 0.dp
-                    else -> extent
-                }
-                val above = if (floating && top && !free) extent else 0.dp
+                val below = if (floating) 0.dp else with(density) { chromeHeight.toDp() }
                 Box(
                     Modifier.fillMaxSize()
-                        .padding(top = above, bottom = below)
+                        .padding(bottom = below)
                         .onSizeChanged {
                             pageWidth = it.width
                             swipe.width = it.width.toFloat()

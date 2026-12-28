@@ -5,6 +5,8 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.util.Base64
+import androidx.core.graphics.createBitmap
+import androidx.core.graphics.scale
 import `in`.evorez.browser.R
 import java.io.ByteArrayOutputStream
 
@@ -45,9 +47,9 @@ internal object WalletProviderScript {
             ?: return FALLBACK_ICON
         val targetWidth = 256
         val scaledHeight = (source.height * targetWidth / source.width).coerceAtLeast(1)
-        val scaled = Bitmap.createScaledBitmap(source, targetWidth, scaledHeight, true)
+        val scaled = source.scale(targetWidth, scaledHeight)
         if (scaled !== source) source.recycle()
-        val square = Bitmap.createBitmap(targetWidth, targetWidth, Bitmap.Config.ARGB_8888)
+        val square = createBitmap(targetWidth, targetWidth, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(square)
         canvas.drawBitmap(scaled, 0f, ((targetWidth - scaledHeight) / 2).toFloat(), null)
         val out = ByteArrayOutputStream()
