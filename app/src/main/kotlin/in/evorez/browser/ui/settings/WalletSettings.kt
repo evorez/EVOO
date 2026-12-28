@@ -14,6 +14,7 @@ import android.net.Uri
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
@@ -21,6 +22,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
@@ -63,6 +65,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import `in`.evorez.browser.browser.UiMessage
 import `in`.evorez.browser.design.ButtonEmphasis
 import `in`.evorez.browser.design.Evo
+import `in`.evorez.browser.design.GlassSurface
 import `in`.evorez.browser.design.CARD_MARGIN
 import `in`.evorez.browser.design.EvoButton
 import `in`.evorez.browser.design.EvoIconButton
@@ -727,17 +730,26 @@ private fun BalanceSection(
         quote == null -> "${chain.name} \u00B7 chain ${chain.chainId} \u00B7 price unavailable"
         else -> "\u2248 $${formatFiat(wei, quote.usd)} \u00B7 \u20B9${formatFiat(wei, quote.inr)} \u00B7 ${chain.name}"
     }
-    ListRow(
-        title,
-        subtitle = subtitle,
-        glyph = Glyphs.Wallet,
-        trailing = {
-            EvoIconButton(
-                if (hide) Glyphs.LockOpen else Glyphs.Lock,
-                if (hide) "Show balance" else "Hide balance",
-            ) { wallet.setHideBalance(!hide) }
-        },
-    )
+    GlassSurface(
+        Modifier.padding(horizontal = CARD_MARGIN, vertical = 4.dp).fillMaxWidth(),
+    ) {
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    title,
+                    style = Evo.type.title,
+                    color = Evo.colors.text,
+                    modifier = Modifier.weight(1f),
+                )
+                EvoIconButton(
+                    if (hide) Glyphs.LockOpen else Glyphs.Lock,
+                    if (hide) "Show balance" else "Hide balance",
+                ) { wallet.setHideBalance(!hide) }
+            }
+            Spacer(Modifier.height(4.dp))
+            Text(subtitle, style = Evo.type.caption, color = Evo.colors.textMuted)
+        }
+    }
     Row(Modifier.padding(horizontal = CARD_MARGIN, vertical = 8.dp)) {
         EvoButton("Refresh", { refreshTick++ }, Modifier.weight(1f), glyph = Glyphs.Reload)
         Spacer(Modifier.width(12.dp))
@@ -816,7 +828,7 @@ private fun QrCodeImage(data: String) {
         Image(
             bitmap.asImageBitmap(),
             contentDescription = "QR code for your wallet address",
-            modifier = Modifier.size(220.dp),
+            modifier = Modifier.size(220.dp).clip(RoundedCornerShape(16.dp)),
         )
     } else {
         Note("QR code unavailable here — copy the address below instead.")
