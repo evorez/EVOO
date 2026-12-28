@@ -88,7 +88,7 @@ fun SettingsScreen(page: String?) {
     val settings = settingsState()
     val current = pages.firstOrNull { it.id == page }
     val update: Update = { transform -> scope.container.updateSettings(transform) }
-    // Settings search (index only): the magnifier at the top-left of the header
+    // Settings search (index only): the magnifier at the right of the header
     // opens it; typing filters every setting, and a result opens its page.
     var searching by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
@@ -110,7 +110,7 @@ fun SettingsScreen(page: String?) {
     ScreenScaffold(
         current?.title ?: "Settings",
         onBack = { if (searching) closeSearch() else scope.nav.back() },
-        leadingActions = if (current == null) {
+        actions = if (current == null) {
             {
                 EvoIconButton(
                     if (searching) Glyphs.Close else Glyphs.Search,
@@ -186,10 +186,10 @@ private val settingsIndex: List<SettingsEntry> = listOf(
     SettingsEntry("Liquid glass", "appearance", "glass blur transparency frosted"),
     SettingsEntry("Interface size", "appearance", "ui scale density size display"),
     SettingsEntry("Text size", "appearance", "font size readability"),
-    SettingsEntry("Address bar", "appearance", "address bar style floating alignment position preview"),
+    SettingsEntry("Address bar", "appearance", "address bar style floating alignment position top bottom"),
     SettingsEntry("Animation", "appearance", "motion animations transitions"),
     SettingsEntry("Haptic feedback", "appearance", "vibration haptics touch feedback"),
-    SettingsEntry("Fullscreen mode", "appearance", "immersive fullscreen hide bars video"),
+    SettingsEntry("Fullscreen mode", "media", "immersive fullscreen hide bars video"),
     SettingsEntry("Always allow zoom", "appearance", "pinch zoom page zoom"),
     SettingsEntry("Greeting", "home", "new tab greeting clock time of day"),
     SettingsEntry("Background", "home", "photo wallpaper image background"),
@@ -244,7 +244,6 @@ private val settingsIndex: List<SettingsEntry> = listOf(
     SettingsEntry("Switch profile", "profiles", "tap to switch change active profile"),
     SettingsEntry("Evo Wallet", "wallet", "create wallet seed recovery phrase import ethereum"),
     SettingsEntry("Connected sites", "wallet", "dapp connections approvals disconnect sites"),
-    SettingsEntry("External wallets", "wallet", "metamask rainbow phantom trust wallet coinbase open"),
     SettingsEntry("Lock wallet", "wallet", "lock vault sign out wallet"),
     SettingsEntry("Privacy policy", "about", "legal privacy policy document read"),
     SettingsEntry("Terms of use", "about", "legal terms conditions eula read"),

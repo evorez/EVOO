@@ -91,6 +91,7 @@ import `in`.evorez.browser.dns.DnsTestResult
 import `in`.evorez.browser.dns.DnsTester
 import `in`.evorez.browser.dns.EncryptedDns
 import `in`.evorez.browser.model.BrowserSettings
+import `in`.evorez.browser.model.FullscreenMode
 import `in`.evorez.browser.model.ToolbarShortcut
 import `in`.evorez.browser.model.DnsProfile
 import `in`.evorez.browser.model.ParsedUrl
@@ -355,6 +356,10 @@ internal fun MediaSettings(settings: BrowserSettings, update: Update) {
         "Turn wide videos to landscape", settings.landscapeFullscreenVideo,
         { on -> update { it.copy(landscapeFullscreenVideo = on) } },
     )
+    // Fullscreen behaviour lives with media (EVO-04), not the address bar.
+    ChoiceRow("Fullscreen mode", FullscreenMode.entries, settings.fullscreenMode, { it.label() }) { mode ->
+        update { it.copy(fullscreenMode = mode) }
+    }
     Note("Some sites stop playback when they are in the background, and EVO doesn't work around their rules.")
 }
 

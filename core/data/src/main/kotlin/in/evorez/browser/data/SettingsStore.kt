@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import `in`.evorez.browser.model.BrowserSettings
+import `in`.evorez.browser.model.PillPosition
 import `in`.evorez.browser.model.NEW_TOOLBAR_SHORTCUTS
 import `in`.evorez.browser.model.ToolbarShortcut
 import java.io.IOException
@@ -69,6 +70,12 @@ class SettingsStore(context: Context) {
                     toolbarShortcuts = result.toolbarShortcuts + ToolbarShortcut.FULLSCREEN,
                     toolbarShortcutsV3 = true,
                 )
+            }
+            // EVO-09: free address-bar positioning is gone; dock installs
+            // saved with the bar floating mid-screen at the bottom. The
+            // normalized value persists on the next save.
+            result.savedAddressBar?.takeIf { it.position == PillPosition.FREE }?.let { saved ->
+                result = result.copy(savedAddressBar = saved.copy(position = PillPosition.BOTTOM))
             }
             if (!result.toolbarShortcutsV4) {
                 result = result.copy(

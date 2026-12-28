@@ -141,11 +141,17 @@ data class AddressBarSettings(
     val dotX: Int? = null,
     val dotY: Int = 900,
 ) {
-    /** Whether the pill rests away from the edges. The bar and split styles always dock. */
-    val isFree: Boolean get() = position == PillPosition.FREE && isMovable
+    /**
+     * Whether the pill rests away from the edges. Free positioning was
+     * removed (EVO-09): the bar only ever docks to the top or the bottom, so
+     * this is always false; [PillPosition.FREE] survives only so installs
+     * saved with it still decode, and [sanitized] docks them at the bottom.
+     */
+    val isFree: Boolean get() = false
     val isMovable: Boolean get() = style != AddressBarStyle.BAR && style != AddressBarStyle.SPLIT
 
     fun sanitized() = copy(
+            position = if (position == PillPosition.FREE) PillPosition.BOTTOM else position,
             freeX = freeX.coerceIn(AddressBarRanges.place),
             freeY = freeY.coerceIn(AddressBarRanges.place),
             dotX = dotX?.coerceIn(AddressBarRanges.place),
@@ -177,11 +183,10 @@ object AddressBarPlacement {
      */
     fun drop(addressBar: AddressBarSettings, x: Float, y: Float, width: Float, height: Float, snap: Float): AddressBarSettings {
         if (width <= 0f || height <= 0f) return addressBar
-        return when {
-            y <= snap -> addressBar.copy(position = PillPosition.TOP)
-            y >= height - snap -> addressBar.copy(position = PillPosition.BOTTOM)
-            else -> addressBar.copy(position = PillPosition.FREE, freeX = permille(x, width), freeY = permille(y, height))
-        }
+        // EVO-09: the bar only docks — dropped anywhere, it settles on the
+        // nearer edge instead of resting free mid-screen.
+        return if (y <= height / 2f) addressBar.copy(position = PillPosition.TOP)
+        else addressBar.copy(position = PillPosition.BOTTOM)
     }
 
     /**

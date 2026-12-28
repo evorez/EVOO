@@ -268,8 +268,11 @@ private fun ThemeSection(settings: BrowserSettings, update: Update) {
     SwitchRow("High contrast", settings.highContrast, { on -> update { it.copy(highContrast = on) } })
     // How web pages themselves are darkened belongs with the theme, not with page sizing.
     val darkening = app.container.engine.capabilities.algorithmicDarkening
+    // Page darkening follows the theme by default (picking a theme above
+    // resyncs it); flipping this alone overrides pages only and must not
+    // yank the chrome theme along with it (EVO-08).
     SwitchRow(
-        "Darken light websites", settings.websiteDarkMode && darkening, { on -> update { it.copy(websiteDarkMode = on, theme = if (on) ThemeId.OBSIDIAN else ThemeId.LIGHT) } },
+        "Darken light websites", settings.websiteDarkMode && darkening, { on -> update { it.copy(websiteDarkMode = on) } },
         subtitle = if (darkening) "Applies in dark themes; sites with their own dark style use it" else "Not supported by this WebView version",
         enabled = darkening,
     )
@@ -388,7 +391,6 @@ private fun ToolbarSection(settings: BrowserSettings, update: Update, preview: P
     LiveSlider("Button spacing", look.spacing, AddressBarRanges.spacing, ::dpText, preview, update, addressBarOf { copy(spacing = it) })
 
     SwitchRow("Collapse while scrolling", settings.collapseAddressBarOnScroll, { on -> update { it.copy(collapseAddressBarOnScroll = on) } })
-    ChoiceRow("Fullscreen mode", FullscreenMode.entries, settings.fullscreenMode, { it.label() }) { mode -> update { it.copy(fullscreenMode = mode) } }
     if (settings.collapseAddressBarOnScroll) {
         SwitchRow(
             "Hide completely while reading", look.hideWhenScrolling, { on -> set { copy(hideWhenScrolling = on) } },
@@ -407,7 +409,6 @@ private fun ToolbarSection(settings: BrowserSettings, update: Update, preview: P
         subtitle = "Drag the addressBar away from its edge for page actions and open tabs",
     )
     ListRow("Reset address bar", titleColor = Evo.colors.accent, onClick = { update { it.copy(savedAddressBar = AddressBarSettings()) } })
-    if (look.isMovable) Note("Hold the address and drag to move the addressBar anywhere. Dropped at the top or bottom, it docks there.")
     }
 }
 

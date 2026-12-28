@@ -221,17 +221,8 @@ fun BrowserScreen() {
         DoubleTapAction.READER -> ({ if (tab != null && vm.readerAvailable[tab.id] == true) nav.open(Screen.Reader()) })
         DoubleTapAction.SHARE -> ({ if (url.isNotEmpty()) context.shareText(url) })
     }
-    val mover = rememberAddressBarMover(listOf(look.position, look.freeX, look.freeY, look.style, look.edgeGap))
-    val snap = with(LocalDensity.current) { TOOLBAR_SNAP.toPx() }
-    mover.enabled = look.isMovable
-    mover.free = free
-    mover.onDrop = { dropped, area ->
-        val moved = AddressBarPlacement.drop(look, dropped.center.x, dropped.center.y, area.width, area.height, snap)
-        if (moved != look) {
-            scope.container.updateSettings { it.withAddressBar { bar -> bar.copy(position = moved.position, freeX = moved.freeX, freeY = moved.freeY) } }
-        }
-        moved != look
-    }
+    // EVO-09: the address bar docks top or bottom (chosen in Appearance) and
+    // is no longer draggable; only the tab bar below keeps its hold-and-drag.
     // The tab bar has its own mover: held and dragged, it docks to the nearest edge.
     val tabBarMover = rememberAddressBarMover(listOf(tabBar.position, tabBar.enabled, tabBar.height))
     tabBarMover.enabled = tabBar.enabled
@@ -277,7 +268,6 @@ fun BrowserScreen() {
         swipe = swipe,
         hold = { addressMenu = true },
         bookmark = vm::toggleBookmark,
-        mover = mover,
         selectTab = vm::select,
         closeTab = { vm.closeTab(it) },
     )
@@ -448,7 +438,6 @@ fun BrowserScreen() {
                 }
             }
         }
-        if (look.isMovable && !free) MovableArea(mover)
         if (tabBar.enabled && !keyboard && !findOpen && !inSplit) {
             // Stacked beside the addressBar when both share an edge, so neither covers the other.
             val extent = with(density) { pillExtent.toDp() }
@@ -471,8 +460,6 @@ fun BrowserScreen() {
                 onHold = { addressMenu = true },
                 onMoved = { moved -> scope.container.updateSettings { it.withAddressBar { bar -> bar.copy(dotX = moved.dotX, dotY = moved.dotY) } } },
             )
-        } else if (free && floating && !keyboard) {
-            FreeChrome(look, state, actions, mover, { collapse.value }, ::expand, blurred, matchingTheme)
         }
         if (walletRequest == null) {
             PagePanel(
@@ -522,37 +509,6 @@ fun BrowserScreen() {
     if (addressMenu) AddressMenu(url, onDismiss = { addressMenu = false })
     if (siteOpen) SiteSheet(url, onDismiss = { siteOpen = false })
     vm.contextTarget?.let { (source, target) -> ContextMenuSheet(source, target) }
-}
-
-/** The free pill; while reading it shrinks, or fades away leaving a handle at the bottom. */
-@Composable
-private fun FreeChrome(
-    look: AddressBarSettings,
-    state: AddressBarState,
-    actions: AddressBarActions,
-    mover: AddressBarMover,
-    collapse: () -> Float,
-    onExpand: () -> Unit,
-    backdrop: Backdrop?,
-    tint: Color?,
-) {
-    if (!look.hideWhenScrolling) {
-        FreeAddressBar(state, actions, look, mover, collapse, onExpand, backdrop, tint)
-        return
-    }
-    val current by rememberUpdatedState(collapse)
-    val shown by remember { derivedStateOf { current() < 0.99f } }
-    val hidden by remember { derivedStateOf { current() > 0.5f } }
-    if (shown) {
-        Box(Modifier.graphicsLayer { alpha = 1f - current().coerceIn(0f, 1f) }) {
-            FreeAddressBar(state, actions, look, mover, { 0f }, onExpand, backdrop, tint)
-        }
-    }
-    if (hidden) {
-        Box(Modifier.fillMaxSize().navigationBarsPadding(), contentAlignment = Alignment.BottomCenter) {
-            ToolbarHandle(actions, onExpand, backdrop)
-        }
-    }
 }
 
 /** The glass pill at one edge; while reading it shrinks, or slides away leaving a handle. */

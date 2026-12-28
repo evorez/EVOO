@@ -12,24 +12,25 @@ class AddressBarPlacementTest {
     private fun drop(x: Float, y: Float) = AddressBarPlacement.drop(addressBar, x, y, width = 1000f, height = 2000f, snap = 120f)
 
     @Test
-    fun staysWhereItIsDropped() {
-        val moved = drop(250f, 900f)
-        assertTrue(moved.isFree)
-        assertEquals(250 to 450, moved.freeX to moved.freeY)
+    fun droppedMidScreenDocksToTheNearerEdge() {
+        // EVO-09: free positioning is gone — a drop anywhere settles top or
+        // bottom, never floating where it fell.
+        assertEquals(PillPosition.TOP, drop(250f, 900f).position)
+        assertEquals(PillPosition.BOTTOM, drop(250f, 1500f).position)
+        assertFalse(drop(250f, 900f).isFree)
     }
 
     @Test
     fun docksNearTheTopAndBottom() {
         assertEquals(PillPosition.TOP, drop(400f, 90f).position)
         assertEquals(PillPosition.BOTTOM, drop(400f, 1900f).position)
-        assertEquals(PillPosition.FREE, drop(400f, 1700f).position)
+        assertEquals(PillPosition.BOTTOM, drop(400f, 1700f).position)
     }
 
     @Test
-    fun keepsItsPlaceWhenTheScreenTurns() {
-        val moved = drop(500f, 1000f)
+    fun edgeCentresWithinTheAvailableSpace() {
         // Centred before the turn, centred after it.
-        assertEquals(850, AddressBarPlacement.edge(moved.freeX, size = 300, available = 2000))
+        assertEquals(850, AddressBarPlacement.edge(500, size = 300, available = 2000))
     }
 
     @Test
@@ -86,10 +87,11 @@ class AddressBarPlacementTest {
     }
 
     @Test
-    fun onlyPillsMove() {
+    fun freePositionIsRetiredForEveryStyle() {
+        // EVO-09: even a saved FREE value no longer rests free anywhere.
         assertFalse(AddressBarSettings(style = AddressBarStyle.BAR, position = PillPosition.FREE).isFree)
         assertFalse(AddressBarSettings(style = AddressBarStyle.SPLIT, position = PillPosition.FREE).isFree)
-        assertTrue(AddressBarSettings(style = AddressBarStyle.EXPANDED, position = PillPosition.FREE).isFree)
+        assertFalse(AddressBarSettings(style = AddressBarStyle.EXPANDED, position = PillPosition.FREE).isFree)
     }
 
     private fun mode(id: Int, hertz: Float, width: Int = 1080) = DisplayMode(id, width, 2400, hertz)

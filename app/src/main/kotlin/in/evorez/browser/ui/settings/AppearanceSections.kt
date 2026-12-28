@@ -272,7 +272,8 @@ internal fun BackdropPicker(selected: HomeBackdrop, photo: Boolean, onSelect: (H
 /** Only the pill styles can rest away from the edges. */
 @Composable
 internal fun PositionRow(look: AddressBarSettings, onSelect: (PillPosition) -> Unit) {
-    val options = PillPosition.entries.filter { it != PillPosition.FREE || look.isMovable }
+    // EVO-09: Top or Bottom only — free positioning is gone.
+    val options = PillPosition.entries.filter { it != PillPosition.FREE }
     ChoiceRow("Position", options, look.position.takeIf { it in options } ?: PillPosition.BOTTOM, { it.label() }, onSelect)
 }
 
@@ -468,8 +469,7 @@ internal fun GestureSettings(settings: BrowserSettings, update: Update) {
     )
     SwitchRow("Swipe down to hide the addressBar", settings.swipeDownCollapse, { on -> update { it.copy(swipeDownCollapse = on) } })
     ChoiceRow("Double tap", DoubleTapAction.entries, settings.doubleTapAction, { it.label() }) { action -> update { it.copy(doubleTapAction = action) } }
-    if (settings.addressBar.isFree) Note("A addressBar away from the edges moves when you drag it, so swiping up and down waits until it docks.")
-    else if (settings.addressBar.position == PillPosition.TOP) Note("With the addressBar at the top, swipe the other way.")
+    if (settings.addressBar.position == PillPosition.TOP) Note("With the addressBar at the top, swipe the other way.")
 
     SectionHeader("Page gestures")
     SwitchRow("Pull down to refresh", settings.pullToRefresh, { on -> update { it.copy(pullToRefresh = on) } })
