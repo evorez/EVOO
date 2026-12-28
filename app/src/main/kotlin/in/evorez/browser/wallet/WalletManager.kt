@@ -14,6 +14,7 @@ import java.security.SecureRandom
 import java.util.Collections
 import java.util.WeakHashMap
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -329,6 +330,40 @@ class WalletManager(context: Context, private val scope: CoroutineScope) {
 
     private val priceCache = mutableMapOf<String, Pair<TokenPrice, Long>>()
 
+    private val mutableAutoLockMinutes = MutableStateFlow(
+        prefs.getInt(KEY_AUTO_LOCK_MINUTES, 0),
+    )
+    /** Minutes of inactivity before auto-lock; 0 = never (manual lock only). */
+    val autoLockMinutes: StateFlow<Int> = mutableAutoLockMinutes.asStateFlow()
+
+    fun setAutoLockMinutes(minutes: Int) {
+        prefs.edit { putInt(KEY_AUTO_LOCK_MINUTES, minutes) }
+        mutableAutoLockMinutes.value = minutes
+        touchActivity()
+    }
+
+    private val mutableBiometricGate = MutableStateFlow(
+        prefs.getBoolean(KEY_BIOMETRIC_GATE, false),
+    )
+    /**
+     * App-level gate: the Settings Unlock button requires a biometric prompt
+     * while this is on. The Keystore encryption of the vault is identical
+     * either way — this adds a presence check in front of the UI action.
+     */
+    val biometricGate: StateFlow<Boolean> = mutableBiometricGate.asStateFlow()
+
+    fun setBiometricGate(on: Boolean) {
+        prefs.edit { putBoolean(KEY_BIOMETRIC_GATE, on) }
+        mutableBiometricGate.value = on
+    }
+
+    @Volatile
+    private var lastActivityAt: Long = 0L
+
+    private fun touchActivity() {
+        lastActivityAt = System.currentTimeMillis()
+    }
+
     private val mutableHealth = MutableStateFlow<Map<Long, RpcStatus>>(emptyMap())
     /** Last RPC probe result per chain (block height + latency). */
     val chainHealth: StateFlow<Map<Long, RpcStatus>> = mutableHealth.asStateFlow()
@@ -464,6 +499,17 @@ class WalletManager(context: Context, private val scope: CoroutineScope) {
 
     init {
         mutableAddress.value = mutableActiveAccount.value?.address ?: vault.address
+        scope.launch {
+            while (true) {
+                delay(AUTO_LOCK_CHECK_MS)
+                val minutes = mutableAutoLockMinutes.value
+                if (minutes > 0 && mutableUnlocked.value &&
+                    System.currentTimeMillis() - lastActivityAt >= minutes * 60_000L
+                ) {
+                    lock()
+                }
+            }
+        }
     }
 
     private fun initialAccounts(): List<WalletAccount> {
@@ -861,6 +907,7 @@ class WalletManager(context: Context, private val scope: CoroutineScope) {
         if (active?.watchOnly == true) {
             // Nothing to decrypt: a watch-only account holds no key.
             mutableUnlocked.value = true
+            touchActivity()
             return true
         }
         val key = vault.load() ?: return false
@@ -882,6 +929,7 @@ class WalletManager(context: Context, private val scope: CoroutineScope) {
             sessionKey = key
         }
         mutableUnlocked.value = true
+        touchActivity()
         return true
     }
 
@@ -913,6 +961,8 @@ class WalletManager(context: Context, private val scope: CoroutineScope) {
         mutableActiveAccount.value = null
         mutableCanDerive.value = false
         mutableTokens.value = emptyList()
+        mutableAutoLockMinutes.value = 0
+        mutableBiometricGate.value = false
     }
 
     fun disconnect(host: String) {
@@ -1176,6 +1226,7 @@ class WalletManager(context: Context, private val scope: CoroutineScope) {
 
     fun approve(request: PendingWalletRequest) {
         if (!pending.remove(request)) return
+        touchActivity()
         // The page may have navigated while the sheet was up: never sign for a
         // host other than the one that asked. (Tab close is handled eagerly by
         // invalidateSession; this covers in-page navigation to another host.)
@@ -1728,6 +1779,9 @@ class WalletManager(context: Context, private val scope: CoroutineScope) {
         const val KEY_ACCOUNTS = "accounts"
         const val KEY_ACTIVE_ACCOUNT = "activeAccount"
         const val KEY_TOKENS = "tokens"
+        const val KEY_AUTO_LOCK_MINUTES = "autoLockMinutes"
+        const val KEY_BIOMETRIC_GATE = "biometricGate"
+        const val AUTO_LOCK_CHECK_MS = 15_000L
         const val PRICE_CACHE_MS = 120_000L
 
         /** Chain id → CoinGecko coin id for fiat quotes (free public API). */

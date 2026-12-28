@@ -3,8 +3,12 @@ package `in`.evorez.browser.ui.settings
 import android.Manifest
 import android.app.Activity
 import android.content.pm.PackageManager
+import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.hardware.biometrics.BiometricPrompt
+import android.os.Build
+import android.os.CancellationSignal
 import android.view.WindowManager
 import android.net.Uri
 import androidx.compose.foundation.Image
@@ -154,6 +158,9 @@ internal fun WalletSettings() {
     val address by wallet.address.collectAsStateWithLifecycle()
     val chain by wallet.chain.collectAsStateWithLifecycle()
     val hosts by wallet.approvedHosts.collectAsStateWithLifecycle()
+    val biometricGate by wallet.biometricGate.collectAsStateWithLifecycle()
+    val autoLockMinutes by wallet.autoLockMinutes.collectAsStateWithLifecycle()
+    var biometricFailed by remember { mutableStateOf(false) }
     val tabs by vm.tabs.collectAsStateWithLifecycle()
     val currentPage = tabs.selected?.url?.takeIf { it.startsWith("http") }
 
@@ -258,9 +265,39 @@ internal fun WalletSettings() {
             glyph = Glyphs.Lock,
             value = "Unlock",
             onClick = {
-                if (!wallet.unlock()) vm.message = UiMessage("Could not unlock the wallet")
+                if (biometricGate && !biometricFailed &&
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
+                ) {
+                    promptBiometricUnlock(
+                        context,
+                        onSuccess = {
+                            if (!wallet.unlock()) {
+                                vm.message = UiMessage("Could not unlock the wallet")
+                            }
+                        },
+                        onError = { message ->
+                            biometricFailed = true
+                            vm.message = UiMessage(message)
+                        },
+                    )
+                } else if (!wallet.unlock()) {
+                    vm.message = UiMessage("Could not unlock the wallet")
+                }
             },
         )
+        if (biometricGate && biometricFailed) {
+            Row(Modifier.padding(horizontal = CARD_MARGIN, vertical = 8.dp)) {
+                EvoButton(
+                    "Unlock without biometrics",
+                    {
+                        if (!wallet.unlock()) {
+                            vm.message = UiMessage("Could not unlock the wallet")
+                        }
+                    },
+                    Modifier.weight(1f),
+                )
+            }
+        }
     } else {
         BalanceSection(
             onReceive = { walletSubPage = "receive" },
@@ -286,6 +323,43 @@ internal fun WalletSettings() {
             onClick = { walletSubPage = "networks" },
         )
         AccountsSection(onSecretVisible = { secretOnScreen = it })
+        SectionHeader("Security")
+        ListRow(
+            "Auto-lock wallet",
+            subtitle = when (autoLockMinutes) {
+                0 -> "Never \u2014 lock manually with the button below"
+                1 -> "Lock after 1 minute without wallet activity"
+                else -> "Lock after $autoLockMinutes minutes without wallet activity"
+            },
+            glyph = Glyphs.Clock,
+            value = "Change",
+            onClick = {
+                val options = listOf(0, 1, 5, 15)
+                val next = options[(options.indexOf(autoLockMinutes) + 1) % options.size]
+                wallet.setAutoLockMinutes(next)
+                vm.message = UiMessage(
+                    if (next == 0) "Auto-lock off" else "Auto-lock after $next minute(s)",
+                )
+            },
+        )
+        ListRow(
+            "Biometric unlock",
+            subtitle = "Fingerprint or face before the wallet unlocks",
+            glyph = Glyphs.Fingerprint,
+            trailing = {
+                EvoSwitch(
+                    biometricGate,
+                    { wallet.setBiometricGate(it) },
+                    label = "Biometric unlock",
+                )
+            },
+            onClick = { wallet.setBiometricGate(!biometricGate) },
+        )
+        Note(
+            "Auto-lock and biometric unlock guard the wallet UI. The key " +
+                "itself stays encrypted by Android Keystore at all times, and " +
+                "no secret is ever sent off this device.",
+        )
         Row(Modifier.padding(horizontal = CARD_MARGIN, vertical = 8.dp)) {
             EvoButton(
                 "Lock wallet",
@@ -1595,4 +1669,37 @@ private fun decodeQrImage(image: ImageProxy): String? {
     val bitmap = BinaryBitmap(HybridBinarizer(source))
     val hints = mapOf(DecodeHintType.POSSIBLE_FORMATS to listOf(BarcodeFormat.QR_CODE))
     return runCatching { MultiFormatReader().decode(bitmap, hints).text }.getOrNull()
+}
+
+/** Platform biometric prompt gating the Unlock action (see wallet.biometricGate). */
+private fun promptBiometricUnlock(
+    context: Context,
+    onSuccess: () -> Unit,
+    onError: (String) -> Unit,
+) {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
+        onSuccess()
+        return
+    }
+    val executor = ContextCompat.getMainExecutor(context)
+    val prompt = BiometricPrompt.Builder(context)
+        .setTitle("Unlock EVO Wallet")
+        .setSubtitle("Use your fingerprint or face")
+        .setNegativeButton("Cancel", executor) { _, _ -> }
+        .build()
+    prompt.authenticate(
+        CancellationSignal(),
+        executor,
+        object : BiometricPrompt.AuthenticationCallback() {
+            override fun onAuthenticationSucceeded(
+                result: BiometricPrompt.AuthenticationResult?,
+            ) {
+                onSuccess()
+            }
+
+            override fun onAuthenticationError(errorCode: Int, errString: CharSequence?) {
+                onError(errString?.toString() ?: "Biometric unlock failed")
+            }
+        },
+    )
 }
