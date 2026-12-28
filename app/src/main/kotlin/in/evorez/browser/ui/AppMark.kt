@@ -1,30 +1,34 @@
 package `in`.evorez.browser.ui
 
-import androidx.compose.foundation.Canvas
+import `in`.evorez.browser.R
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 
-/** EVO's icon, drawn like the launcher's. */
+/**
+ * EVO's mark: the real red-wing artwork every other surface uses
+ * (`R.drawable.evo_logo`, the same asset as the launcher icon and the
+ * Welcome screen). This used to hand-draw an obsolete black/blue mark on a
+ * Canvas, so the badge in the page panel and tab overview did not match
+ * the app icon; all surfaces now render the shipped artwork.
+ *
+ * The asset carries transparent padding around the wing, so it is drawn
+ * slightly over-sized for the wing itself to fill [size] — the same
+ * treatment favicons get in `FaviconIcon`.
+ */
 @Composable
 fun AppMark(size: Dp, modifier: Modifier = Modifier) {
-    Canvas(modifier.size(size).clip(RoundedCornerShape(size * 0.24f))) {
-        drawRect(Brush.verticalGradient(listOf(Color(0xFF2B2C33), Color(0xFF0B0C10))))
-        // The launcher icon's 108 units, cropped to the middle two thirds as launchers do.
-        val unit = this.size.width / 72f
-        fun at(x: Float, y: Float) = Offset((x - 18f) * unit, (y - 18f) * unit)
-        val light = Color(0xFFF2F3F5)
-        val blue = Color(0xFF0A84FF)
-        drawLine(light, at(39f, 38f), at(69f, 38f), 7f * unit, StrokeCap.Round)
-        drawLine(blue, at(39f, 54f), at(58f, 54f), 7f * unit, StrokeCap.Round)
-        drawLine(light, at(39f, 70f), at(69f, 70f), 7f * unit, StrokeCap.Round)
-        drawCircle(blue, 4f * unit, at(69f, 54f))
-    }
+    Image(
+        painter = painterResource(R.drawable.evo_logo),
+        contentDescription = null,
+        contentScale = ContentScale.Fit,
+        modifier = modifier.size(size * 1.18f).clip(RoundedCornerShape(size * 0.24f)),
+    )
 }

@@ -24,8 +24,11 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.ParentDataModifier
 import androidx.compose.ui.unit.Density
@@ -59,6 +62,7 @@ private data class Card(val top: Int, val bottom: Int, val lines: List<Pair<Int,
 fun GroupedList(modifier: Modifier = Modifier, margin: Dp = CARD_MARGIN, content: @Composable () -> Unit) {
     val color = LocalCardColor.current ?: Evo.colors.surface
     val separator = Evo.colors.separator
+    val outline = Evo.colors.outline
     val corner = Evo.glass.corner(CARD_CORNER)
     // Presses highlight a whole row, so the outer rows follow the card's corners.
     val shapes = remember(corner) {
@@ -78,6 +82,7 @@ fun GroupedList(modifier: Modifier = Modifier, margin: Dp = CARD_MARGIN, content
                     color, Offset(inset, card.top.toFloat()), Size(size.width - inset * 2, (card.bottom - card.top).toFloat()),
                     CornerRadius(corner.toPx()),
                 )
+                cardOutline(Offset(inset, card.top.toFloat()), Size(size.width - inset * 2, (card.bottom - card.top).toFloat()), corner.toPx(), corner.toPx(), outline)
                 for ((y, start) in card.lines) hairline(separator, y.toFloat(), inset + start, size.width - inset - HAIRLINE_END.toPx())
             }
         },
@@ -136,6 +141,40 @@ private fun DrawScope.hairline(color: Color, y: Float, start: Float, end: Float)
     drawLine(color, Offset(from, y), Offset(to, y), strokeWidth = 0.7.dp.toPx())
 }
 
+/** Card boundary hairline weight/alpha (EVO-15): a subtle outline, never a box. */
+private val CARD_OUTLINE_WIDTH = 0.7.dp
+private const val CARD_OUTLINE_ALPHA = 0.65f
+
+/**
+ * Strokes a rounded-rectangle boundary inside [bounds] with possibly different
+ * top/bottom corner radii (a middle row of a card is square). The stroke is
+ * centred just inside the fill edge so cards read as distinct surfaces
+ * without a heavy frame.
+ */
+private fun DrawScope.cardOutline(origin: Offset, bounds: Size, topRadius: Float, bottomRadius: Float, color: Color) {
+    val widthPx = CARD_OUTLINE_WIDTH.toPx()
+    val inset = widthPx * 0.5f + 0.5f
+    val left = origin.x + inset
+    val top = origin.y + inset
+    val right = origin.x + bounds.width - inset
+    val bottom = origin.y + bounds.height - inset
+    val rt = (topRadius - inset).coerceIn(0f, (right - left) / 2f)
+    val rb = (bottomRadius - inset).coerceIn(0f, (right - left) / 2f)
+    val path = Path().apply {
+        moveTo(left + rt, top)
+        lineTo(right - rt, top)
+        arcTo(Rect(right - 2 * rt, top, right, top + 2 * rt), -90f, 90f, false)
+        lineTo(right, bottom - rb)
+        arcTo(Rect(right - 2 * rb, bottom - 2 * rb, right, bottom), 0f, 90f, false)
+        lineTo(left + rb, bottom)
+        arcTo(Rect(left, bottom - 2 * rb, left + 2 * rb, bottom), 90f, 90f, false)
+        lineTo(left, top + rt)
+        arcTo(Rect(left, top, left + 2 * rt, top + 2 * rt), 180f, 90f, false)
+        close()
+    }
+    drawPath(path, color, style = Stroke(width = widthPx), alpha = CARD_OUTLINE_ALPHA)
+}
+
 /** Ends a card without a header, so the next rows start another one. */
 @Composable
 fun GroupBreak(height: Dp = 20.dp) {
@@ -155,13 +194,17 @@ fun GroupedItem(
     val top = if (index == 0) corner else 0.dp
     val bottom = if (index == count - 1) corner else 0.dp
     val separator = Evo.colors.separator
+    val outline = Evo.colors.outline
     Box(
         modifier
             .padding(horizontal = CARD_MARGIN)
             .fillMaxWidth()
             .clip(RoundedCornerShape(top, top, bottom, bottom))
             .background(LocalCardColor.current ?: Evo.colors.surface)
-            .drawBehind { if (index > 0) hairline(separator, 0f, separatorInset.toPx(), size.width - HAIRLINE_END.toPx()) },
+            .drawBehind {
+                cardOutline(Offset.Zero, size, top.toPx(), bottom.toPx(), outline)
+                if (index > 0) hairline(separator, 0f, separatorInset.toPx(), size.width - HAIRLINE_END.toPx())
+            },
         content = content,
     )
 }
