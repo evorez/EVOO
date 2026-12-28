@@ -26,7 +26,7 @@ class SettingsSearchTest : BrowserTest() {
         // its title showing.
         waitFor("the Wallet page to open") {
             compose.onAllNodesWithContentDescription("Search settings").fetchSemanticsNodes().isEmpty() &&
-                compose.onAllNodesWithText("Wallet").fetchSemanticsNodes().isNotEmpty()
+                compose.onAllNodesWithText("Evo Wallet").fetchSemanticsNodes().isNotEmpty()
         }
         compose.waitForIdle()
     }
