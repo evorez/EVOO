@@ -1,6 +1,10 @@
 package `in`.evorez.browser
 
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performTextReplacement
@@ -20,7 +24,12 @@ class SettingsSearchTest : BrowserTest() {
         compose.onNode(hasSetTextAction()).performTextReplacement("wallet")
         waitForText("Evo Wallet")
 
-        tap("Evo Wallet")
+        // Several results can carry this label (the page plus its entries);
+        // the first one opens the page either way.
+        val result = compose.onAllNodes(hasText("Evo Wallet") and hasClickAction())[0]
+        runCatching { result.performScrollTo() }
+        result.performClick()
+        compose.waitForIdle()
 
         // The Wallet page replaced the index (no search button there), with
         // its title showing.

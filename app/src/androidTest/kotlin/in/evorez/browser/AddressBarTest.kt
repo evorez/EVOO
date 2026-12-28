@@ -19,6 +19,7 @@ import androidx.test.filters.LargeTest
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.UiDevice
 import `in`.evorez.browser.model.GlassPreset
+import `in`.evorez.browser.model.AddressBarSettings
 import `in`.evorez.browser.model.PillPosition
 import `in`.evorez.browser.model.TabBarPosition
 import `in`.evorez.browser.model.AddressBarStyle
@@ -236,18 +237,32 @@ class AddressBarTest : BrowserTest() {
     }
 
     @Test
-    fun theAddressBarStaysWhereItIsDraggedAndDocksAtTheEdges() {
+    fun theAddressBarDocksAtTheTopAndBottomAndNeverFloatsFree() {
         try {
             load("/stripes", "Stripes")
-            val start = pillBounds().first
-            carryAddress(-activity.window.decorView.height / 3f)
-            waitFor("the addressBar to float free") { container.settings.addressBar.position == PillPosition.FREE }
-            waitFor("the addressBar to stay there") { pillBounds().first < start - 200 }
-            screenshot("32-free-addressBar")
+            // EVO-09: free-floating placement is retired — the bar docks to
+            // an edge. Even a saved FREE placement reads back at the bottom
+            // (decode migration), and TOP placement moves the pill up.
+            ui {
+                container.updateSettings {
+                    it.copy(savedAddressBar = AddressBarSettings(position = PillPosition.FREE))
+                }
+            }
+            waitFor("the saved FREE placement to dock at the bottom") {
+                container.settings.addressBar.position == PillPosition.BOTTOM
+            }
+            val bottomTop = pillBounds().first
 
-            // Once free, a plain drag moves it; at the top it docks again.
-            swipeAddress(x = 0f, y = -40f)
-            waitFor("the addressBar to dock at the top") { container.settings.addressBar.position == PillPosition.TOP }
+            ui {
+                container.updateSettings {
+                    it.copy(savedAddressBar = AddressBarSettings(position = PillPosition.TOP))
+                }
+            }
+            waitFor("the addressBar to dock at the top") {
+                container.settings.addressBar.position == PillPosition.TOP
+            }
+            waitFor("the addressBar to move to the top") { pillBounds().first < bottomTop - 200 }
+            screenshot("32-docked-addressBar")
         } finally {
             ui { container.updateSettings { it.copy(savedAddressBar = null) } }
         }
