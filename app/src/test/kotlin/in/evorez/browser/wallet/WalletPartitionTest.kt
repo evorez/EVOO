@@ -44,6 +44,24 @@ class WalletPartitionTest {
     }
 
     @Test
+    fun `named profile on unsupported engine fails closed`() {
+        // Pre-CI correction 1: never hand out the main profile's partition.
+        assertNull(walletSuffixForTab("work", isPrivate = false, profilesSupported = false))
+    }
+
+    @Test
+    fun `tab resolution maps private, main and named profiles`() {
+        assertNull(walletSuffixForTab("", isPrivate = true, profilesSupported = true))
+        assertNull(walletSuffixForTab("work", isPrivate = true, profilesSupported = true))
+        assertEquals("", walletSuffixForTab("", isPrivate = false, profilesSupported = true))
+        assertEquals("", walletSuffixForTab("", isPrivate = false, profilesSupported = false))
+        assertEquals(
+            walletStorageSuffix(ProfileKind.Named("work")),
+            walletSuffixForTab("work", isPrivate = false, profilesSupported = true),
+        )
+    }
+
+    @Test
     fun `suffixes are stable across calls`() {
         assertEquals(
             walletStorageSuffix(ProfileKind.Named("ünïcödé profile")),

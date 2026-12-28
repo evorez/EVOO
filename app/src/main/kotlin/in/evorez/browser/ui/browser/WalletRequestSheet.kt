@@ -34,7 +34,7 @@ fun WalletRequestSheet(
     onApprove: () -> Unit,
     onReject: () -> Unit,
 ) {
-    val wallet = app.vm.wallet
+    val wallet = app.vm.wallet ?: return
     val address by wallet.address.collectAsStateWithLifecycle()
     val activeAccount by wallet.activeAccount.collectAsStateWithLifecycle()
     val knownTokens by wallet.tokens.collectAsStateWithLifecycle()

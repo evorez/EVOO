@@ -139,6 +139,13 @@ internal fun WalletSettings() {
     val vm = app.vm
     val nav = app.nav
     val wallet = vm.wallet
+    if (wallet == null) {
+        // Fail closed: this profile has no wallet (private tab, or a named
+        // profile on an engine without profile stores). Never show — or
+        // operate — another profile's wallet here.
+        Note(vm.walletUnavailableMessage() ?: "No wallet is available for this profile.")
+        return
+    }
     var dapp by remember { mutableStateOf("") }
     var importText by remember { mutableStateOf("") }
     var recovery by remember { mutableStateOf<String?>(null) }
@@ -634,7 +641,7 @@ internal fun WalletSettings() {
 @Composable
 private fun NetworkManagerSection(onBack: () -> Unit) {
     val vm = app.vm
-    val wallet = vm.wallet
+    val wallet = vm.wallet ?: return
     var query by remember { mutableStateOf("") }
     var editing by remember { mutableStateOf<EvmChain?>(null) }
     var adding by remember { mutableStateOf(false) }
@@ -862,7 +869,7 @@ private fun BalanceSection(
     onTokens: () -> Unit,
 ) {
     val vm = app.vm
-    val wallet = vm.wallet
+    val wallet = vm.wallet ?: return
     val chain by wallet.chain.collectAsStateWithLifecycle()
     val address by wallet.address.collectAsStateWithLifecycle()
     val hide by wallet.hideBalance.collectAsStateWithLifecycle()
@@ -948,7 +955,7 @@ private fun formatFiat(wei: BigInteger?, pricePerCoin: Double): String {
 @Composable
 private fun ReceiveSection(onBack: () -> Unit) {
     val vm = app.vm
-    val wallet = vm.wallet
+    val wallet = vm.wallet ?: return
     val context = LocalContext.current
     val chain by wallet.chain.collectAsStateWithLifecycle()
     val address by wallet.address.collectAsStateWithLifecycle()
@@ -1022,7 +1029,7 @@ private fun qrBitmap(data: String, size: Int): Bitmap {
 @Composable
 private fun ActivitySection(onBack: () -> Unit) {
     val vm = app.vm
-    val wallet = vm.wallet
+    val wallet = vm.wallet ?: return
     val history by wallet.txHistory.collectAsStateWithLifecycle()
     val chainById = remember { wallet.allChains().associateBy { it.chainId } }
 
@@ -1121,7 +1128,7 @@ private fun avatarColor(address: String): Color {
 @Composable
 private fun AccountsSection(onSecretVisible: (Boolean) -> Unit) {
     val vm = app.vm
-    val wallet = vm.wallet
+    val wallet = vm.wallet ?: return
     val accounts by wallet.accounts.collectAsStateWithLifecycle()
     val active by wallet.activeAccount.collectAsStateWithLifecycle()
     val canDerive by wallet.canDerive.collectAsStateWithLifecycle()
@@ -1460,7 +1467,7 @@ private fun parseScannedQr(raw: String): String? {
 @Composable
 private fun SendSection(onBack: () -> Unit) {
     val vm = app.vm
-    val wallet = vm.wallet
+    val wallet = vm.wallet ?: return
     val scope = rememberCoroutineScope()
     val chain by wallet.chain.collectAsStateWithLifecycle()
     val address by wallet.address.collectAsStateWithLifecycle()
@@ -1972,7 +1979,7 @@ private fun TokenAssetRow(
 @Composable
 private fun TokensSection(onBack: () -> Unit) {
     val vm = app.vm
-    val wallet = vm.wallet
+    val wallet = vm.wallet ?: return
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val chain by wallet.chain.collectAsStateWithLifecycle()

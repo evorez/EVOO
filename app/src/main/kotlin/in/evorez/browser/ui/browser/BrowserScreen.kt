@@ -480,11 +480,11 @@ fun BrowserScreen() {
     }
 
     // Wallet requests (connect, sign, send) wait here for the user's decision.
-    vm.wallet.pending.firstOrNull()?.let { request ->
+    vm.wallet?.pending?.firstOrNull()?.let { request ->
         WalletRequestSheet(
             request,
-            onApprove = { vm.wallet.approve(request) },
-            onReject = { vm.wallet.reject(request) },
+            onApprove = { vm.wallet?.approve(request) },
+            onReject = { vm.wallet?.reject(request) },
         )
     }
     if (editing) AddressEditor(initial = url, onClose = { editing = false })

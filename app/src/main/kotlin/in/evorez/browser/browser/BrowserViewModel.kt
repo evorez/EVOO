@@ -82,7 +82,7 @@ import `in`.evorez.browser.tabs.ProfileTabs
 import `in`.evorez.browser.tabs.TabsState
 import `in`.evorez.browser.wallet.WalletManager
 import `in`.evorez.browser.wallet.WalletProviderScript
-import `in`.evorez.browser.wallet.walletStorageSuffix
+import `in`.evorez.browser.wallet.walletSuffixForTab
 import java.time.LocalDate
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
@@ -148,17 +148,48 @@ class BrowserViewModel @Inject constructor(
             }
         }
 
-    fun walletForProfile(profile: ProfileKind): WalletManager? =
-        walletStorageSuffix(profile)?.let { walletForSuffix(it) }
+    fun walletForTab(tab: Tab): WalletManager? =
+        walletSuffixForTab(tab.profileId, tab.isPrivate, profilesSupported)
+            ?.let { walletForSuffix(it) }
 
     /**
      * The built-in EVM wallet (Brave-style) of the currently selected tab's
      * profile: keys stay on-device, sites only ever ask. Settings and the
      * approval sheet read this, so they always act on the profile the user
-     * is browsing in. Falls back to Normal when there is no tab.
+     * is browsing in. Null when that profile has no wallet — private tabs,
+     * or named profiles on engines without profile stores (fail closed:
+     * never another profile's vault).
      */
-    val wallet: WalletManager
-        get() = walletForProfile(currentProfileKind()) ?: walletForSuffix("")
+    val wallet: WalletManager?
+        get() {
+            val selected = mutableTabs.value.selected
+            val suffix = if (selected != null) {
+                walletSuffixForTab(selected.profileId, selected.isPrivate, profilesSupported)
+            } else {
+                walletSuffixForTab(activeProfileId(), isPrivate = false, profilesSupported)
+            }
+            return suffix?.let { walletForSuffix(it) }
+        }
+
+    /** Why the active profile has no wallet (Settings copy); null when it has one. */
+    fun walletUnavailableMessage(): String? {
+        val selected = mutableTabs.value.selected
+        val profileId = selected?.profileId ?: activeProfileId()
+        val isPrivate = selected?.isPrivate ?: false
+        return when {
+            walletSuffixForTab(profileId, isPrivate, profilesSupported) != null -> null
+            isPrivate -> "Private tabs never get a wallet. " +
+                "Switch to a regular tab to use EVO Wallet."
+            else -> "This device's browser engine doesn't support separate profile " +
+                "stores, so EVO won't share another profile's wallet here. " +
+                "Switch to the main profile to use its wallet."
+        }
+    }
+
+    private fun invalidateWalletSession(session: EngineSession) {
+        val managers = synchronized(walletsBySuffix) { walletsBySuffix.values.toList() }
+        managers.forEach { it.invalidateSession(session) }
+    }
     private val files = SessionFiles(application)
     private val omnibox = Omnibox()
     private val filter = RequestFilter({ container.blocker.engine.value })
@@ -473,7 +504,7 @@ class BrowserViewModel @Inject constructor(
 
     override fun onCleared() {
         sessions.values.toList().forEach {
-            walletForProfile(it.profile)?.invalidateSession(it)
+            invalidateWalletSession(it)
             it.destroy()
         }
         sessions.clear()
@@ -1086,7 +1117,7 @@ class BrowserViewModel @Inject constructor(
         tabIds[created] = tab.id
         pages[created] = PageContext(policy).also { it.pending = tab.url }
         installCosmetics(created)
-        installWallet(created, profile)
+        installWallet(created, tab)
         val state = savedStates.remove(tab.id)?.takeIf { it.first == tab.url }?.second
             ?: if (tab.isPrivate) null else files.loadState(tab.id, tab.url)
         val restoredState = state != null && created.restoreState(state)
@@ -1100,7 +1131,7 @@ class BrowserViewModel @Inject constructor(
             val tab = mutableTabs.value.tab(tabId)
             if (tab != null) session.saveState()?.let { savedStates[tabId] = tab.url to it }
         }
-        walletForProfile(session.profile)?.invalidateSession(session)
+        invalidateWalletSession(session)
         forget(session)
         session.destroy()
     }
@@ -1220,8 +1251,11 @@ class BrowserViewModel @Inject constructor(
      * Puts the EVM provider (window.ethereum) into the page before its scripts run,
      * like Brave Wallet and the MetaMask extension do. Private tabs get no wallet.
      */
-    private fun installWallet(session: EngineSession, profile: ProfileKind) {
-        val manager = walletForProfile(profile) ?: return
+    private fun installWallet(session: EngineSession, tab: Tab) {
+        // Fail closed: profiles without their own wallet partition (private
+        // tabs; named profiles on engines without profile stores) never get
+        // the bridge or provider script — never another profile's wallet.
+        val manager = walletForTab(tab) ?: return
         session.setScriptBridge("EVO_WALLET") { raw -> manager.onBridgeRequest(session, raw) }
         session.setDocumentStartScript(
             "wallet",
@@ -1815,7 +1849,7 @@ class BrowserViewModel @Inject constructor(
         popupOpeners[created] = pages[session]?.committed ?: opener.url
         uncommittedPopups.add(created)
         installCosmetics(created)
-        installWallet(created, profile)
+        installWallet(created, tab)
         mutableTabs.update { TabReducer.open(it, tab, select) }
         if (select) activate() else message = UiMessage("Opened in a new tab", "Show") { select(tab.id) }
         return created

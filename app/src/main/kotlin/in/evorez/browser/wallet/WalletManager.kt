@@ -55,6 +55,23 @@ internal fun walletStorageSuffix(profile: ProfileKind): String? = when (profile)
         "_" + Integer.toHexString(profile.storeName.hashCode())
 }
 
+/**
+ * Wallet partition for a tab, failing closed (pre-CI correction 1): private
+ * tabs never have a wallet, the main profile keeps the legacy partition, a
+ * named profile gets its own partition ONLY when the engine supports
+ * separate profile stores — otherwise null, never the main profile's wallet.
+ */
+internal fun walletSuffixForTab(
+    profileId: String,
+    isPrivate: Boolean,
+    profilesSupported: Boolean,
+): String? = when {
+    isPrivate -> null
+    profileId.isEmpty() -> ""
+    !profilesSupported -> null
+    else -> walletStorageSuffix(ProfileKind.Named(profileId))
+}
+
 /** An EVM network the wallet can sign and broadcast for. */
 @Serializable
 data class EvmChain(
