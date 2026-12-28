@@ -242,7 +242,7 @@ private val settingsIndex: List<SettingsEntry> = listOf(
     SettingsEntry("Import a backup", "backup", "restore backup replace settings load file"),
     SettingsEntry("New profile", "profiles", "create profile add profile another profile"),
     SettingsEntry("Switch profile", "profiles", "tap to switch change active profile"),
-    SettingsEntry("EVO Wallet", "wallet", "create wallet seed recovery phrase import ethereum"),
+    SettingsEntry("Evo Wallet", "wallet", "create wallet seed recovery phrase import ethereum"),
     SettingsEntry("Connected sites", "wallet", "dapp connections approvals disconnect sites"),
     SettingsEntry("External wallets", "wallet", "metamask rainbow phantom trust wallet coinbase open"),
     SettingsEntry("Lock wallet", "wallet", "lock vault sign out wallet"),

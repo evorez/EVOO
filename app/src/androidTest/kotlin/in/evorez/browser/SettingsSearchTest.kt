@@ -18,9 +18,9 @@ class SettingsSearchTest : BrowserTest() {
         tapIcon("Search settings")
 
         compose.onNode(hasSetTextAction()).performTextReplacement("wallet")
-        waitForText("EVO Wallet")
+        waitForText("Evo Wallet")
 
-        tap("EVO Wallet")
+        tap("Evo Wallet")
 
         // The Wallet page replaced the index (no search button there), with
         // its title showing.

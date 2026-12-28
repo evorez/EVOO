@@ -70,6 +70,7 @@ import `in`.evorez.browser.design.Evo
 import `in`.evorez.browser.design.GlassSurface
 import `in`.evorez.browser.design.CARD_MARGIN
 import `in`.evorez.browser.design.EvoButton
+import `in`.evorez.browser.design.EvoDialog
 import `in`.evorez.browser.design.EvoIconButton
 import `in`.evorez.browser.design.EvoSwitch
 import `in`.evorez.browser.design.EvoTextField
@@ -130,7 +131,7 @@ internal fun SecureScreenEffect(active: Boolean) {
 
 /**
  * Two ways to use web3 in EVO:
- *  - the built-in EVO Wallet (below), which works inside EVO's own pages the way
+ *  - the built-in Evo Wallet (below), which works inside EVO's own pages the way
  *    Brave Wallet and the MetaMask extension do — the key is encrypted on this
  *    device and every signature needs the user's approval in a sheet;
  *  - external wallet apps such as MetaMask, opened through their own browser.
@@ -154,6 +155,8 @@ internal fun WalletSettings() {
     var confirmRemove by remember { mutableStateOf(false) }
     var walletSubPage by remember { mutableStateOf<String?>(null) }
     var secretOnScreen by remember { mutableStateOf(false) }
+    var confirmStrong by remember { mutableStateOf(false) }
+    var confirmRawSign by remember { mutableStateOf(false) }
 
     fun openUrl(url: String, fail: String) {
         runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri())) }
@@ -223,12 +226,8 @@ internal fun WalletSettings() {
     // screen recordings or the recents thumbnail.
     SecureScreenEffect(recovery != null || importText.isNotBlank() || recoveryText.isNotBlank() || secretOnScreen)
 
-    SectionHeader("EVO Wallet")
+    SectionHeader("Evo Wallet")
     if (!created) {
-        Note(
-            "Built-in web3 wallet, like Brave's. The key is encrypted on this device and " +
-                "never leaves it; sites can only ask, and you approve every signature and transaction.",
-        )
         val phrase = recovery
         if (phrase != null) {
             EvoTextField(phrase, {}, "Recovery phrase", Modifier.cell(), singleLine = false, plain = true)
@@ -243,7 +242,7 @@ internal fun WalletSettings() {
                         wallet.createFromMnemonic(phrase).fold(
                             onSuccess = {
                                 recovery = null
-                                vm.message = UiMessage("EVO Wallet created")
+                                vm.message = UiMessage("Evo Wallet created")
                             },
                             onFailure = { vm.message = UiMessage(it.message ?: "Could not create the wallet") },
                         )
@@ -283,10 +282,9 @@ internal fun WalletSettings() {
                 enabled = importText.isNotBlank(),
             )
         }
-        Note("After creating or importing, reload any web3 page — sites find the wallet when they load.")
     } else if (!unlocked) {
         ListRow(
-            "EVO Wallet is locked",
+            "Evo Wallet is locked",
             subtitle = address ?: "",
             glyph = Glyphs.Lock,
             value = "Unlock",
@@ -412,7 +410,7 @@ internal fun WalletSettings() {
             glyph = Glyphs.Wallet,
             value = "Copy",
             onClick = {
-                address?.let { context.copyText("EVO Wallet address", it, sensitive = true) }
+                address?.let { context.copyText("Evo Wallet address", it, sensitive = true) }
                 vm.message = UiMessage("Address copied")
             },
         )
@@ -426,7 +424,6 @@ internal fun WalletSettings() {
         )
         if (devMode) {
             val health = chainHealth[chain.chainId]
-            SectionHeader("Developer")
             Note(
                 "Release blocker: the signing cryptography is unaudited custom " +
                     "code. Production release is blocked pending independent " +
@@ -475,7 +472,7 @@ internal fun WalletSettings() {
                     "Copy diagnostics",
                     {
                         context.copyText(
-                            "EVO Wallet diagnostics",
+                            "Evo Wallet diagnostics",
                             wallet.diagnosticsJson(),
                             sensitive = true,
                         )
@@ -550,13 +547,12 @@ internal fun WalletSettings() {
             }
         }
 
-        SectionHeader("Security")
         ListRow(
             "Auto-lock wallet",
             subtitle = when (autoLockMinutes) {
-                0 -> "Never \u2014 lock manually with the button below"
-                1 -> "Lock after 1 minute without wallet activity"
-                else -> "Lock after $autoLockMinutes minutes without wallet activity"
+                0 -> "Never"
+                1 -> "After 1 min"
+                else -> "After $autoLockMinutes min"
             },
             glyph = Glyphs.Clock,
             value = "Change",
@@ -571,7 +567,6 @@ internal fun WalletSettings() {
         )
         ListRow(
             "Biometric unlock",
-            subtitle = "Fingerprint or face before the wallet unlocks",
             glyph = Glyphs.Fingerprint,
             trailing = {
                 EvoSwitch(
@@ -584,37 +579,32 @@ internal fun WalletSettings() {
         )
         ListRow(
             "Strong key protection",
-            subtitle = if (authBound) {
-                "On \u2014 unlock needs your strong biometric every time; changing biometric enrollment destroys the protection key"
-            } else {
-                "Require your strong biometric for every unlock (Android 11+)"
-            },
+            subtitle = if (authBound) "On" else "Off",
             glyph = Glyphs.ShieldCheck,
             trailing = {
                 EvoSwitch(
                     authBound,
-                    { enabled -> setStrongProtection(enabled) },
+                    { enabled -> if (enabled) confirmStrong = true else setStrongProtection(false) },
                     label = "Strong key protection",
                 )
             },
-            onClick = { setStrongProtection(!authBound) },
+            onClick = { if (authBound) setStrongProtection(false) else confirmStrong = true },
         )
         ListRow(
             "Raw hash signing (eth_sign)",
-            subtitle = "Off by default. A raw signature can be reused to impersonate you — enable only for sites you fully trust.",
+            subtitle = if (allowRawSign) "On" else "Off",
             glyph = Glyphs.Warning,
             trailing = {
                 EvoSwitch(
                     allowRawSign,
-                    { wallet.setAllowRawSign(it) },
+                    { enabled -> if (enabled) confirmRawSign = true else wallet.setAllowRawSign(false) },
                     label = "Raw hash signing",
                 )
             },
-            onClick = { wallet.setAllowRawSign(!allowRawSign) },
+            onClick = { if (allowRawSign) wallet.setAllowRawSign(false) else confirmRawSign = true },
         )
         ListRow(
             "Developer mode",
-            subtitle = "Chain ID, RPC health, faucets and copyable diagnostics",
             glyph = Glyphs.Gauge,
             trailing = {
                 EvoSwitch(
@@ -625,11 +615,6 @@ internal fun WalletSettings() {
             },
             onClick = { wallet.setDevMode(!devMode) },
         )
-        Note(
-            "Auto-lock and biometric unlock guard the wallet UI. The key " +
-                "itself stays encrypted by Android Keystore at all times, and " +
-                "no secret is ever sent off this device.",
-        )
         Row(Modifier.padding(horizontal = CARD_MARGIN, vertical = 8.dp)) {
             EvoButton(
                 "Lock wallet",
@@ -638,12 +623,44 @@ internal fun WalletSettings() {
                 glyph = Glyphs.Lock,
             )
         }
+        if (confirmStrong) {
+            EvoDialog(
+                title = "Strong key protection",
+                onDismiss = { confirmStrong = false },
+                confirmText = "Continue",
+                onConfirm = {
+                    confirmStrong = false
+                    setStrongProtection(true)
+                },
+            ) {
+                Text(
+                    "Unlocking will require your strong biometric every time. If your " +
+                        "biometric enrollment changes, Android destroys this protection " +
+                        "key and the wallet must be restored from your recovery phrase.",
+                )
+            }
+        }
+        if (confirmRawSign) {
+            EvoDialog(
+                title = "Raw hash signing",
+                onDismiss = { confirmRawSign = false },
+                confirmText = "Enable",
+                onConfirm = {
+                    confirmRawSign = false
+                    wallet.setAllowRawSign(true)
+                },
+                danger = true,
+            ) {
+                Text(
+                    "A raw hash signature can be reused to impersonate you. " +
+                        "Enable this only for sites you fully trust.",
+                )
+            }
+        }
         if (hosts.isNotEmpty()) {
-            SectionHeader("Connected sites")
             hosts.sorted().forEach { host ->
                 ListRow(
                     host,
-                    subtitle = "Can see your address; each action still needs approval",
                     glyph = Glyphs.ShieldCheck,
                     value = "Disconnect",
                     onClick = { wallet.disconnect(host) },
@@ -677,7 +694,6 @@ internal fun WalletSettings() {
         Note("Removing the wallet deletes the key from this device. Without your recovery phrase or private key, the funds are gone.")
     }
 
-    SectionHeader("External wallets")
     WALLETS.forEach { walletApp ->
         val installed = remember(walletApp.packageName) {
             context.packageManager.getLaunchIntentForPackage(walletApp.packageName) != null
@@ -691,7 +707,6 @@ internal fun WalletSettings() {
         )
     }
 
-    SectionHeader("MetaMask dApp browser")
     ListRow(
         "Open this page in MetaMask",
         subtitle = currentPage ?: "No web page is open",
@@ -704,11 +719,9 @@ internal fun WalletSettings() {
     Row(Modifier.padding(horizontal = CARD_MARGIN, vertical = 8.dp)) {
         EvoButton("Open in MetaMask", { openInMetaMask(dapp) }, Modifier.weight(1f), enabled = dapp.isNotBlank())
     }
-    Note("Prefer MetaMask itself? This opens the site inside MetaMask's browser. EVO Wallet above works inside EVO's pages instead, and is what \u201cConnect Wallet\u201d buttons here will find.")
 
-    SectionHeader("Web3 shortcuts")
     DAPP_SHORTCUTS.forEach { (name, url) ->
-        ListRow(name, subtitle = url, glyph = Glyphs.Globe, onClick = {
+        ListRow(name, glyph = Glyphs.Globe, onClick = {
             vm.load(url)
             nav.home()
         })
@@ -1072,7 +1085,7 @@ private fun ReceiveSection(onBack: () -> Unit) {
         EvoButton(
             "Copy address",
             {
-                context.copyText("EVO Wallet address", currentAddress, sensitive = true)
+                context.copyText("Evo Wallet address", currentAddress, sensitive = true)
                 vm.message = UiMessage("Address copied")
             },
             Modifier.weight(1f),
@@ -1138,7 +1151,7 @@ private fun ActivitySection(onBack: () -> Unit) {
             "of truth — tap a transaction to open it there.",
     )
     if (history.isEmpty()) {
-        Note("No transactions yet. Anything EVO Wallet broadcasts will appear here.")
+        Note("No transactions yet. Anything Evo Wallet broadcasts will appear here.")
     }
     history.forEach { record ->
         val chain = chainById[record.chainId]
@@ -1236,7 +1249,6 @@ private fun AccountsSection(onSecretVisible: (Boolean) -> Unit) {
         onDispose { onSecretVisible(false) }
     }
 
-    SectionHeader("Accounts")
     if (accounts.isEmpty()) {
         Note("No accounts yet.")
     }
@@ -1343,11 +1355,6 @@ private fun AccountsSection(onSecretVisible: (Boolean) -> Unit) {
             )
         }
     } else {
-        Note(
-            "This wallet predates multiple accounts. Enter your recovery phrase " +
-                "to enable extra accounts — it is verified on this device and " +
-                "never leaves it.",
-        )
         EvoTextField(
             upgradeText, { upgradeText = it }, "Recovery phrase (12/24 words)",
             Modifier.cell(), singleLine = false, plain = true,
@@ -1979,7 +1986,7 @@ private fun promptBiometricUnlock(
     }
     val executor = ContextCompat.getMainExecutor(context)
     val prompt = BiometricPrompt.Builder(context)
-        .setTitle("Unlock EVO Wallet")
+        .setTitle("Unlock Evo Wallet")
         .setSubtitle("Use your fingerprint or face")
         .setNegativeButton("Cancel", executor) { _, _ -> }
         .build()
@@ -2017,7 +2024,7 @@ private fun promptBiometricCrypto(
     }
     val executor = ContextCompat.getMainExecutor(context)
     val builder = BiometricPrompt.Builder(context)
-        .setTitle("Unlock EVO Wallet")
+        .setTitle("Unlock Evo Wallet")
         .setSubtitle("Use your fingerprint or face")
         .setNegativeButton("Cancel", executor) { _, _ -> }
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
