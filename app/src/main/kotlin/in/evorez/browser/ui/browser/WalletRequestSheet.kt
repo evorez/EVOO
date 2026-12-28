@@ -131,8 +131,11 @@ fun WalletRequestSheet(
                 is WalletAction.AddChain -> {
                     Detail(
                         "Add ${action.chain.name} (chain ${action.chain.chainId}, " +
-                            "${action.chain.symbol}) and switch to it?"
+                            "${action.chain.symbol}) to Evo Wallet?"
                     )
+                    Spacer(Modifier.height(6.dp))
+                    Detail("Your current network (${currentChain.name}) stays active. " +
+                        "Approve a switch request, or switch in Settings > Wallet > Networks.")
                     Spacer(Modifier.height(6.dp))
                     RowLine("RPC", hostOf(action.chain.rpcUrl) ?: action.chain.rpcUrl)
                     Detail("Only add networks and RPC servers you trust — transactions are signed for this chain.")

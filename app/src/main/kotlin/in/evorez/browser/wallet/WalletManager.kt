@@ -1601,14 +1601,16 @@ class WalletManager(
                 }
             }
             "wallet_addEthereumChain" -> {
-                val known = chainIdOf(params)?.let { chains[it] }
-                when {
-                    known == null -> {
-                        val newChain = parseNewChain(params)
-                        enqueue(PendingWalletRequest(id, session, WalletAction.AddChain(host, newChain)))
-                    }
-                    known.chainId == chain.chainId -> syncResult(id, JsonNull)
-                    else -> enqueue(PendingWalletRequest(id, session, WalletAction.SwitchChain(host, known)))
+                // Adding is not switching: an already-known chain is a
+                // successful no-op, and an approved add only stores the
+                // network. The active chain changes solely through an
+                // explicit wallet_switchEthereumChain approval (or the
+                // user in Settings) — never silently from an add request.
+                if (chainIdOf(params)?.let { chains[it] } != null) {
+                    syncResult(id, JsonNull)
+                } else {
+                    val newChain = parseNewChain(params)
+                    enqueue(PendingWalletRequest(id, session, WalletAction.AddChain(host, newChain)))
                 }
             }
             "eth_subscribe", "eth_unsubscribe" -> syncError(
@@ -1698,7 +1700,6 @@ class WalletManager(
                 approveHost(action.host)
                 val address = currentAddress()
                 broadcastAccountsChanged()
-                broadcastChainChanged(mutableChain.value)
                 replyResult(request.session, request.id, buildJsonArray { add(JsonPrimitive(address)) })
             }
             is WalletAction.SignMessage -> {
@@ -1761,9 +1762,9 @@ class WalletManager(
                 replyResult(request.session, request.id, JsonNull)
             }
             is WalletAction.AddChain -> {
+                // Store only: adding a network must never move the user to
+                // it (and therefore must not emit chainChanged).
                 storeCustomChain(action.chain)
-                setCurrentChain(action.chain)
-                broadcastChainChanged(action.chain)
                 replyResult(request.session, request.id, JsonNull)
             }
         }
@@ -1932,6 +1933,7 @@ class WalletManager(
             "A wallet request is waiting for your approval — finish or reject it first"
         }
         val target = chains[chainId] ?: throw IllegalArgumentException("Unknown network")
+        if (target.chainId == mutableChain.value.chainId) return@runCatching
         setCurrentChain(target)
         broadcastChainChanged(target)
     }

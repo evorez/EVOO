@@ -352,7 +352,9 @@ fun BrowserScreen() {
     }
     val wholeScreen = newTabPage && look.style != AddressBarStyle.BAR && look.style != AddressBarStyle.SPLIT
     val statusBar = WindowInsets.statusBars.asPaddingValues().calculateTopPadding().takeIf { wholeScreen } ?: 0.dp
-    val measure = Modifier.onSizeChanged { if (collapse.value == 0f) pillExtent = it.height }
+    val measure = Modifier.onSizeChanged {
+        if (collapse.value == 0f || it.height > pillExtent) pillExtent = it.height
+    }
 
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().background(colors.background).imePadding()) {
@@ -400,10 +402,15 @@ fun BrowserScreen() {
                 val topInset = statusBar + if (floating && top) extent else 0.dp
                 // A free pill can cover the end of a list, which still has to scroll clear of it.
                 val bottomInset = if (free) (look.height + 24).dp else if (floating && !top) extent else 0.dp
-                val below = if (floating) 0.dp else with(density) { chromeHeight.toDp() }
+                val below = when {
+                    !floating -> with(density) { chromeHeight.toDp() }
+                    free || top -> 0.dp
+                    else -> extent
+                }
+                val above = if (floating && top && !free) extent else 0.dp
                 Box(
                     Modifier.fillMaxSize()
-                        .padding(bottom = below)
+                        .padding(top = above, bottom = below)
                         .onSizeChanged {
                             pageWidth = it.width
                             swipe.width = it.width.toFloat()

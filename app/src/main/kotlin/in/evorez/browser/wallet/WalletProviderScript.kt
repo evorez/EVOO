@@ -186,10 +186,13 @@ internal object WalletProviderScript {
   window.__evoWalletProvider = provider;
 
   // Many dApps read the legacy properties (window.ethereum.chainId /
-  // networkVersion / selectedAddress) instead of asking over RPC, and show
-  // "Unknown network" / an undefined currency when they are null. Fill them
-  // from the synchronous bridge before announcing the provider. eth_accounts
-  // only ever returns an address this site was already approved for.
+  // networkVersion) instead of asking over RPC, and show "Unknown
+  // network" / an undefined currency when they are null. Fill those from
+  // the synchronous bridge before announcing the provider. selectedAddress
+  // is deliberately NOT synced here: it stays null until an
+  // accountsChanged broadcast (connect / account switch), which native
+  // code only sends to approved origins while unlocked — an unauthorized
+  // or locked origin can never observe an address in the property.
   function syncState() {
     try {
       var rawChain = window.EVO_WALLET.post(JSON.stringify({
@@ -200,18 +203,25 @@ internal object WalletProviderScript {
         provider.chainId = chain.result;
         provider.networkVersion = String(parseInt(chain.result, 16));
       }
-      var rawAccounts = window.EVO_WALLET.post(JSON.stringify({
-        id: 'evo_init_accounts', method: 'eth_accounts', params: []
-      }));
-      var accounts = JSON.parse(rawAccounts);
-      if (accounts && accounts.result && accounts.result[0]) {
-        provider.selectedAddress = accounts.result[0];
-      }
     } catch (e) {}
   }
 
+  // EIP-6963 identity is per provider session: a fresh UUIDv4 for every
+  // page install, never a constant shared across installs or devices.
+  function sessionUuid() {
+    try {
+      if (window.crypto && window.crypto.randomUUID) return window.crypto.randomUUID();
+    } catch (e) {}
+    var seed = Date.now();
+    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function (c) {
+      var r = (seed + Math.random() * 16) % 16 | 0;
+      seed = Math.floor(seed / 16);
+      return (c === 'x' ? r : (r & 0x3 | 0x8)).toString(16);
+    });
+  }
+
   var info = {
-    uuid: '7f2b9c1e-8a4d-4e5b-9c3a-1d2e3f4a5b6c',
+    uuid: sessionUuid(),
     name: 'Evo Wallet',
     icon: '__EVO_WALLET_ICON__',
     rdns: 'in.evorez.browser'
