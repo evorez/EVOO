@@ -330,6 +330,12 @@ class BrowserViewModel @Inject constructor(
         engine.serviceWorkerInterceptor = ::interceptServiceWorker
         viewModelScope.launch { container.settingsOrNull.filterNotNull().drop(1).collect { reconfigureAll() } }
         // A profile switch made anywhere (settings, reset) re-points the visible tabs.
+        // While split is showing the panes own the selection, though: pane
+        // switches update both stores themselves, and re-selecting the target
+        // profile's latest tab here (it belongs to no pane) would make the
+        // syncSplitWithSelection backstop tear the split down. The settings
+        // flow can also deliver inline, mid-pane-switch, so this guard must
+        // not depend on ordering.
         viewModelScope.launch {
             container.settingsOrNull.filterNotNull().map { it.activeProfileId }.distinctUntilChanged().drop(1).collect {
                 val valid = activeProfileId()
@@ -337,8 +343,12 @@ class BrowserViewModel @Inject constructor(
                     mutableTabs.update { state ->
                         state.copy(
                             activeProfileId = valid,
-                            selectedNormalId = state.tabsOf(false)
-                                .filter { tab -> tab.profileId == valid }.lastOrNull()?.id,
+                            selectedNormalId = if (splitState != null) {
+                                state.selectedNormalId
+                            } else {
+                                state.tabsOf(false)
+                                    .filter { tab -> tab.profileId == valid }.lastOrNull()?.id
+                            },
                         )
                     }
                     activate()
