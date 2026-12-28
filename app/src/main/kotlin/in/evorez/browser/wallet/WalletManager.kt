@@ -11,6 +11,8 @@ import java.math.BigInteger
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.SecureRandom
+import java.util.Collections
+import java.util.WeakHashMap
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -44,9 +46,44 @@ data class EvmChain(
     val rpcUrl: String,
     val symbol: String = "ETH",
     val explorerUrl: String? = null,
+    /** Extra RPC endpoints tried when [rpcUrl] fails, in order. */
+    val rpcUrls: List<String> = emptyList(),
+    /** Test networks (Sepolia and friends) — hidden until the user opts in. */
+    val testnet: Boolean = false,
 ) {
     fun hexChainId(): String = "0x" + chainId.toString(16)
+
+    /** Primary endpoint first, then fallbacks, de-duplicated. */
+    fun allRpcUrls(): List<String> = (listOf(rpcUrl) + rpcUrls).distinct()
 }
+
+/** One broadcast transaction, remembered locally for the Activity list. */
+@Serializable
+data class TxRecord(
+    val hash: String,
+    val chainId: Long,
+    val from: String,
+    val to: String?,
+    val valueWei: String,
+    val timestamp: Long,
+    val status: String = "pending",
+)
+
+/** Result of probing a chain's RPC with eth_blockNumber. */
+data class RpcStatus(
+    val ok: Boolean,
+    val latencyMs: Long? = null,
+    val block: Long? = null,
+    val url: String? = null,
+)
+
+/** Block-explorer page for an address, or null when the chain has no explorer. */
+fun explorerAddressUrl(chain: EvmChain, address: String): String? =
+    chain.explorerUrl?.trimEnd('/')?.let { "$it/address/$address" }
+
+/** Block-explorer page for a transaction, or null when the chain has no explorer. */
+fun explorerTxUrl(chain: EvmChain, hash: String): String? =
+    chain.explorerUrl?.trimEnd('/')?.let { "$it/tx/$hash" }
 
 /** A prepared legacy transaction, limits already filled from the network. */
 data class PreparedTx(
@@ -151,6 +188,31 @@ class WalletManager(context: Context, private val scope: CoroutineScope) {
     )
     val chain: StateFlow<EvmChain> = mutableChain.asStateFlow()
 
+    private val mutableFavorites = MutableStateFlow(
+        prefs.getStringSet(KEY_FAV_CHAINS, setOf("1", "11155111"))
+            ?.mapNotNull { it.toLongOrNull() }?.toSet().orEmpty(),
+    )
+    /** Chains pinned to the top of the Network Manager. Defaults: Ethereum + Sepolia. */
+    val favoriteChains: StateFlow<Set<Long>> = mutableFavorites.asStateFlow()
+
+    private val mutableShowTestnets = MutableStateFlow(
+        prefs.getBoolean(KEY_SHOW_TESTNETS, false),
+    )
+    /** Whether test networks are listed in the Network Manager. */
+    val showTestnets: StateFlow<Boolean> = mutableShowTestnets.asStateFlow()
+
+    private val mutableHealth = MutableStateFlow<Map<Long, RpcStatus>>(emptyMap())
+    /** Last RPC probe result per chain (block height + latency). */
+    val chainHealth: StateFlow<Map<Long, RpcStatus>> = mutableHealth.asStateFlow()
+
+    private val mutableTxHistory = MutableStateFlow(loadTxHistory())
+    /** Transactions broadcast from this device, newest first. Local records only. */
+    val txHistory: StateFlow<List<TxRecord>> = mutableTxHistory.asStateFlow()
+
+    /** Pages that have talked to the provider; used to fan out chainChanged. */
+    private val sessions: MutableSet<EngineSession> =
+        Collections.synchronizedSet(Collections.newSetFromMap(WeakHashMap<EngineSession, Boolean>()))
+
     /** Provider requests waiting for the user, oldest first. */
     val pending = mutableStateListOf<PendingWalletRequest>()
 
@@ -213,6 +275,10 @@ class WalletManager(context: Context, private val scope: CoroutineScope) {
         mutableAddress.value = null
         mutableHosts.value = emptySet()
         mutableChain.value = ETHEREUM
+        mutableFavorites.value = setOf(1L, SEPOLIA_CHAIN_ID)
+        mutableShowTestnets.value = false
+        mutableHealth.value = emptyMap()
+        mutableTxHistory.value = emptyList()
     }
 
     fun disconnect(host: String) {
@@ -281,6 +347,7 @@ class WalletManager(context: Context, private val scope: CoroutineScope) {
             return syncError(id, -32000, "The wallet is not available in private tabs")
         }
         val host = hostOf(session.state.value.url).orEmpty()
+        registerSession(session)
         return try {
             dispatch(session, id, host, method, params)
         } catch (e: WalletException) {
@@ -443,17 +510,30 @@ class WalletManager(context: Context, private val scope: CoroutineScope) {
                     action.chain, "eth_sendRawTransaction",
                     buildJsonArray { add(JsonPrimitive(raw)) },
                 )
+                val hashText = hash.jsonPrimitive.contentOrNull
+                if (hashText != null) {
+                    recordTx(
+                        TxRecord(
+                            hash = hashText,
+                            chainId = action.chain.chainId,
+                            from = currentAddress(),
+                            to = action.tx.to,
+                            valueWei = action.tx.valueWei.toString(),
+                            timestamp = System.currentTimeMillis(),
+                        ),
+                    )
+                }
                 replyResult(request.session, request.id, hash)
             }
             is WalletAction.SwitchChain -> {
                 setCurrentChain(action.chain)
-                emitEvent(request.session, "chainChanged", JsonPrimitive(action.chain.hexChainId()))
+                broadcastChainChanged(action.chain)
                 replyResult(request.session, request.id, JsonNull)
             }
             is WalletAction.AddChain -> {
                 storeCustomChain(action.chain)
                 setCurrentChain(action.chain)
-                emitEvent(request.session, "chainChanged", JsonPrimitive(action.chain.hexChainId()))
+                broadcastChainChanged(action.chain)
                 replyResult(request.session, request.id, JsonNull)
             }
         }
@@ -529,11 +609,127 @@ class WalletManager(context: Context, private val scope: CoroutineScope) {
 
     private fun storeCustomChain(chain: EvmChain) {
         chains = chains + (chain.chainId to chain)
+        persistCustomChains()
+    }
+
+    private fun persistCustomChains() {
         val custom = chains.values.filter { candidate ->
             BUILT_INS.none { it.chainId == candidate.chainId }
         }
         prefs.edit { putString(KEY_CUSTOM_CHAINS, json.encodeToString(custom)) }
     }
+
+    // ---- Network Manager (Settings) ---------------------------------------
+
+    /** Every network the wallet knows: built-ins plus the user's custom chains. */
+    fun allChains(): List<EvmChain> = chains.values.sortedBy { it.chainId }
+
+    fun isCustomChain(chainId: Long): Boolean =
+        chainId in chains && BUILT_INS.none { it.chainId == chainId }
+
+    fun toggleFavorite(chainId: Long) {
+        val updated = if (chainId in mutableFavorites.value) {
+            mutableFavorites.value - chainId
+        } else {
+            mutableFavorites.value + chainId
+        }
+        prefs.edit { putStringSet(KEY_FAV_CHAINS, updated.map { it.toString() }.toSet()) }
+        mutableFavorites.value = updated
+    }
+
+    fun setShowTestnets(show: Boolean) {
+        prefs.edit { putBoolean(KEY_SHOW_TESTNETS, show) }
+        mutableShowTestnets.value = show
+    }
+
+    /**
+     * User-initiated switch from the Network Manager. Refused while any wallet
+     * request still waits for approval, so the network under a pending signature
+     * can never change silently. (Approved dApp switches bypass this on purpose:
+     * the user has just consented in the sheet.)
+     */
+    fun switchChainFromSettings(chainId: Long): Result<Unit> = runCatching {
+        require(pending.isEmpty()) {
+            "A wallet request is waiting for your approval — finish or reject it first"
+        }
+        val target = chains[chainId] ?: throw IllegalArgumentException("Unknown network")
+        setCurrentChain(target)
+        broadcastChainChanged(target)
+    }
+
+    /** Adds or updates a user network. Built-in chain IDs are refused. */
+    fun upsertCustomChain(chain: EvmChain): Result<Unit> = runCatching {
+        require(chain.chainId > 0) { "Chain ID must be a positive number" }
+        require(BUILT_INS.none { it.chainId == chain.chainId }) {
+            "Chain ${chain.chainId} is a built-in network and can't be edited here"
+        }
+        require(chain.name.isNotBlank()) { "Network name is required" }
+        require(chain.rpcUrl.startsWith("https://")) { "RPC URL must start with https://" }
+        require(chain.symbol.isNotBlank()) { "Currency symbol is required" }
+        if (!chain.explorerUrl.isNullOrBlank()) {
+            require(chain.explorerUrl.startsWith("https://")) { "Explorer URL must start with https://" }
+        }
+        storeCustomChain(
+            chain.copy(
+                name = chain.name.trim(),
+                rpcUrl = chain.rpcUrl.trim(),
+                symbol = chain.symbol.trim().uppercase(),
+                explorerUrl = chain.explorerUrl?.trim()?.takeIf { it.isNotEmpty() },
+            ),
+        )
+    }
+
+    /** Removes a user network. Built-ins and the active network are refused. */
+    fun removeCustomChain(chainId: Long): Result<Unit> = runCatching {
+        require(isCustomChain(chainId)) { "Built-in networks can't be removed" }
+        require(mutableChain.value.chainId != chainId) { "Switch to another network first" }
+        chains = chains - chainId
+        persistCustomChains()
+    }
+
+    /** Probes one chain's RPC (eth_blockNumber) and publishes latency + block. */
+    fun probeChain(chainId: Long) {
+        val target = chains[chainId] ?: return
+        scope.launch {
+            val started = System.nanoTime()
+            val elapsedMs = { (System.nanoTime() - started) / 1_000_000 }
+            val status = try {
+                val result = rpc(target, "eth_blockNumber", JsonArray(emptyList()))
+                val block = result.jsonPrimitive.content.removePrefix("0x").toLongOrNull(16)
+                RpcStatus(ok = true, latencyMs = elapsedMs(), block = block, url = target.rpcUrl)
+            } catch (e: Exception) {
+                RpcStatus(ok = false, latencyMs = elapsedMs())
+            }
+            mutableHealth.value = mutableHealth.value + (chainId to status)
+        }
+    }
+
+    fun probeAllChains() {
+        allChains().forEach { probeChain(it.chainId) }
+    }
+
+    private fun registerSession(session: EngineSession) {
+        sessions += session
+    }
+
+    /** Tells every approved page (not just the requesting one) about a switch. */
+    private fun broadcastChainChanged(chain: EvmChain) {
+        val approved = mutableHosts.value
+        val snapshot = synchronized(sessions) { sessions.toList() }
+        val targets = snapshot.filter { hostOf(it.state.value.url) in approved }
+        targets.forEach { emitEvent(it, "chainChanged", JsonPrimitive(chain.hexChainId())) }
+    }
+
+    private fun recordTx(record: TxRecord) {
+        val updated = (listOf(record) + mutableTxHistory.value).take(MAX_TX_RECORDS)
+        prefs.edit { putString(KEY_TX_HISTORY, json.encodeToString(updated)) }
+        mutableTxHistory.value = updated
+    }
+
+    private fun loadTxHistory(): List<TxRecord> = runCatching {
+        val text = prefs.getString(KEY_TX_HISTORY, null) ?: return@runCatching emptyList()
+        json.decodeFromString<List<TxRecord>>(text)
+    }.getOrDefault(emptyList())
 
     private fun loadCustomChains(): List<EvmChain> = runCatching {
         val text = prefs.getString(KEY_CUSTOM_CHAINS, null) ?: return@runCatching emptyList()
@@ -544,17 +740,21 @@ class WalletManager(context: Context, private val scope: CoroutineScope) {
         val obj = params.firstOrNull()?.jsonObject
             ?: throw WalletException(-32602, "Missing chain parameters")
         val chainId = chainIdOf(params) ?: throw WalletException(-32602, "Missing chainId")
-        val rpcUrl = obj["rpcUrls"]?.jsonArray?.firstOrNull()?.jsonPrimitive?.contentOrNull
-            ?: throw WalletException(-32602, "Missing RPC URL")
-        if (!rpcUrl.startsWith("https://")) throw WalletException(-32602, "RPC URL must use https")
+        val rpcUrls = obj["rpcUrls"]?.jsonArray
+            ?.mapNotNull { it.jsonPrimitive.contentOrNull }
+            ?.filter { it.startsWith("https://") }.orEmpty()
+        val rpcUrl = rpcUrls.firstOrNull()
+            ?: throw WalletException(-32602, "Missing https RPC URL")
         val currency = obj["nativeCurrency"]?.jsonObject
         val explorer = obj["blockExplorerUrls"]?.jsonArray?.firstOrNull()?.jsonPrimitive?.contentOrNull
+            ?.takeIf { it.startsWith("https://") }
         return EvmChain(
             chainId = chainId,
             name = obj["chainName"]?.jsonPrimitive?.contentOrNull ?: "Chain $chainId",
             rpcUrl = rpcUrl,
             symbol = currency?.get("symbol")?.jsonPrimitive?.contentOrNull ?: "ETH",
             explorerUrl = explorer,
+            rpcUrls = rpcUrls.drop(1),
         )
     }
 
@@ -700,7 +900,24 @@ class WalletManager(context: Context, private val scope: CoroutineScope) {
 
     // ---- JSON-RPC ---------------------------------------------------------------
 
-    private suspend fun rpc(chain: EvmChain, method: String, params: JsonArray): JsonElement =
+    /**
+     * Posts to the chain's RPC, falling back through its [EvmChain.allRpcUrls]
+     * when an endpoint is unreachable or errors. Retrying the same signed raw
+     * transaction is safe: it always produces the identical hash.
+     */
+    private suspend fun rpc(chain: EvmChain, method: String, params: JsonArray): JsonElement {
+        var lastError: WalletRpcException? = null
+        for (url in chain.allRpcUrls()) {
+            try {
+                return rpcOnce(url, method, params)
+            } catch (e: WalletRpcException) {
+                lastError = e
+            }
+        }
+        throw lastError ?: WalletRpcException("No RPC URL configured for ${chain.name}")
+    }
+
+    private suspend fun rpcOnce(url: String, method: String, params: JsonArray): JsonElement =
         withContext(Dispatchers.IO) {
             val body = buildJsonObject {
                 put("jsonrpc", JsonPrimitive("2.0"))
@@ -708,12 +925,12 @@ class WalletManager(context: Context, private val scope: CoroutineScope) {
                 put("method", JsonPrimitive(method))
                 put("params", params)
             }.toString()
-            val connection = (URL(chain.rpcUrl).openConnection() as? HttpURLConnection)
+            val connection = (URL(url).openConnection() as? HttpURLConnection)
                 ?: throw WalletRpcException("RPC URL is not http(s)")
             try {
                 connection.requestMethod = "POST"
-                connection.connectTimeout = 20_000
-                connection.readTimeout = 30_000
+                connection.connectTimeout = 8_000
+                connection.readTimeout = 15_000
                 connection.setRequestProperty("Content-Type", "application/json")
                 connection.setRequestProperty("User-Agent", USER_AGENT)
                 connection.doOutput = true
@@ -744,18 +961,51 @@ class WalletManager(context: Context, private val scope: CoroutineScope) {
         const val KEY_HOSTS = "hosts"
         const val KEY_CHAIN = "chainId"
         const val KEY_CUSTOM_CHAINS = "customChains"
+        const val KEY_FAV_CHAINS = "favoriteChains"
+        const val KEY_SHOW_TESTNETS = "showTestnets"
+        const val KEY_TX_HISTORY = "txHistory"
+        const val SEPOLIA_CHAIN_ID = 11155111L
+        const val MAX_TX_RECORDS = 200
         const val USER_AGENT =
             "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36"
 
-        val ETHEREUM = EvmChain(1, "Ethereum", "https://eth.llamarpc.com", "ETH", "https://etherscan.io")
+        val ETHEREUM = EvmChain(
+            1, "Ethereum", "https://eth.llamarpc.com", "ETH", "https://etherscan.io",
+            rpcUrls = listOf("https://ethereum-rpc.publicnode.com", "https://eth.drpc.org"),
+        )
+        val SEPOLIA = EvmChain(
+            SEPOLIA_CHAIN_ID, "Sepolia", "https://ethereum-sepolia-rpc.publicnode.com", "ETH",
+            "https://sepolia.etherscan.io",
+            rpcUrls = listOf("https://rpc.sepolia.org", "https://eth-sepolia.drpc.org"),
+            testnet = true,
+        )
         val BUILT_INS: List<EvmChain> = listOf(
             ETHEREUM,
-            EvmChain(137, "Polygon", "https://polygon-rpc.com", "MATIC", "https://polygonscan.com"),
-            EvmChain(56, "BNB Smart Chain", "https://bsc-dataseed.binance.org", "BNB", "https://bscscan.com"),
-            EvmChain(42161, "Arbitrum One", "https://arb1.arbitrum.io/rpc", "ETH", "https://arbiscan.io"),
-            EvmChain(8453, "Base", "https://mainnet.base.org", "ETH", "https://basescan.org"),
-            EvmChain(10, "Optimism", "https://mainnet.optimism.io", "ETH", "https://optimistic.etherscan.io"),
-            EvmChain(43114, "Avalanche", "https://api.avax.network/ext/bc/C/rpc", "AVAX", "https://snowtrace.io"),
+            SEPOLIA,
+            EvmChain(
+                137, "Polygon", "https://polygon-rpc.com", "MATIC", "https://polygonscan.com",
+                rpcUrls = listOf("https://polygon-bor-rpc.publicnode.com", "https://polygon.drpc.org"),
+            ),
+            EvmChain(
+                56, "BNB Smart Chain", "https://bsc-dataseed.binance.org", "BNB", "https://bscscan.com",
+                rpcUrls = listOf("https://bsc-rpc.publicnode.com", "https://bsc.drpc.org"),
+            ),
+            EvmChain(
+                42161, "Arbitrum One", "https://arb1.arbitrum.io/rpc", "ETH", "https://arbiscan.io",
+                rpcUrls = listOf("https://arbitrum.drpc.org", "https://arb1.arbitrum.io/rpc"),
+            ),
+            EvmChain(
+                8453, "Base", "https://mainnet.base.org", "ETH", "https://basescan.org",
+                rpcUrls = listOf("https://base-rpc.publicnode.com", "https://base.drpc.org"),
+            ),
+            EvmChain(
+                10, "Optimism", "https://mainnet.optimism.io", "ETH", "https://optimistic.etherscan.io",
+                rpcUrls = listOf("https://optimism-rpc.publicnode.com", "https://optimism.drpc.org"),
+            ),
+            EvmChain(
+                43114, "Avalanche", "https://api.avax.network/ext/bc/C/rpc", "AVAX", "https://snowtrace.io",
+                rpcUrls = listOf("https://avalanche-c-chain-rpc.publicnode.com", "https://avalanche.drpc.org"),
+            ),
         )
 
         /** Read-only calls forwarded to the chain's public RPC. */

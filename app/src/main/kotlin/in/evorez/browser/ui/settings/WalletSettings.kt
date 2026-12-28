@@ -3,7 +3,9 @@ package `in`.evorez.browser.ui.settings
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -18,13 +20,17 @@ import `in`.evorez.browser.browser.UiMessage
 import `in`.evorez.browser.design.ButtonEmphasis
 import `in`.evorez.browser.design.CARD_MARGIN
 import `in`.evorez.browser.design.EvoButton
+import `in`.evorez.browser.design.EvoIconButton
+import `in`.evorez.browser.design.EvoSwitch
 import `in`.evorez.browser.design.EvoTextField
 import `in`.evorez.browser.design.Glyphs
 import `in`.evorez.browser.design.ListRow
 import `in`.evorez.browser.design.SectionHeader
 import `in`.evorez.browser.design.cell
+import `in`.evorez.browser.model.hostOf
 import `in`.evorez.browser.ui.app
 import `in`.evorez.browser.ui.copyText
+import `in`.evorez.browser.wallet.EvmChain
 
 private data class WalletApp(val name: String, val packageName: String, val site: String)
 
@@ -59,6 +65,7 @@ internal fun WalletSettings() {
     var importText by remember { mutableStateOf("") }
     var recovery by remember { mutableStateOf<String?>(null) }
     var confirmRemove by remember { mutableStateOf(false) }
+    var networksOpen by remember { mutableStateOf(false) }
 
     fun openUrl(url: String, fail: String) {
         runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri())) }
@@ -89,6 +96,11 @@ internal fun WalletSettings() {
         } else {
             openUrl(walletApp.site, "Could not open ${walletApp.name}'s download page")
         }
+    }
+
+    if (networksOpen) {
+        NetworkManagerSection(onBack = { networksOpen = false })
+        return
     }
 
     SectionHeader("EVO Wallet")
@@ -178,6 +190,8 @@ internal fun WalletSettings() {
             subtitle = "Network · chain ${chain.chainId}",
             glyph = Glyphs.Globe,
             value = chain.symbol,
+            opensPage = true,
+            onClick = { networksOpen = true },
         )
         Row(Modifier.padding(horizontal = CARD_MARGIN, vertical = 8.dp)) {
             EvoButton(
@@ -261,5 +275,227 @@ internal fun WalletSettings() {
             vm.load(url)
             nav.home()
         })
+    }
+}
+
+/**
+ * The Network Manager: every built-in and custom chain, searchable, with
+ * favourites, a testnet toggle, live RPC health (block height + latency) and
+ * add/edit/remove for custom networks. Switching is refused while a wallet
+ * request awaits approval (see WalletManager.switchChainFromSettings).
+ */
+@Composable
+private fun NetworkManagerSection(onBack: () -> Unit) {
+    val vm = app.vm
+    val wallet = vm.wallet
+    var query by remember { mutableStateOf("") }
+    var editing by remember { mutableStateOf<EvmChain?>(null) }
+    var adding by remember { mutableStateOf(false) }
+    var confirmRemoveId by remember { mutableStateOf<Long?>(null) }
+    var refreshTick by remember { mutableStateOf(0) }
+
+    val current by wallet.chain.collectAsStateWithLifecycle()
+    val favorites by wallet.favoriteChains.collectAsStateWithLifecycle()
+    val showTestnets by wallet.showTestnets.collectAsStateWithLifecycle()
+    val health by wallet.chainHealth.collectAsStateWithLifecycle()
+
+    Row(Modifier.padding(horizontal = CARD_MARGIN, vertical = 8.dp)) {
+        EvoButton("Back to wallet", onBack, Modifier.weight(1f))
+    }
+    SectionHeader("Networks")
+    Note(
+        "Tap a network to switch. While a site is waiting for your approval in " +
+            "a wallet request, switching is refused so the network under that " +
+            "request can never change silently.",
+    )
+    EvoTextField(query, { query = it }, "Search networks", Modifier.cell())
+    ListRow(
+        "Show testnets",
+        subtitle = "Sepolia and other test networks for development",
+        trailing = { EvoSwitch(showTestnets, { wallet.setShowTestnets(it) }, label = "Show testnets") },
+        onClick = { wallet.setShowTestnets(!showTestnets) },
+    )
+    Row(Modifier.padding(horizontal = CARD_MARGIN, vertical = 8.dp)) {
+        EvoButton(
+            "Check RPC status",
+            {
+                wallet.probeAllChains()
+                vm.message = UiMessage("Checking every network's RPC…")
+            },
+            Modifier.weight(1f),
+        )
+    }
+
+    @Suppress("UNUSED_EXPRESSION")
+    refreshTick
+    val visible = wallet.allChains().filter { candidate ->
+        (showTestnets || !candidate.testnet ||
+            candidate.chainId == current.chainId || candidate.chainId in favorites) &&
+            (query.isBlank() ||
+                candidate.name.contains(query, ignoreCase = true) ||
+                candidate.chainId.toString().contains(query) ||
+                candidate.symbol.contains(query, ignoreCase = true))
+    }.sortedWith(compareBy({ it.chainId !in favorites }, { it.chainId }))
+
+    if (visible.isEmpty()) {
+        Note("No networks match your search.")
+    }
+    visible.forEach { candidate ->
+        val status = health[candidate.chainId]
+        val statusText = when {
+            status == null -> "RPC not checked"
+            status.ok -> "Block ${status.block?.toString() ?: "?"} · ${status.latencyMs} ms"
+            else -> "RPC unreachable"
+        }
+        ListRow(
+            candidate.name + if (candidate.testnet) " (testnet)" else "",
+            subtitle = "Chain ${candidate.chainId} · ${candidate.symbol} · " +
+                "${hostOf(candidate.rpcUrl) ?: candidate.rpcUrl} · $statusText",
+            glyph = Glyphs.Globe,
+            value = if (candidate.chainId == current.chainId) "Current" else null,
+            onClick = {
+                if (candidate.chainId == current.chainId) {
+                    vm.message = UiMessage("Already on ${candidate.name}")
+                } else {
+                    wallet.switchChainFromSettings(candidate.chainId).fold(
+                        onSuccess = { vm.message = UiMessage("Switched to ${candidate.name}") },
+                        onFailure = { vm.message = UiMessage(it.message ?: "Could not switch network") },
+                    )
+                }
+            },
+            trailing = {
+                EvoIconButton(
+                    if (candidate.chainId in favorites) Glyphs.StarFilled else Glyphs.Star,
+                    if (candidate.chainId in favorites) {
+                        "Remove ${candidate.name} from favourites"
+                    } else {
+                        "Add ${candidate.name} to favourites"
+                    },
+                ) { wallet.toggleFavorite(candidate.chainId) }
+            },
+        )
+        if (wallet.isCustomChain(candidate.chainId)) {
+            Row(Modifier.padding(horizontal = CARD_MARGIN, vertical = 8.dp)) {
+                EvoButton(
+                    "Edit",
+                    {
+                        editing = candidate
+                        adding = false
+                    },
+                    Modifier.weight(1f),
+                )
+                Spacer(Modifier.width(12.dp))
+                EvoButton(
+                    if (confirmRemoveId == candidate.chainId) "Tap again to remove" else "Remove",
+                    {
+                        if (confirmRemoveId == candidate.chainId) {
+                            wallet.removeCustomChain(candidate.chainId).fold(
+                                onSuccess = {
+                                    confirmRemoveId = null
+                                    refreshTick++
+                                    vm.message = UiMessage("${candidate.name} removed")
+                                },
+                                onFailure = {
+                                    vm.message = UiMessage(it.message ?: "Could not remove network")
+                                },
+                            )
+                        } else {
+                            confirmRemoveId = candidate.chainId
+                        }
+                    },
+                    Modifier.weight(1f),
+                    emphasis = if (confirmRemoveId == candidate.chainId) {
+                        ButtonEmphasis.DANGER
+                    } else {
+                        ButtonEmphasis.TONAL
+                    },
+                    glyph = Glyphs.Trash,
+                )
+            }
+        }
+    }
+
+    val formChain = editing
+    if (adding || formChain != null) {
+        NetworkForm(
+            chain = formChain,
+            onCancel = {
+                adding = false
+                editing = null
+            },
+            onSave = { chain ->
+                wallet.upsertCustomChain(chain).fold(
+                    onSuccess = {
+                        adding = false
+                        editing = null
+                        refreshTick++
+                        vm.message = UiMessage("Network saved")
+                    },
+                    onFailure = { vm.message = UiMessage(it.message ?: "Could not save network") },
+                )
+            },
+        )
+    } else {
+        Row(Modifier.padding(horizontal = CARD_MARGIN, vertical = 8.dp)) {
+            EvoButton(
+                "Add custom network",
+                {
+                    adding = true
+                    editing = null
+                },
+                Modifier.weight(1f),
+                emphasis = ButtonEmphasis.PRIMARY,
+            )
+        }
+    }
+}
+
+/** Add/edit form for a custom network. Chain ID is fixed while editing. */
+@Composable
+private fun NetworkForm(
+    chain: EvmChain?,
+    onCancel: () -> Unit,
+    onSave: (EvmChain) -> Unit,
+) {
+    var name by remember(chain) { mutableStateOf(chain?.name ?: "") }
+    var chainIdText by remember(chain) { mutableStateOf(chain?.chainId?.toString() ?: "") }
+    var rpc by remember(chain) { mutableStateOf(chain?.rpcUrl ?: "") }
+    var symbol by remember(chain) { mutableStateOf(chain?.symbol ?: "") }
+    var explorer by remember(chain) { mutableStateOf(chain?.explorerUrl ?: "") }
+
+    SectionHeader(if (chain == null) "New network" else "Edit network")
+    EvoTextField(name, { name = it }, "Network name", Modifier.cell())
+    EvoTextField(chainIdText, { chainIdText = it }, "Chain ID (decimal)", Modifier.cell())
+    EvoTextField(rpc, { rpc = it }, "RPC URL (https://…)", Modifier.cell(), singleLine = false)
+    EvoTextField(symbol, { symbol = it }, "Currency symbol (e.g. ETH)", Modifier.cell())
+    EvoTextField(
+        explorer, { explorer = it }, "Block explorer URL (optional)",
+        Modifier.cell(), singleLine = false,
+    )
+    if (chain != null) {
+        Note("The chain ID can't change while editing — add a new network instead.")
+    }
+    Row(Modifier.padding(horizontal = CARD_MARGIN, vertical = 8.dp)) {
+        EvoButton("Cancel", onCancel, Modifier.weight(1f))
+        Spacer(Modifier.width(12.dp))
+        EvoButton(
+            "Save network",
+            {
+                val chainId = chain?.chainId ?: chainIdText.trim().toLongOrNull() ?: -1L
+                onSave(
+                    EvmChain(
+                        chainId = chainId,
+                        name = name.trim(),
+                        rpcUrl = rpc.trim(),
+                        symbol = symbol.trim(),
+                        explorerUrl = explorer.trim().takeIf { it.isNotEmpty() },
+                        testnet = chain?.testnet ?: false,
+                    ),
+                )
+            },
+            Modifier.weight(1f),
+            emphasis = ButtonEmphasis.PRIMARY,
+            glyph = Glyphs.Check,
+        )
     }
 }
