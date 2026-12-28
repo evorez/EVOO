@@ -36,6 +36,8 @@ fun WalletRequestSheet(
 ) {
     val wallet = app.vm.wallet
     val address by wallet.address.collectAsStateWithLifecycle()
+    val activeAccount by wallet.activeAccount.collectAsStateWithLifecycle()
+    val knownTokens by wallet.tokens.collectAsStateWithLifecycle()
     val currentChain by wallet.chain.collectAsStateWithLifecycle()
     val action = request.action
     val title = when (action) {
@@ -55,7 +57,7 @@ fun WalletRequestSheet(
             Text(request.host, style = Evo.type.title, color = Evo.colors.text)
             Spacer(Modifier.height(4.dp))
             Text(
-                "From EVO Wallet${address?.let { " · ${shortAddress(it)}" } ?: ""}",
+                "From EVO Wallet${accountLabel(activeAccount)}${address?.let { " · ${shortAddress(it)}" } ?: ""}",
                 style = Evo.type.caption, color = Evo.colors.textMuted,
             )
             Spacer(Modifier.height(14.dp))
@@ -92,11 +94,18 @@ fun WalletRequestSheet(
                     RowLine("Network", action.chain.name)
                     RowLine("Gas limit", tx.gasLimit.toString())
                     RowLine("Gas price", "${formatGwei(tx.gasPriceWei)} gwei")
-                    if (tx.data.isNotEmpty()) {
+                    val networkPrice = tx.networkGasPriceWei
+                    if (networkPrice != null && networkPrice.signum() > 0 &&
+                        tx.gasPriceWei > networkPrice.multiply(BigInteger.valueOf(2))
+                    ) {
                         Spacer(Modifier.height(8.dp))
-                        DetailLabel("Data (contract call)")
-                        Detail(Hex.encode(tx.data).take(140))
+                        Warning(
+                            "This site set a gas price more than twice the current " +
+                                "network price (${formatGwei(networkPrice)} gwei). " +
+                                "You may be overpaying.",
+                        )
                     }
+                    ContractCallSummary(tx.data, action.chain.chainId, tx.to, knownTokens)
                 }
                 is WalletAction.WatchAsset -> {
                     val token = action.token
@@ -187,4 +196,94 @@ private fun formatGwei(wei: BigInteger): String {
     val whole = wei.divide(gwei)
     val fraction = wei.remainder(gwei).toString().padStart(9, '0').trimEnd('0')
     return if (fraction.isEmpty()) whole.toString() else "$whole.$fraction"
+}
+
+private fun accountLabel(account: `in`.evorez.browser.wallet.WalletAccount?): String {
+    val label = account?.label?.ifBlank { null } ?: return ""
+    return " \u00B7 $label"
+}
+
+private fun selectorOf(data: ByteArray): String =
+    if (data.size >= 4) Hex.encode(data.copyOfRange(0, 4)) else ""
+
+private fun wordAddress(data: ByteArray, wordIndex: Int): String? {
+    val start = 4 + wordIndex * 32
+    if (data.size < start + 32) return null
+    return "0x" + Hex.encode(data.copyOfRange(start + 12, start + 32), prefix = false)
+}
+
+private fun wordUint(data: ByteArray, wordIndex: Int): BigInteger? {
+    val start = 4 + wordIndex * 32
+    if (data.size < start + 32) return null
+    return BigInteger(1, data.copyOfRange(start, start + 32))
+}
+
+/**
+ * Decodes the common ERC-20 calls (approve / transfer / transferFrom) into
+ * plain rows, with an unlimited-allowance warning. Anything else shows the
+ * raw call data size instead of pretending to understand it.
+ */
+@Composable
+private fun ContractCallSummary(
+    data: ByteArray,
+    chainId: Long,
+    contractAddress: String?,
+    tokens: List<`in`.evorez.browser.wallet.TokenAsset>,
+) {
+    if (data.size < 4) return
+    val token = tokens.firstOrNull {
+        it.chainId == chainId && it.address.equals(contractAddress, ignoreCase = true)
+    }
+    fun amountText(raw: BigInteger): String {
+        val unlimited = raw == BigInteger.ONE.shiftLeft(256).subtract(BigInteger.ONE)
+        if (unlimited) return "unlimited"
+        return token?.let {
+            "${`in`.evorez.browser.wallet.formatUnits(raw, it.decimals)} ${it.symbol}"
+        } ?: raw.toString()
+    }
+    when (selectorOf(data)) {
+        "0x095ea7b3" -> {
+            val spender = wordAddress(data, 0)
+            val amount = wordUint(data, 1)
+            Spacer(Modifier.height(8.dp))
+            DetailLabel("Token approval")
+            if (spender != null) RowLine("Spender", shortAddress(spender))
+            if (amount != null) {
+                RowLine("Allowance", amountText(amount))
+                val unlimited = amount ==
+                    BigInteger.ONE.shiftLeft(256).subtract(BigInteger.ONE)
+                if (unlimited) {
+                    Spacer(Modifier.height(6.dp))
+                    Warning(
+                        "UNLIMITED approval: this site could spend all of this " +
+                            "token from your wallet at any time until you revoke " +
+                            "it. Only approve this for contracts you fully trust.",
+                    )
+                }
+            }
+        }
+        "0xa9059cbb" -> {
+            val to = wordAddress(data, 0)
+            val amount = wordUint(data, 1)
+            Spacer(Modifier.height(8.dp))
+            DetailLabel("Token transfer")
+            if (to != null) RowLine("To", shortAddress(to))
+            if (amount != null) RowLine("Amount", amountText(amount))
+        }
+        "0x23b872dd" -> {
+            val from = wordAddress(data, 0)
+            val to = wordAddress(data, 1)
+            val amount = wordUint(data, 2)
+            Spacer(Modifier.height(8.dp))
+            DetailLabel("Token transfer (from)")
+            if (from != null) RowLine("From", shortAddress(from))
+            if (to != null) RowLine("To", shortAddress(to))
+            if (amount != null) RowLine("Amount", amountText(amount))
+        }
+        else -> {
+            Spacer(Modifier.height(8.dp))
+            DetailLabel("Data (contract call) \u00B7 ${data.size} bytes")
+            Detail(Hex.encode(data).take(140))
+        }
+    }
 }

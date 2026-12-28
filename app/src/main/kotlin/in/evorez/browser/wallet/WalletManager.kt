@@ -120,6 +120,8 @@ data class PreparedTx(
     val nonce: BigInteger,
     val gasPriceWei: BigInteger,
     val gasLimit: BigInteger,
+    /** Median network gas price at prepare time (fee-gouging warning). */
+    val networkGasPriceWei: BigInteger? = null,
 ) {
     fun unsigned(chainId: Long): UnsignedTx = UnsignedTx(
         nonce = nonce,
@@ -1314,7 +1316,16 @@ class WalletManager(context: Context, private val scope: CoroutineScope) {
             rpc(chain, "eth_gasPrice", JsonArray(emptyList())),
         )
         val gasLimit = (obj["gas"] ?: obj["gasLimit"])?.let { parseUint(it) } ?: estimateGas(chain, address, toText, value, data, dataText)
-        return PreparedTx(toText?.lowercase(), value, data, nonce, gasPrice, gasLimit)
+        // If the site set the price, also note the network's own price so the
+        // sheet can warn when the site's price is far above it.
+        val networkPrice = if (obj["gasPrice"] != null || obj["maxFeePerGas"] != null) {
+            runCatching {
+                parseUint(rpc(chain, "eth_gasPrice", JsonArray(emptyList())))
+            }.getOrNull()
+        } else {
+            null
+        }
+        return PreparedTx(toText?.lowercase(), value, data, nonce, gasPrice, gasLimit, networkPrice)
     }
 
     private suspend fun estimateGas(
