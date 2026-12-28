@@ -165,14 +165,16 @@ internal class WalletVault(context: Context, private val suffix: String = "") {
         val iv = payload.optString("mIv")
         val data = payload.optString("mData")
         if (iv.isEmpty() || data.isEmpty()) return null
+        val ivBytes = decodeBase64OrNull(iv) ?: return null
+        val dataBytes = decodeBase64OrNull(data) ?: return null
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(
             Cipher.DECRYPT_MODE, key(),
-            GCMParameterSpec(128, Base64.decode(iv, Base64.NO_WRAP)),
+            GCMParameterSpec(128, ivBytes),
         )
         return try {
             String(
-                cipher.doFinal(Base64.decode(data, Base64.NO_WRAP)),
+                cipher.doFinal(dataBytes),
                 Charsets.UTF_8,
             )
         } catch (e: UserNotAuthenticatedException) {
@@ -381,13 +383,22 @@ internal class WalletVault(context: Context, private val suffix: String = "") {
     private fun parseV3(bytes: ByteArray): JSONObject? =
         runCatching { JSONObject(String(bytes, Charsets.UTF_8)) }.getOrNull()
 
+    /** Decodes vault base64; malformed encoding means a tampered/corrupt
+     *  file, classified as broken rather than crashing the caller. */
+    private fun decodeBase64OrNull(text: String): ByteArray? = try {
+        Base64.decode(text, Base64.NO_WRAP)
+    } catch (e: IllegalArgumentException) {
+        broken = true
+        null
+    }
+
     /** Decrypts the main blob; a provided cipher must already be initialized for decrypt. */
     private fun decryptBlob(payload: JSONObject, cipher: Cipher?): ByteArray? {
         val ivText = payload.optString("iv")
         val dataText = payload.optString("data")
         if (ivText.isEmpty() || dataText.isEmpty()) return null
-        val iv = Base64.decode(ivText, Base64.NO_WRAP)
-        val data = Base64.decode(dataText, Base64.NO_WRAP)
+        val iv = decodeBase64OrNull(ivText) ?: return null
+        val data = decodeBase64OrNull(dataText) ?: return null
         val active = cipher ?: Cipher.getInstance(TRANSFORMATION).also {
             it.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, iv))
         }

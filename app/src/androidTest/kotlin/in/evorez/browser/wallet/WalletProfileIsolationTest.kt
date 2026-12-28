@@ -166,13 +166,13 @@ class WalletProfileIsolationTest {
             assertTrue(firstManager.recoverBrokenVault(testMnemonic).isFailure)
             assertTrue(healthyBytes.contentEquals(vaultFile.readBytes()))
 
-            // Break the ciphertext (valid base64, invalid GCM tag on read).
-            val text = vaultFile.readText()
-            val marker = "\"data\":\""
-            val idx = text.indexOf(marker) + marker.length
-            assertTrue(idx >= marker.length)
-            val flipped = if (text[idx] == 'A') 'B' else 'A'
-            vaultFile.writeText(text.substring(0, idx) + flipped + text.substring(idx + 1))
+            // Break the ciphertext through the JSON itself: still valid
+            // base64, so the read reaches the GCM tag check and fails there.
+            val payload = org.json.JSONObject(vaultFile.readText())
+            val data = payload.getString("data")
+            val corrupted = (if (data[0] == 'A') 'B' else 'A') + data.substring(1)
+            payload.put("data", corrupted)
+            vaultFile.writeText(payload.toString())
 
             val brokenManager = manager(context, "")
             assertFalse(brokenManager.unlock())
