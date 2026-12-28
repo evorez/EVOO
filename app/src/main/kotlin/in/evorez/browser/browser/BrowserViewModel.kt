@@ -891,8 +891,20 @@ class BrowserViewModel @Inject constructor(
      */
     fun openInProfile(id: String, profileId: String): Boolean {
         val tab = mutableTabs.value.tab(id) ?: return false
-        if (tab.isPrivate || !profilesSupported) return false
-        val destination = settings.profiles.firstOrNull { it.id == profileId } ?: return false
+        // Every refusal explains itself: a silent no-op reads as "broken".
+        if (tab.isPrivate) {
+            message = UiMessage("Private tabs can't move between profiles")
+            return false
+        }
+        if (!profilesSupported) {
+            message = UiMessage("Profiles need a newer Android System WebView")
+            return false
+        }
+        val destination = settings.profiles.firstOrNull { it.id == profileId }
+        if (destination == null) {
+            message = UiMessage("Couldn't move this tab")
+            return false
+        }
         if (tab.profileId == profileId) return false
         captureThumbnail()
         val copyId = newId()
@@ -907,26 +919,24 @@ class BrowserViewModel @Inject constructor(
         val copy = mutableTabs.value.tab(copyId) ?: return false
 
         // Prove the destination first: create its session under the destination
-        // profile's store before anything is taken away from the original.
-        if (needsSession(copy) && createSessionFor(copy) == null) {
-            release(copyId, keepState = false)
-            mutableTabs.update { state ->
-                state.copy(
-                    tabs = state.tabs.filter { it.id != copyId },
-                    selectedNormalId = if (state.selectedNormalId == copyId) id else state.selectedNormalId,
-                )
-            }
-            if (mutableTabs.value.selectedId == copyId || mutableTabs.value.activeProfileId != tab.profileId) {
-                if (mutableTabs.value.activeProfileId != tab.profileId) {
-                    container.updateSettings { it.copy(activeProfileId = tab.profileId) }
-                    mutableTabs.update { it.copy(activeProfileId = tab.profileId) }
-                }
-                select(id)
-            } else {
-                activate()
-            }
+        // profile's store before anything is taken away from the original. Any
+        // failure here (including a throw halfway through session setup) rolls
+        // the copy back and leaves the original exactly as it was.
+        val proven = try {
+            !needsSession(copy) || createSessionFor(copy) != null
+        } catch (t: Throwable) {
+            false
+        }
+        if (!proven) {
+            rollbackMove(id, copyId, tab.profileId)
             message = UiMessage("Couldn't move this tab to ${destination.name}")
             return false
+        }
+
+        // If the original is showing in a pane, the copy takes its place there
+        // so the split survives the move, now browsing in the destination profile.
+        splitState?.paneOf(id)?.let { pane ->
+            mutableTabs.update { it.copy(split = it.split?.withTab(pane, copyId)) }
         }
 
         // The copy is live in the destination profile; only now close the original.
@@ -940,6 +950,26 @@ class BrowserViewModel @Inject constructor(
         select(copyId)
         message = UiMessage("Moved to ${destination.name}")
         return true
+    }
+
+    /** Undoes a failed move: drops the copy and puts selection and profile back on the original. */
+    private fun rollbackMove(id: String, copyId: String, sourceProfileId: String) {
+        release(copyId, keepState = false)
+        mutableTabs.update { state ->
+            state.copy(
+                tabs = state.tabs.filter { it.id != copyId },
+                selectedNormalId = if (state.selectedNormalId == copyId) id else state.selectedNormalId,
+            )
+        }
+        if (mutableTabs.value.selectedId == copyId || mutableTabs.value.activeProfileId != sourceProfileId) {
+            if (mutableTabs.value.activeProfileId != sourceProfileId) {
+                container.updateSettings { it.copy(activeProfileId = sourceProfileId) }
+                mutableTabs.update { it.copy(activeProfileId = sourceProfileId) }
+            }
+            select(id)
+        } else {
+            activate()
+        }
     }
 
     /** Opens [url] in a new tab grouped together with its opener under a fresh group. */
