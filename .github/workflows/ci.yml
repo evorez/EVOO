@@ -86,17 +86,24 @@ jobs:
 
   sign:
     name: Signed release APK (secrets)
-    if: ${{ secrets.EVO_KEYSTORE_BASE64 != '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    env:
+      SIGNED: ${{ secrets.EVO_KEYSTORE_BASE64 != '' }}
     steps:
+      - name: Notice when signing secrets are absent
+        if: env.SIGNED != 'true'
+        run: echo "::notice title=Signed APK::Signing secrets not set; skipping signed build."
       - uses: actions/checkout@v7
+        if: env.SIGNED == 'true'
       - uses: actions/setup-java@v6
+        if: env.SIGNED == 'true'
         with:
           distribution: temurin
           java-version: 21
           cache: gradle
       - name: Build signed release
+        if: env.SIGNED == 'true'
         env:
           KEYSTORE_BASE64: ${{ secrets.EVO_KEYSTORE_BASE64 }}
           EVO_KEYSTORE_PASSWORD: ${{ secrets.EVO_KEYSTORE_PASSWORD }}
@@ -108,6 +115,7 @@ jobs:
           ./gradlew --no-configuration-cache assembleRelease
           rm "$EVO_KEYSTORE_PATH"
       - name: Verify signature and publish blob
+        if: env.SIGNED == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -119,6 +127,7 @@ jobs:
           mkdir -p dist && cp "$apk" dist/EVO-signed.apk && cp certificate.txt dist/
           .github/scripts/publish-blob.sh dist/EVO-signed.apk dist/certificate.txt
       - uses: actions/upload-artifact@v7
+        if: env.SIGNED == 'true'
         with:
           name: signed-apk
           path: dist/*
