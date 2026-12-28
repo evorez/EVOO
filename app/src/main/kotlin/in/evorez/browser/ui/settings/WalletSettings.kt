@@ -807,7 +807,8 @@ private fun NetworkManagerSection(onBack: () -> Unit) {
                     } else {
                         "Add ${candidate.name} to favourites"
                     },
-                ) { wallet.toggleFavorite(candidate.chainId) }
+                    onClick = { wallet.toggleFavorite(candidate.chainId) },
+                )
             },
         )
         if (wallet.isCustomChain(candidate.chainId)) {
@@ -1002,7 +1003,8 @@ private fun BalanceSection(
                 EvoIconButton(
                     if (hide) Glyphs.LockOpen else Glyphs.Lock,
                     if (hide) "Show balance" else "Hide balance",
-                ) { wallet.setHideBalance(!hide) }
+                    onClick = { wallet.setHideBalance(!hide) },
+                )
             }
             Spacer(Modifier.height(4.dp))
             Text(subtitle, style = Evo.type.caption, color = Evo.colors.textMuted)
@@ -1931,8 +1933,8 @@ private fun QrScannerView(onResult: (String) -> Unit, onClose: () -> Unit) {
     Note("Point the camera at the recipient's QR code.")
     Box(Modifier.fillMaxWidth().height(420.dp)) {
         AndroidView(
-            previewView,
-            Modifier.fillMaxWidth().fillMaxHeight(),
+            factory = { previewView },
+            modifier = Modifier.fillMaxWidth().fillMaxHeight(),
         )
         Row(
             Modifier
@@ -2174,7 +2176,7 @@ private fun TokensSection(onBack: () -> Unit) {
         value = "Native",
     )
     if (visibleTokens.isEmpty()) {
-        Note("No tokens yet. Import one below, or add one from a site with "Add token".")
+        Note("No tokens yet. Import one below, or add one from a site with \u201cAdd token\u201d.")
     }
     visibleTokens.forEach { token ->
         val key = "token:${token.address}"

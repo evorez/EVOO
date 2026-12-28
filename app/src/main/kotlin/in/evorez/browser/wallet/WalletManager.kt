@@ -447,11 +447,14 @@ class WalletManager(
     val vaultBroken: StateFlow<Boolean> = mutableVaultBroken.asStateFlow()
 
     /** True when a strong (Class 3) biometric is enrolled and usable (Android 11+). */
-    fun strongBiometricAvailable(): Boolean =
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
-            BiometricManager.from(appContext).canAuthenticate(
-                BiometricManager.Authenticators.BIOMETRIC_STRONG,
-            ) == BiometricManager.BIOMETRIC_SUCCESS
+    fun strongBiometricAvailable(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return false
+        val biometrics = appContext.getSystemService(BiometricManager::class.java)
+            ?: return false
+        return biometrics.canAuthenticate(
+            BiometricManager.Authenticators.BIOMETRIC_STRONG,
+        ) == BiometricManager.BIOMETRIC_SUCCESS
+    }
 
     /**
      * Encrypt cipher for migrating TO strong protection, or null when it

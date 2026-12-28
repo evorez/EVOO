@@ -133,6 +133,7 @@ class BrowserViewModel @Inject constructor(
     private val container: AppContainer,
 ) : AndroidViewModel(application), SessionDelegate {
     val engine = container.engine
+    private val walletContext: Application = application
     // ---- Per-profile wallets (Phase 13 isolation) ----
     // Each browser profile gets its own WalletManager and storage partition:
     // vault file, prefs (hosts, accounts, tokens, history, settings) and the
@@ -144,7 +145,7 @@ class BrowserViewModel @Inject constructor(
     private fun walletForSuffix(suffix: String): WalletManager =
         synchronized(walletsBySuffix) {
             walletsBySuffix.getOrPut(suffix) {
-                WalletManager(application, container.scope, suffix)
+                WalletManager(walletContext, container.scope, suffix)
             }
         }
 
