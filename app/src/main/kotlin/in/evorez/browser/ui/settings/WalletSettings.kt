@@ -167,6 +167,7 @@ internal fun WalletSettings() {
     val biometricGate by wallet.biometricGate.collectAsStateWithLifecycle()
     val autoLockMinutes by wallet.autoLockMinutes.collectAsStateWithLifecycle()
     val devMode by wallet.devMode.collectAsStateWithLifecycle()
+    val allowRawSign by wallet.allowRawSign.collectAsStateWithLifecycle()
     val chainHealth by wallet.chainHealth.collectAsStateWithLifecycle()
     var biometricFailed by remember { mutableStateOf(false) }
     val tabs by vm.tabs.collectAsStateWithLifecycle()
@@ -424,6 +425,19 @@ internal fun WalletSettings() {
                 )
             },
             onClick = { wallet.setBiometricGate(!biometricGate) },
+        )
+        ListRow(
+            "Raw hash signing (eth_sign)",
+            subtitle = "Off by default. A raw signature can be reused to impersonate you — enable only for sites you fully trust.",
+            glyph = Glyphs.Warning,
+            trailing = {
+                EvoSwitch(
+                    allowRawSign,
+                    { wallet.setAllowRawSign(it) },
+                    label = "Raw hash signing",
+                )
+            },
+            onClick = { wallet.setAllowRawSign(!allowRawSign) },
         )
         ListRow(
             "Developer mode",

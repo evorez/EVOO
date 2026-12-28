@@ -197,6 +197,9 @@ class PendingWalletRequest(
     val session: EngineSession,
     val action: WalletAction,
 ) {
+    /** Signing account at enqueue time; approval aborts if it changed (13b). */
+    var accountAddress: String? = null
+
     val host: String get() = action.host
 }
 
@@ -390,6 +393,17 @@ class WalletManager(
      * either way — this adds a presence check in front of the UI action.
      */
     val biometricGate: StateFlow<Boolean> = mutableBiometricGate.asStateFlow()
+
+    private val mutableAllowRawSign = MutableStateFlow(
+        prefs.getBoolean(KEY_ALLOW_RAW_SIGN, false),
+    )
+    /** eth_sign (raw hash) is OFF unless the user enables it (Phase 13). */
+    val allowRawSign: StateFlow<Boolean> = mutableAllowRawSign.asStateFlow()
+
+    fun setAllowRawSign(on: Boolean) {
+        prefs.edit { putBoolean(KEY_ALLOW_RAW_SIGN, on) }
+        mutableAllowRawSign.value = on
+    }
 
     fun setBiometricGate(on: Boolean) {
         prefs.edit { putBoolean(KEY_BIOMETRIC_GATE, on) }
@@ -1019,6 +1033,7 @@ class WalletManager(
             target, "eth_sendRawTransaction",
             buildJsonArray { add(JsonPrimitive(raw)) },
         ).jsonPrimitive.content
+        verifyBroadcastHash(raw, hash)
         recordTx(
             TxRecord(
                 hash = hash,
@@ -1116,6 +1131,14 @@ class WalletManager(
         sessionKey?.fill(0)
         sessionKey = null
         mutableUnlocked.value = false
+        // Locked = no live provider sessions: tell approved pages the account
+        // is gone, then forget every session (13b). Pages re-register on
+        // their next request after the next unlock.
+        val approved = mutableHosts.value
+        val snapshot = synchronized(sessions) { sessions.toList() }
+        snapshot.filter { hostOf(it.state.value.url) in approved }
+            .forEach { emitEvent(it, "accountsChanged", buildJsonArray {}) }
+        synchronized(sessions) { sessions.clear() }
         drainPending(WalletException(-32000, "Wallet was locked"))
     }
 
@@ -1144,6 +1167,8 @@ class WalletManager(
         mutableBiometricGate.value = false
         mutableNftContracts.value = emptyList()
         mutableDevMode.value = false
+        mutableAllowRawSign.value = false
+        verifiedChainUrls.clear()
     }
 
     fun disconnect(host: String) {
@@ -1264,7 +1289,11 @@ class WalletManager(
                 id,
                 buildJsonArray {
                     val address = signingAddress()
-                    if (address != null && host in mutableHosts.value) add(JsonPrimitive(address))
+                    if (address != null && mutableUnlocked.value &&
+                        host in mutableHosts.value
+                    ) {
+                        add(JsonPrimitive(address))
+                    }
                 },
             )
             "eth_requestAccounts" -> {
@@ -1325,6 +1354,13 @@ class WalletManager(
             }
             "personal_sign", "eth_sign" -> {
                 requireUsableKey()
+                if (method == "eth_sign" && !mutableAllowRawSign.value) {
+                    throw WalletException(
+                        -32000,
+                        "Raw hash signing (eth_sign) is disabled. Enable it in " +
+                            "Settings > Wallet > Security only for sites you fully trust.",
+                    )
+                }
                 val (message, _) = signMessageParams(params)
                 val text = messageText(message)
                 val digest = if (method == "eth_sign") {
@@ -1419,6 +1455,19 @@ class WalletManager(
             )
             return
         }
+        // The signing account must be the one the request was made under:
+        // switching accounts while the sheet is up must never silently
+        // retarget a signature to the new account.
+        val expectedAccount = request.accountAddress
+        if (expectedAccount != null &&
+            !expectedAccount.equals(signingAddress(), ignoreCase = true)
+        ) {
+            replyError(
+                request.session, request.id,
+                WalletException(4900, "The active account changed since this request was made"),
+            )
+            return
+        }
         scope.launch {
             try {
                 completeApproved(request)
@@ -1478,6 +1527,7 @@ class WalletManager(
                     buildJsonArray { add(JsonPrimitive(raw)) },
                 )
                 val hashText = hash.jsonPrimitive.contentOrNull
+                verifyBroadcastHash(raw, hashText)
                 if (hashText != null) {
                     recordTx(
                         TxRecord(
@@ -1712,6 +1762,19 @@ class WalletManager(
         targets.forEach { emitEvent(it, "chainChanged", JsonPrimitive(chain.hexChainId())) }
     }
 
+    /**
+     * The hash an RPC returns for a broadcast must be keccak256 of exactly
+     * the signed bytes we sent; anything else means a broken or hostile
+     * endpoint, and the broadcast is reported as failed (13b).
+     */
+    private fun verifyBroadcastHash(signedRawHex: String, reportedHash: String?) {
+        if (reportedHash.isNullOrBlank()) return
+        val expected = Hex.encode(Keccak256.hash(Hex.decode(signedRawHex)))
+        if (!expected.equals(reportedHash, ignoreCase = true)) {
+            throw WalletException(-32603, "RPC returned an unexpected transaction hash")
+        }
+    }
+
     private fun recordTx(record: TxRecord) {
         val updated = (listOf(record) + mutableTxHistory.value).take(MAX_TX_RECORDS)
         prefs.edit { putString(KEY_TX_HISTORY, json.encodeToString(updated)) }
@@ -1821,6 +1884,7 @@ class WalletManager(
     }
 
     private fun enqueueOnMain(request: PendingWalletRequest) {
+        if (request.accountAddress == null) request.accountAddress = signingAddress()
         scope.launch { pending.add(request) }
     }
 
@@ -1897,16 +1961,46 @@ class WalletManager(
      * when an endpoint is unreachable or errors. Retrying the same signed raw
      * transaction is safe: it always produces the identical hash.
      */
+    /** (chainId, url) pairs whose reported chain id matched the registry. */
+    private val verifiedChainUrls: MutableSet<Pair<Long, String>> =
+        Collections.synchronizedSet(mutableSetOf())
+
     private suspend fun rpc(chain: EvmChain, method: String, params: JsonArray): JsonElement {
         var lastError: WalletRpcException? = null
         for (url in chain.allRpcUrls()) {
             try {
-                return rpcOnce(url, method, params)
+                val result = rpcOnce(url, method, params)
+                verifyChainIdentity(chain, url)?.let { mismatch ->
+                    lastError = mismatch
+                    continue
+                }
+                return result
             } catch (e: WalletRpcException) {
                 lastError = e
             }
         }
         throw lastError ?: WalletRpcException("No RPC URL configured for ${chain.name}")
+    }
+
+    /**
+     * Once per (chain, endpoint): the endpoint must report the chain id the
+     * registry expects, otherwise its answers (balances, fees, receipts)
+     * cannot be trusted for this chain. Returns an error to try the next
+     * endpoint, or null when identity is confirmed/unverifiable-right-now.
+     */
+    private suspend fun verifyChainIdentity(chain: EvmChain, url: String): WalletRpcException? {
+        if ((chain.chainId to url) in verifiedChainUrls) return null
+        val reported = runCatching {
+            parseUint(rpcOnce(url, "eth_chainId", JsonArray(emptyList())))
+        }.getOrNull() ?: return null
+        return if (reported == BigInteger.valueOf(chain.chainId)) {
+            verifiedChainUrls += chain.chainId to url
+            null
+        } else {
+            WalletRpcException(
+                "RPC ${hostOf(url) ?: url} reports chain $reported, expected ${chain.chainId}",
+            )
+        }
     }
 
     private suspend fun rpcOnce(url: String, method: String, params: JsonArray): JsonElement =
@@ -1965,6 +2059,7 @@ class WalletManager(
         const val KEY_NFT_CONTRACTS = "nftContracts"
         const val MAX_NFT_IDS = 100
         const val KEY_DEV_MODE = "devMode"
+        const val KEY_ALLOW_RAW_SIGN = "allowRawSign"
         const val AUTO_LOCK_CHECK_MS = 15_000L
         const val PRICE_CACHE_MS = 120_000L
 
