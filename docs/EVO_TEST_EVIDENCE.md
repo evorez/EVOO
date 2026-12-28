@@ -47,3 +47,15 @@ No device available in sandbox; Android instrumentation runs only in CI.
 - EVO-17: Privacy/Terms expand + open document on device (no handler case =
   airplane-mode/no-browser-activity device rare; code path guarded).
 - OpenRouter mining + Sepolia chains (prior round): still unverified.
+
+## EVO-01..20 programme — CI evidence (2026-12-28)
+- Run: https://github.com/evorez/EVOO/actions/runs/52319689339 @ 86b7235 — SUCCESS (all 3 jobs).
+- Unit: 261 tests, 0 failed (app 102, blocker 19, model 25, data 5, tabs 32, dns 17, backup 12, navigation 12, downloads 10, privacy 9, designsystem 8, reader 7, engine 3).
+- Emulator API 36: 65 tests, 0 failed. API 26: 65 tests, 0 failed (12 profile-gated skips).
+- APKs built: debug 20,874,330 B; preview 4,414,994 B; release-unsigned 4,402,698 B (artifact "apks", run page).
+- Filter-list URL check in CI passed for all primaries incl. AdGuard.
+- Fixes during P4: missing imports/slider scope (aa44989), test syntax + stability
+  baselines regen via temporary bot workflow (bbc8d12, 6d00bb6, removed 4ab5c9c),
+  EVO-09/EVO-02 instrumented-test updates (0d9a16e), TestServer accept-loop race (86b7235).
+- Still device-only: PiP visual, slider feel/TalkBack, overlapping gestures,
+  OpenRouter/Sepolia/biometric live flows.

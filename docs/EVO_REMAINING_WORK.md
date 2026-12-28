@@ -3,8 +3,8 @@
 Update this file at every commit. Status per requirement; next action first.
 
 ## Next action
-P4 in progress: all 20 implemented locally (commits b042d28..9746d94 on
-arena/c6434edf-evoo). Push, watch CI, fix failures, publish debug-APK link.
+P4 COMPLETE: all 20 implemented; CI run 52319689339 @ 86b7235 fully green
+(261 unit + 65+65 emulator tests, APKs built — see EVO_TEST_EVIDENCE.md).
 Device-only verifications remain honestly open (see bottom).
 
 ## Register
