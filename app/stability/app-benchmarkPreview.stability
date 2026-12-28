@@ -1881,14 +1881,13 @@ private fun in.evorez.browser.ui.welcome.Dots(step: kotlin.Int): kotlin.Unit
     - step: STABLE (primitive type)
 
 @Composable
-private fun in.evorez.browser.ui.welcome.Feature(glyph: in.evorez.browser.design.Glyph, color: androidx.compose.ui.graphics.Color, title: kotlin.String, text: kotlin.String): kotlin.Unit
+private fun in.evorez.browser.ui.welcome.Feature(glyph: in.evorez.browser.design.Glyph, color: androidx.compose.ui.graphics.Color, title: kotlin.String): kotlin.Unit
   skippable: true
   restartable: true
   params:
     - glyph: STABLE (marked @Stable or @Immutable)
     - color: STABLE (marked @Stable or @Immutable)
     - title: STABLE (String is immutable)
-    - text: STABLE (String is immutable)
 
 @Composable
 private fun in.evorez.browser.ui.welcome.Heading(text: kotlin.String): kotlin.Unit
