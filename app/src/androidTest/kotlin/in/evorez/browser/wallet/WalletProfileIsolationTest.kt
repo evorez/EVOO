@@ -150,4 +150,75 @@ class WalletProfileIsolationTest {
             manager.removeWallet()
         }
     }
+
+    @Test
+    fun brokenVaultRecoveryVerifiesBeforeReplacing() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val firstManager = cleanManager(context, "")
+        val vaultFile = File(context.filesDir, "wallet/vault.json")
+        try {
+            firstManager.createFromMnemonic(testMnemonic).getOrThrow()
+            assertTrue(firstManager.addDerivedAccount().isSuccess)
+            firstManager.lock()
+
+            // Healthy vault: recovery must refuse without touching the file.
+            val healthyBytes = vaultFile.readBytes()
+            assertTrue(firstManager.recoverBrokenVault(testMnemonic).isFailure)
+            assertTrue(healthyBytes.contentEquals(vaultFile.readBytes()))
+
+            // Break the ciphertext (valid base64, invalid GCM tag on read).
+            val text = vaultFile.readText()
+            val marker = "\"data\":\""
+            val idx = text.indexOf(marker) + marker.length
+            assertTrue(idx >= marker.length)
+            val flipped = if (text[idx] == 'A') 'B' else 'A'
+            vaultFile.writeText(text.substring(0, idx) + flipped + text.substring(idx + 1))
+
+            val brokenManager = manager(context, "")
+            assertFalse(brokenManager.unlock())
+            assertTrue(brokenManager.vaultBroken.value)
+
+            // Valid phrase for a DIFFERENT wallet: refuse, file untouched.
+            val corruptedBytes = vaultFile.readBytes()
+            val wrong = brokenManager.recoverBrokenVault(
+                "legal winner thank year wave sausage worth useful legal winner thank yellow",
+            )
+            assertTrue(wrong.isFailure)
+            assertTrue(corruptedBytes.contentEquals(vaultFile.readBytes()))
+
+            // Correct phrase: verifies, restores, accounts preserved, and the
+            // pre-recovery backup is kept as the rollback artifact.
+            brokenManager.recoverBrokenVault(testMnemonic).getOrThrow()
+            assertEquals(expectedAddress, brokenManager.address.value)
+            assertTrue(brokenManager.unlocked.value)
+            assertFalse(brokenManager.vaultBroken.value)
+            assertEquals(2, brokenManager.accounts.value.size)
+            assertTrue(File(context.filesDir, "wallet/vault.json.recovery.bak").exists())
+        } finally {
+            firstManager.removeWallet()
+        }
+    }
+
+    @Test
+    fun strongProtectionUnavailableWithoutEnrolledStrongBiometric() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val manager = cleanManager(context, "")
+        try {
+            manager.createFromMnemonic(testMnemonic).getOrThrow()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                assumeTrue(
+                    "requires an environment without an enrolled strong biometric",
+                    !manager.strongBiometricAvailable(),
+                )
+                // Cannot be armed without an enrolled strong biometric, and
+                // the vault must remain on the standard key, fully usable.
+                assertNull(manager.prepareStrongProtectionCipher())
+                assertFalse(manager.authBound.value)
+            }
+            manager.lock()
+            assertTrue(manager.unlock())
+        } finally {
+            manager.removeWallet()
+        }
+    }
 }
