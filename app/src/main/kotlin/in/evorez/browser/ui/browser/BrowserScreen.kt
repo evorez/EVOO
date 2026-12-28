@@ -128,6 +128,13 @@ fun BrowserScreen() {
     // Progress ticks only move the border draws, so they don't recompose the whole screen.
     val page by remember(pageState) { derivedStateOf { pageState.value.copy(progress = 0) } }
     val session by vm.session.collectAsStateWithLifecycle()
+    // EVO-06: while the system shows this activity in picture-in-picture,
+    // only the video may be on screen — no address bar, tab rail, menus or
+    // site chrome. The page itself stays composed exactly where it is (the
+    // same WebView keeps its parent, playback and scroll position), every
+    // chrome layer below is simply not drawn, and sheets state waits
+    // untouched until the window expands again.
+    val inPip = scope.activity.inPictureInPicture
     // Split panes read one atomic pair; two separate flows could both point
     // at the same WebView for one frame during a pane swap (EVO-13).
     val splitSessions by vm.splitSessions.collectAsStateWithLifecycle()
@@ -353,14 +360,19 @@ fun BrowserScreen() {
             val band = if (newTabPage) colors.background else chrome
             val activeSplit = split
             if (activeSplit != null) {
-                SplitBand(
-                    split = activeSplit,
-                    state = state,
-                    onEdit = { editing = true },
-                    onClose = { vm.exitSplit() },
-                )
+                if (!inPip) {
+                    SplitBand(
+                        split = activeSplit,
+                        state = state,
+                        onEdit = { editing = true },
+                        onClose = { vm.exitSplit() },
+                    )
+                }
                 SplitContent(
-                    split = activeSplit,
+                    // In the small window only the active pane's video shows;
+                    // the other pane's session stays alive in the tab list
+                    // and reattaches when PiP expands.
+                    split = if (inPip) activeSplit.copy(maximizedPane = activeSplit.activePane) else activeSplit,
                     activeSession = splitSessions.first,
                     secondarySession = splitSessions.second,
                     onEdit = { editing = true },
@@ -370,6 +382,7 @@ fun BrowserScreen() {
                     },
                 )
             } else when {
+                inPip -> {}
                 // The start page paints its own background behind the status bar.
                 wholeScreen -> {}
                 minimized -> Spacer(Modifier.fillMaxWidth().background(band).windowInsetsTopHeight(WindowInsets.statusBars))
@@ -420,7 +433,7 @@ fun BrowserScreen() {
                 Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().onSizeChanged { chromeHeight = it.height }) {
                     when {
                         findOpen -> FindBar(session, onClose = { findOpen = false })
-                        keyboard || top || minimized || free -> {}
+                        keyboard || top || minimized || free || inPip -> {}
                         look.style == AddressBarStyle.BAR -> BarChrome(look, state, actions, band, collapsed, ::expand, top = false)
                         else -> GlassChrome(
                             look, state, actions, top = false, collapse = { collapse.value }, onExpand = ::expand,
@@ -429,7 +442,7 @@ fun BrowserScreen() {
                         )
                     }
                 }
-                if (floating && top) {
+                if (floating && top && !inPip) {
                     GlassChrome(
                         look, state, actions, top = true, collapse = { collapse.value }, onExpand = ::expand,
                         floating = true, backdrop = blurred, tint = matchingTheme,
@@ -438,7 +451,7 @@ fun BrowserScreen() {
                 }
             }
         }
-        if (tabBar.enabled && !keyboard && !findOpen && !inSplit) {
+        if (tabBar.enabled && !keyboard && !findOpen && !inSplit && !inPip) {
             // Stacked beside the addressBar when both share an edge, so neither covers the other.
             val extent = with(density) { pillExtent.toDp() }
             val tabBarBottom = 8.dp + if (tabBar.position == TabBarPosition.BOTTOM && !top && !free && !minimized) {
@@ -449,7 +462,7 @@ fun BrowserScreen() {
             } else 0.dp
             FloatingTabBar(state, actions, tabBar, tabBarMover, blurred, matchingTheme, topOffset = tabBarTop, bottomOffset = tabBarBottom)
         }
-        if (minimized && !keyboard && !inSplit) {
+        if (minimized && !keyboard && !inSplit && !inPip) {
             AddressBarDot(
                 state, look, progress = { pageState.value.progress / 100f }, backdrop = blurred,
                 onOpen = {
@@ -461,7 +474,7 @@ fun BrowserScreen() {
                 onMoved = { moved -> scope.container.updateSettings { it.withAddressBar { bar -> bar.copy(dotX = moved.dotX, dotY = moved.dotY) } } },
             )
         }
-        if (walletRequest == null) {
+        if (walletRequest == null && !inPip) {
             PagePanel(
                 panel,
                 fromTop = look.nearTop(),
@@ -475,15 +488,15 @@ fun BrowserScreen() {
     }
 
     // Wallet requests (connect, sign, send) wait here for the user's decision.
-    walletRequest?.let { request ->
+    if (!inPip) walletRequest?.let { request ->
         WalletRequestSheet(
             request,
             onApprove = { vm.wallet?.approve(request) },
             onReject = { vm.wallet?.reject(request) },
         )
     }
-    if (editing) AddressEditor(initial = url, onClose = { editing = false })
-    if (toolbarOpen) {
+    if (editing && !inPip) AddressEditor(initial = url, onClose = { editing = false })
+    if (toolbarOpen && !inPip) {
         // The menu popup hangs from the 3-dots button's corner, clear of the addressBar.
         val menuBottomOffset = 12.dp + when {
             free -> (look.height + 12).dp
@@ -506,9 +519,9 @@ fun BrowserScreen() {
             bottomOffset = menuBottomOffset,
         )
     }
-    if (addressMenu) AddressMenu(url, onDismiss = { addressMenu = false })
-    if (siteOpen) SiteSheet(url, onDismiss = { siteOpen = false })
-    vm.contextTarget?.let { (source, target) -> ContextMenuSheet(source, target) }
+    if (addressMenu && !inPip) AddressMenu(url, onDismiss = { addressMenu = false })
+    if (siteOpen && !inPip) SiteSheet(url, onDismiss = { siteOpen = false })
+    if (!inPip) vm.contextTarget?.let { (source, target) -> ContextMenuSheet(source, target) }
 }
 
 /** The glass pill at one edge; while reading it shrinks, or slides away leaving a handle. */

@@ -221,7 +221,7 @@ fun EvoRoot(vm: BrowserViewModel, activity: MainActivity) {
                             BackHandler { vm.dismissFullscreen() }
                             FullscreenView()
                         }
-                        MessageHost(Modifier.align(Alignment.BottomCenter))
+                        if (!pip) MessageHost(Modifier.align(Alignment.BottomCenter))
                         DownloadIsland(active = !privateLocked && !pip, modifier = Modifier.align(Alignment.TopCenter))
                     }
                 }
