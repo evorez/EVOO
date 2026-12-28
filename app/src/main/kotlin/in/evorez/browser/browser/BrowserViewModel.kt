@@ -585,7 +585,7 @@ class BrowserViewModel @Inject constructor(
 
     /** Side by side on a landscape window, stacked on a portrait one. */
     fun splitPrefersSideBySide(): Boolean =
-        application.resources.displayMetrics.let { it.widthPixels >= it.heightPixels }
+        getApplication<Application>().resources.displayMetrics.let { it.widthPixels >= it.heightPixels }
 
     /** Opens [url] (or a fresh tab) in the second pane, beside whatever is showing. */
     fun openInSplit(url: String, preferSideBySide: Boolean) {

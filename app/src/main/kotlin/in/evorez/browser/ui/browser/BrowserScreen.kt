@@ -6,6 +6,7 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -369,7 +370,7 @@ fun BrowserScreen() {
                     onEdit = { editing = true },
                     onOpenTabs = { pane ->
                         vm.setActivePane(pane)
-                        nav.open(Screen.Tabs.forPane(pane))
+                        nav.open(Screen.Tabs(forPane = pane.name))
                     },
                 )
             } else when {
