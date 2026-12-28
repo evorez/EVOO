@@ -306,7 +306,9 @@ fun BrowserScreen() {
     var pillExtent by remember { mutableIntStateOf(0) }
     var chromeHeight by remember { mutableIntStateOf(0) }
     var pageWidth by remember { mutableIntStateOf(0) }
-    val floatingLayout = look.style != AddressBarStyle.BAR && !findOpen && !minimized && !inSplit && (top || !keyboard)
+    val walletRequest = vm.wallet?.pending?.firstOrNull()
+    val floatingLayout = look.style != AddressBarStyle.BAR && !findOpen && !minimized && !inSplit &&
+        walletRequest == null && (top || !keyboard)
     val webPage = !newTabPage && error == null
     val docked = rememberDocked(
         session,
@@ -468,19 +470,21 @@ fun BrowserScreen() {
         } else if (free && floating && !keyboard) {
             FreeChrome(look, state, actions, mover, { collapse.value }, ::expand, blurred, matchingTheme)
         }
-        PagePanel(
-            panel,
-            fromTop = look.nearTop(),
-            backdrop = blurred,
-            onFind = { findOpen = true },
-            onSite = { siteOpen = true },
-            onTabs = ::openTabs,
-            onNewTab = ::newTab,
-        )
+        if (walletRequest == null) {
+            PagePanel(
+                panel,
+                fromTop = look.nearTop(),
+                backdrop = blurred,
+                onFind = { findOpen = true },
+                onSite = { siteOpen = true },
+                onTabs = ::openTabs,
+                onNewTab = ::newTab,
+            )
+        }
     }
 
     // Wallet requests (connect, sign, send) wait here for the user's decision.
-    vm.wallet?.pending?.firstOrNull()?.let { request ->
+    walletRequest?.let { request ->
         WalletRequestSheet(
             request,
             onApprove = { vm.wallet?.approve(request) },
