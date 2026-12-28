@@ -82,6 +82,14 @@ data class TokenAsset(
     val spam: Boolean = false,
 )
 
+/** A watched ERC-721 (enumerable) contract for the NFTs list. */
+@Serializable
+data class NftContract(
+    val chainId: Long,
+    val address: String,
+    val label: String = "",
+)
+
 /** One broadcast transaction, remembered locally for the Activity list. */
 @Serializable
 data class TxRecord(
@@ -478,6 +486,92 @@ class WalletManager(context: Context, private val scope: CoroutineScope) {
         val text = prefs.getString(KEY_TOKENS, null) ?: return@runCatching emptyList()
         json.decodeFromString<List<TokenAsset>>(text)
     }.getOrDefault(emptyList())
+
+    private val mutableNftContracts = MutableStateFlow(loadNftContracts())
+    /** ERC-721 contracts the user watches in the Tokens screen. */
+    val nftContracts: StateFlow<List<NftContract>> = mutableNftContracts.asStateFlow()
+
+    fun addNftContract(contract: NftContract): Result<Unit> = runCatching {
+        require(Evm.isAddress(contract.address)) { "That isn't a valid contract address" }
+        require(contract.chainId in chains) { "Unknown network" }
+        val normalized = contract.copy(
+            address = Evm.checksum(Hex.decode(contract.address)),
+            label = contract.label.trim().take(60),
+        )
+        require(mutableNftContracts.value.none {
+            it.chainId == normalized.chainId &&
+                it.address.equals(normalized.address, ignoreCase = true)
+        }) { "This contract is already watched" }
+        mutableNftContracts.value = mutableNftContracts.value + normalized
+        prefs.edit { putString(KEY_NFT_CONTRACTS, json.encodeToString(mutableNftContracts.value)) }
+    }
+
+    fun removeNftContract(chainId: Long, address: String) {
+        mutableNftContracts.value = mutableNftContracts.value.filterNot {
+            it.chainId == chainId && it.address.equals(address, ignoreCase = true)
+        }
+        prefs.edit { putString(KEY_NFT_CONTRACTS, json.encodeToString(mutableNftContracts.value)) }
+    }
+
+    private fun loadNftContracts(): List<NftContract> = runCatching {
+        val text = prefs.getString(KEY_NFT_CONTRACTS, null) ?: return@runCatching emptyList()
+        json.decodeFromString<List<NftContract>>(text)
+    }.getOrDefault(emptyList())
+
+    /**
+     * Token IDs owned by [owner] in an enumerable ERC-721 contract, capped at
+     * [MAX_NFT_IDS]. Null when the contract doesn't answer enumerable calls.
+     */
+    suspend fun nftTokenIds(chainId: Long, contract: String, owner: String): List<BigInteger>? {
+        val target = chains[chainId] ?: return null
+        suspend fun callUint(data: String): BigInteger? = runCatching {
+            val result = rpc(target, "eth_call", buildJsonArray {
+                add(buildJsonObject {
+                    put("to", JsonPrimitive(contract))
+                    put("data", JsonPrimitive(data))
+                })
+                add(JsonPrimitive("latest"))
+            })
+            abiDecodeUint(result.jsonPrimitive.content)
+        }.getOrNull()
+        val balance = callUint(erc20BalanceOfData(owner)) ?: return null
+        val count = balance.min(BigInteger.valueOf(MAX_NFT_IDS.toLong())).toInt()
+        val ids = mutableListOf<BigInteger>()
+        for (index in 0 until count) {
+            val indexWord = Hex.encode(Secp256k1.toBytes32(BigInteger.valueOf(index.toLong())), prefix = false)
+            val id = callUint("0x2f745c59" + abiAddressWord(owner) + indexWord) ?: return null
+            ids.add(id)
+        }
+        return ids
+    }
+
+    /** "pending" / "confirmed" / "failed" from the chain receipt, best effort. */
+    suspend fun txStatus(chainId: Long, hash: String): String {
+        val target = chains[chainId] ?: return "pending"
+        return runCatching {
+            val receipt = rpc(
+                target, "eth_getTransactionReceipt",
+                buildJsonArray { add(JsonPrimitive(hash)) },
+            )
+            if (receipt is JsonNull) {
+                "pending"
+            } else if (receipt.jsonObject["status"]?.jsonPrimitive?.content == "0x1") {
+                "confirmed"
+            } else {
+                "failed"
+            }
+        }.getOrDefault("pending")
+    }
+
+    fun updateTxStatus(chainId: Long, hash: String, status: String) {
+        val updated = mutableTxHistory.value.map {
+            if (it.chainId == chainId && it.hash == hash) it.copy(status = status) else it
+        }
+        if (updated != mutableTxHistory.value) {
+            mutableTxHistory.value = updated
+            prefs.edit { putString(KEY_TX_HISTORY, json.encodeToString(updated)) }
+        }
+    }
 
     /** Pages that have talked to the provider; used to fan out chainChanged. */
     private val sessions: MutableSet<EngineSession> =
@@ -963,6 +1057,7 @@ class WalletManager(context: Context, private val scope: CoroutineScope) {
         mutableTokens.value = emptyList()
         mutableAutoLockMinutes.value = 0
         mutableBiometricGate.value = false
+        mutableNftContracts.value = emptyList()
     }
 
     fun disconnect(host: String) {
@@ -1781,6 +1876,8 @@ class WalletManager(context: Context, private val scope: CoroutineScope) {
         const val KEY_TOKENS = "tokens"
         const val KEY_AUTO_LOCK_MINUTES = "autoLockMinutes"
         const val KEY_BIOMETRIC_GATE = "biometricGate"
+        const val KEY_NFT_CONTRACTS = "nftContracts"
+        const val MAX_NFT_IDS = 100
         const val AUTO_LOCK_CHECK_MS = 15_000L
         const val PRICE_CACHE_MS = 120_000L
 

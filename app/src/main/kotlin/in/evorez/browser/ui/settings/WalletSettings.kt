@@ -84,9 +84,12 @@ import kotlinx.coroutines.launch
 import `in`.evorez.browser.wallet.Evm
 import `in`.evorez.browser.wallet.EvmChain
 import `in`.evorez.browser.wallet.FeeQuote
+import `in`.evorez.browser.wallet.NftContract
 import `in`.evorez.browser.wallet.Hex
+import `in`.evorez.browser.wallet.TokenAsset
 import `in`.evorez.browser.wallet.TokenPrice
 import `in`.evorez.browser.wallet.WalletAccount
+import `in`.evorez.browser.wallet.explorerAddressUrl
 import `in`.evorez.browser.wallet.explorerTxUrl
 import `in`.evorez.browser.wallet.erc20TransferData
 import `in`.evorez.browser.wallet.formatUnits
@@ -189,6 +192,10 @@ internal fun WalletSettings() {
         }
         "send" -> {
             SendSection(onBack = { walletSubPage = null })
+            return
+        }
+        "tokens" -> {
+            TokensSection(onBack = { walletSubPage = null })
             return
         }
     }
@@ -303,6 +310,7 @@ internal fun WalletSettings() {
             onReceive = { walletSubPage = "receive" },
             onActivity = { walletSubPage = "activity" },
             onSend = { walletSubPage = "send" },
+            onTokens = { walletSubPage = "tokens" },
         )
         ListRow(
             "Wallet address",
@@ -679,6 +687,7 @@ private fun BalanceSection(
     onReceive: () -> Unit,
     onActivity: () -> Unit,
     onSend: () -> Unit,
+    onTokens: () -> Unit,
 ) {
     val vm = app.vm
     val wallet = vm.wallet
@@ -741,6 +750,9 @@ private fun BalanceSection(
         )
         Spacer(Modifier.width(12.dp))
         EvoButton("Activity", onActivity, Modifier.weight(1f), glyph = Glyphs.History)
+    }
+    Row(Modifier.padding(horizontal = CARD_MARGIN, vertical = 8.dp)) {
+        EvoButton("Tokens & NFTs", onTokens, Modifier.weight(1f), glyph = Glyphs.Key)
     }
 }
 
@@ -832,6 +844,16 @@ private fun ActivitySection(onBack: () -> Unit) {
     val wallet = vm.wallet
     val history by wallet.txHistory.collectAsStateWithLifecycle()
     val chainById = remember { wallet.allChains().associateBy { it.chainId } }
+
+    // Refresh pending broadcasts against their chain receipts (best effort).
+    LaunchedEffect(history) {
+        history.filter { it.status == "pending" }.forEach { record ->
+            val status = wallet.txStatus(record.chainId, record.hash)
+            if (status != "pending") {
+                wallet.updateTxStatus(record.chainId, record.hash, status)
+            }
+        }
+    }
 
     Row(Modifier.padding(horizontal = CARD_MARGIN, vertical = 8.dp)) {
         EvoButton("Back to wallet", onBack, Modifier.weight(1f))
@@ -1702,4 +1724,374 @@ private fun promptBiometricUnlock(
             }
         },
     )
+}
+
+/** One ERC-20 row with expandable management actions. */
+@Composable
+private fun TokenAssetRow(
+    token: TokenAsset,
+    balance: BigInteger?,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    onCopyAddress: () -> Unit,
+    onExplorer: () -> Unit,
+    onToggleHidden: () -> Unit,
+    onToggleSpam: () -> Unit,
+    onRemove: () -> Unit,
+) {
+    val title = token.name.ifBlank { token.symbol }
+    ListRow(
+        title,
+        subtitle = if (token.symbol == title) {
+            shortAddressText(token.address)
+        } else {
+            "${token.symbol} \u00B7 ${shortAddressText(token.address)}"
+        } + " \u00B7 " + (balance?.let {
+            "${formatUnits(it, token.decimals)} available"
+        } ?: "balance unknown"),
+        glyph = Glyphs.Key,
+        onClick = onToggle,
+    )
+    if (expanded) {
+        Row(Modifier.padding(horizontal = CARD_MARGIN, vertical = 8.dp)) {
+            EvoButton("Copy address", onCopyAddress, Modifier.weight(1f), glyph = Glyphs.Copy)
+            Spacer(Modifier.width(12.dp))
+            EvoButton("Explorer", onExplorer, Modifier.weight(1f), glyph = Glyphs.External)
+        }
+        Row(Modifier.padding(horizontal = CARD_MARGIN, vertical = 8.dp)) {
+            EvoButton(
+                if (token.hidden) "Unhide" else "Hide",
+                onToggleHidden,
+                Modifier.weight(1f),
+            )
+            Spacer(Modifier.width(12.dp))
+            EvoButton(
+                if (token.spam) "Not spam" else "Mark spam",
+                onToggleSpam,
+                Modifier.weight(1f),
+            )
+            Spacer(Modifier.width(12.dp))
+            EvoButton(
+                "Remove",
+                onRemove,
+                Modifier.weight(1f),
+                emphasis = ButtonEmphasis.TONAL,
+                glyph = Glyphs.Trash,
+            )
+        }
+    }
+}
+
+/**
+ * Tokens & NFTs for the active chain: live balanceOf reads, manual import
+ * (with contract metadata read-back), hide/spam management, and watched
+ * ERC-721 contracts showing owned token IDs. No auto-discovery — without a
+ * paid indexer EVO cannot know what you own beyond contracts you add.
+ */
+@Composable
+private fun TokensSection(onBack: () -> Unit) {
+    val vm = app.vm
+    val wallet = vm.wallet
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val chain by wallet.chain.collectAsStateWithLifecycle()
+    val address by wallet.address.collectAsStateWithLifecycle()
+    val allTokens by wallet.tokens.collectAsStateWithLifecycle()
+    val nftContracts by wallet.nftContracts.collectAsStateWithLifecycle()
+
+    var expandedKey by remember { mutableStateOf<String?>(null) }
+    var balances by remember { mutableStateOf<Map<String, BigInteger>>(emptyMap()) }
+    var nativeBalance by remember { mutableStateOf<BigInteger?>(null) }
+    var nftIds by remember { mutableStateOf<Map<String, List<BigInteger>>>(emptyMap()) }
+    var importAddress by remember { mutableStateOf("") }
+    var importSymbol by remember { mutableStateOf("") }
+    var importDecimals by remember { mutableStateOf("") }
+    var importNote by remember { mutableStateOf<String?>(null) }
+    var readingInfo by remember { mutableStateOf(false) }
+    var nftAddress by remember { mutableStateOf("") }
+    var nftLabel by remember { mutableStateOf("") }
+    var confirmRemoveNft by remember { mutableStateOf<String?>(null) }
+
+    val owner = address
+    val chainTokens = allTokens.filter { it.chainId == chain.chainId }
+    val visibleTokens = chainTokens.filter { !it.hidden && !it.spam }
+    val hiddenTokens = chainTokens.filter { it.hidden && !it.spam }
+    val spamTokens = chainTokens.filter { it.spam }
+    val chainNfts = nftContracts.filter { it.chainId == chain.chainId }
+
+    LaunchedEffect(chain.chainId, owner, allTokens, nftContracts) {
+        if (owner == null) return@LaunchedEffect
+        nativeBalance = wallet.nativeBalanceWei(chain.chainId, owner)
+        val fetched = mutableMapOf<String, BigInteger>()
+        visibleTokens.forEach { token ->
+            wallet.tokenBalance(chain.chainId, token.address, owner)
+                ?.let { fetched[token.address] = it }
+        }
+        balances = fetched
+        val ids = mutableMapOf<String, List<BigInteger>>()
+        chainNfts.forEach { contract ->
+            wallet.nftTokenIds(chain.chainId, contract.address, owner)
+                ?.let { ids[contract.address] = it }
+        }
+        nftIds = ids
+    }
+
+    fun openExplorer(url: String?) {
+        if (url != null) {
+            vm.load(url)
+            app.nav.home()
+        } else {
+            vm.message = UiMessage("No block explorer for this network")
+        }
+    }
+
+    Row(Modifier.padding(horizontal = CARD_MARGIN, vertical = 8.dp)) {
+        EvoButton("Back to wallet", onBack, Modifier.weight(1f))
+    }
+    SectionHeader("Tokens")
+    Note(
+        "Balances are read live from ${chain.name} (balanceOf). Importing a " +
+            "token only makes it visible — it never moves funds.",
+    )
+    ListRow(
+        chain.symbol,
+        subtitle = "Native coin \u00B7 " + (nativeBalance?.let {
+            "${formatUnits(it, 18)} available"
+        } ?: "balance unknown"),
+        glyph = Glyphs.Wallet,
+        value = "Native",
+    )
+    if (visibleTokens.isEmpty()) {
+        Note("No tokens yet. Import one below, or add one from a site with "Add token".")
+    }
+    visibleTokens.forEach { token ->
+        val key = "token:${token.address}"
+        TokenAssetRow(
+            token = token,
+            balance = balances[token.address],
+            expanded = expandedKey == key,
+            onToggle = { expandedKey = if (expandedKey == key) null else key },
+            onCopyAddress = {
+                context.copyText("Token address", token.address, sensitive = true)
+                vm.message = UiMessage("Token address copied")
+            },
+            onExplorer = { openExplorer(explorerAddressUrl(chain, token.address)) },
+            onToggleHidden = { wallet.setTokenHidden(chain.chainId, token.address, !token.hidden) },
+            onToggleSpam = { wallet.setTokenSpam(chain.chainId, token.address, !token.spam) },
+            onRemove = {
+                wallet.removeToken(chain.chainId, token.address)
+                vm.message = UiMessage("${token.symbol} removed")
+            },
+        )
+    }
+
+    SectionHeader("Import token")
+    EvoTextField(
+        importAddress, { importAddress = it }, "Token contract address (0x\u2026)",
+        Modifier.cell(), singleLine = false,
+    )
+    Row(Modifier.padding(horizontal = CARD_MARGIN, vertical = 8.dp)) {
+        EvoButton(
+            if (readingInfo) "Reading contract\u2026" else "Read token info",
+            {
+                scope.launch {
+                    readingInfo = true
+                    val meta = wallet.readTokenMetadata(chain.chainId, importAddress.trim())
+                    readingInfo = false
+                    if (meta != null) {
+                        importSymbol = meta.first
+                        importDecimals = meta.second.toString()
+                        importNote = "Read from the contract — verify it matches the real token before adding."
+                    } else {
+                        importNote = "Couldn't read this contract. Enter symbol and decimals manually, and double-check the address."
+                    }
+                }
+            },
+            Modifier.weight(1f),
+            enabled = !readingInfo && importAddress.isNotBlank(),
+        )
+    }
+    EvoTextField(importSymbol, { importSymbol = it }, "Symbol (e.g. USDC)", Modifier.cell())
+    EvoTextField(importDecimals, { importDecimals = it }, "Decimals (e.g. 6)", Modifier.cell())
+    importNote?.let { Note(it) }
+    Row(Modifier.padding(horizontal = CARD_MARGIN, vertical = 8.dp)) {
+        EvoButton(
+            "Add token",
+            {
+                val decimals = importDecimals.trim().toIntOrNull() ?: -1
+                wallet.addToken(
+                    TokenAsset(
+                        chainId = chain.chainId,
+                        address = importAddress.trim(),
+                        symbol = importSymbol.trim(),
+                        decimals = decimals,
+                    ),
+                ).fold(
+                    onSuccess = {
+                        importAddress = ""
+                        importSymbol = ""
+                        importDecimals = ""
+                        importNote = null
+                        vm.message = UiMessage("Token added")
+                    },
+                    onFailure = {
+                        vm.message = UiMessage(it.message ?: "Could not add token")
+                    },
+                )
+            },
+            Modifier.weight(1f),
+            emphasis = ButtonEmphasis.PRIMARY,
+            enabled = importAddress.isNotBlank() && importSymbol.isNotBlank(),
+        )
+    }
+
+    if (hiddenTokens.isNotEmpty()) {
+        SectionHeader("Hidden")
+        hiddenTokens.forEach { token ->
+            val key = "token:${token.address}"
+            TokenAssetRow(
+                token = token,
+                balance = balances[token.address],
+                expanded = expandedKey == key,
+                onToggle = { expandedKey = if (expandedKey == key) null else key },
+                onCopyAddress = {
+                    context.copyText("Token address", token.address, sensitive = true)
+                    vm.message = UiMessage("Token address copied")
+                },
+                onExplorer = { openExplorer(explorerAddressUrl(chain, token.address)) },
+                onToggleHidden = {
+                    wallet.setTokenHidden(chain.chainId, token.address, !token.hidden)
+                },
+                onToggleSpam = { wallet.setTokenSpam(chain.chainId, token.address, !token.spam) },
+                onRemove = {
+                    wallet.removeToken(chain.chainId, token.address)
+                    vm.message = UiMessage("${token.symbol} removed")
+                },
+            )
+        }
+    }
+    if (spamTokens.isNotEmpty()) {
+        SectionHeader("Spam")
+        spamTokens.forEach { token ->
+            val key = "token:${token.address}"
+            TokenAssetRow(
+                token = token,
+                balance = balances[token.address],
+                expanded = expandedKey == key,
+                onToggle = { expandedKey = if (expandedKey == key) null else key },
+                onCopyAddress = {
+                    context.copyText("Token address", token.address, sensitive = true)
+                    vm.message = UiMessage("Token address copied")
+                },
+                onExplorer = { openExplorer(explorerAddressUrl(chain, token.address)) },
+                onToggleHidden = {
+                    wallet.setTokenHidden(chain.chainId, token.address, !token.hidden)
+                },
+                onToggleSpam = { wallet.setTokenSpam(chain.chainId, token.address, !token.spam) },
+                onRemove = {
+                    wallet.removeToken(chain.chainId, token.address)
+                    vm.message = UiMessage("${token.symbol} removed")
+                },
+            )
+        }
+    }
+
+    SectionHeader("NFTs")
+    Note(
+        "Watch an ERC-721 contract to list the token IDs this account owns. " +
+            "Images and metadata aren't fetched — open the contract on its " +
+            "explorer to view them.",
+    )
+    if (chainNfts.isEmpty()) {
+        Note("No NFT contracts watched on ${chain.name} yet.")
+    }
+    chainNfts.forEach { contract ->
+        val ids = nftIds[contract.address]
+        ListRow(
+            contract.label.ifBlank { shortAddressText(contract.address) },
+            subtitle = if (ids == null) {
+                "Could not read this contract \u00B7 ${shortAddressText(contract.address)}"
+            } else {
+                "${ids.size} owned \u00B7 IDs: " +
+                    ids.take(12).joinToString(", ") +
+                    if (ids.size > 12) " \u2026" else ""
+            },
+            glyph = Glyphs.Image,
+            value = ids?.size?.toString(),
+            onClick = { openExplorer(explorerAddressUrl(chain, contract.address)) },
+        )
+        Row(Modifier.padding(horizontal = CARD_MARGIN, vertical = 8.dp)) {
+            EvoButton(
+                if (confirmRemoveNft == contract.address) {
+                    "Tap again to stop watching"
+                } else {
+                    "Stop watching"
+                },
+                {
+                    if (confirmRemoveNft == contract.address) {
+                        wallet.removeNftContract(chain.chainId, contract.address)
+                        confirmRemoveNft = null
+                        vm.message = UiMessage("Stopped watching contract")
+                    } else {
+                        confirmRemoveNft = contract.address
+                    }
+                },
+                Modifier.weight(1f),
+                emphasis = if (confirmRemoveNft == contract.address) {
+                    ButtonEmphasis.DANGER
+                } else {
+                    ButtonEmphasis.TONAL
+                },
+                glyph = Glyphs.Trash,
+            )
+        }
+    }
+    EvoTextField(
+        nftAddress, { nftAddress = it }, "NFT contract address (ERC-721)",
+        Modifier.cell(), singleLine = false,
+    )
+    EvoTextField(nftLabel, { nftLabel = it }, "Label (optional)", Modifier.cell())
+    Row(Modifier.padding(horizontal = CARD_MARGIN, vertical = 8.dp)) {
+        EvoButton(
+            "Watch contract",
+            {
+                scope.launch {
+                    val trimmed = nftAddress.trim()
+                    val checksummed = if (Evm.isAddress(trimmed)) {
+                        Evm.checksum(Hex.decode(trimmed))
+                    } else {
+                        null
+                    }
+                    val ids = if (checksummed != null && owner != null) {
+                        wallet.nftTokenIds(chain.chainId, checksummed, owner)
+                    } else {
+                        null
+                    }
+                    if (ids == null) {
+                        vm.message = UiMessage(
+                            "That contract doesn't answer ERC-721 enumerable calls (or is unreachable)",
+                        )
+                    } else {
+                        wallet.addNftContract(
+                            NftContract(chain.chainId, trimmed, nftLabel),
+                        ).fold(
+                            onSuccess = {
+                                nftAddress = ""
+                                nftLabel = ""
+                                vm.message = UiMessage("Now watching this contract")
+                            },
+                            onFailure = {
+                                vm.message = UiMessage(
+                                    it.message ?: "Could not watch this contract",
+                                )
+                            },
+                        )
+                    }
+                }
+            },
+            Modifier.weight(1f),
+            emphasis = ButtonEmphasis.PRIMARY,
+            enabled = nftAddress.isNotBlank(),
+        )
+    }
 }
