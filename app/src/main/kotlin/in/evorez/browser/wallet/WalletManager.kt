@@ -74,6 +74,30 @@ internal fun walletSuffixForTab(
     else -> walletStorageSuffix(ProfileKind.Named(profileId))
 }
 
+/**
+ * Verifies recovery credentials without touching storage (pre-CI correction
+ * 2): the phrase must be valid BIP-39 (checksum), and its derived account-0
+ * address must match [expectedAddress] when one is known — the vault's
+ * plaintext address, or the saved primary account. Returns the derived
+ * address. Nothing is read from or written to disk here.
+ */
+internal fun verifyRecoveryPhrase(
+    phrase: String,
+    expectedAddress: String?,
+): Result<String> = runCatching {
+    val normalized = Bip39.normalize(phrase)
+    require(Bip39.isValid(normalized)) {
+        "That recovery phrase is invalid — check the words and their order"
+    }
+    val derived = HdWallet.mnemonicToPrivateKey(normalized)
+    val address = Evm.addressOf(derived)
+    derived.fill(0)
+    require(
+        expectedAddress == null || address.equals(expectedAddress, ignoreCase = true),
+    ) { "That phrase belongs to a different wallet" }
+    address
+}
+
 /** An EVM network the wallet can sign and broadcast for. */
 @Serializable
 data class EvmChain(
@@ -760,9 +784,9 @@ class WalletManager(
         var newKey: ByteArray? = null
         if (mutableUnlocked.value && !target.watchOnly) {
             newKey = if (target.index == 0) {
-                vault.load()
+                sessionMnemonic?.let { HdWallet.mnemonicToPrivateKey(it) } ?: vault.load()
             } else {
-                val mnemonic = vault.loadMnemonic()
+                val mnemonic = sessionMnemonic ?: vault.loadMnemonic()
                     ?: throw IllegalStateException(
                         "This account's recovery phrase isn't stored on this device",
                     )
@@ -788,7 +812,7 @@ class WalletManager(
         require(mutableCanDerive.value) {
             "This wallet has no stored recovery phrase — use the upgrade option below"
         }
-        val mnemonic = vault.loadMnemonic()
+        val mnemonic = sessionMnemonic ?: vault.loadMnemonic()
             ?: throw IllegalStateException("Recovery phrase unavailable")
         val nextIndex = (mutableAccounts.value.filter { !it.watchOnly }
             .maxOfOrNull { it.index } ?: -1) + 1
@@ -932,7 +956,7 @@ class WalletManager(
 
     /** Stored recovery phrase for the backup flow; only while unlocked. */
     fun recoveryPhrase(): String? =
-        if (mutableUnlocked.value) vault.loadMnemonic() else null
+        if (!mutableUnlocked.value) null else sessionMnemonic ?: vault.loadMnemonic()
 
     private fun broadcastAccountsChanged() {
         val approved = mutableHosts.value
@@ -949,6 +973,10 @@ class WalletManager(
 
     @Volatile
     private var sessionKey: ByteArray? = null
+    /** Phrase of the unlocked session (memory only; cleared on lock). Lets
+     *  account switching/derivation work without re-reading the vault, which
+     *  per-use auth-bound keys cannot do outside a biometric prompt. */
+    private var sessionMnemonic: String? = null
 
     // ---- Balances and prices (dashboard) -----------------------------------
 
@@ -1224,17 +1252,53 @@ class WalletManager(
                 return false
             }
             sessionKey = derived
+            sessionMnemonic = mnemonic
         } else {
             sessionKey = key
         }
+        sessionMnemonic = mnemonic
         mutableUnlocked.value = true
         touchActivity()
         return true
     }
 
+    /**
+     * Non-destructive recovery for a broken vault (pre-CI correction 2): the
+     * phrase and its derived address are verified BEFORE anything on disk
+     * changes; the broken file is backed up, rewritten from the verified
+     * credentials, and must then unlock — otherwise the backup is restored.
+     * Accounts, permissions and history (prefs) are never touched.
+     */
+    fun recoverBrokenVault(phrase: String): Result<Unit> = runCatching {
+        require(vault.broken || mutableVaultBroken.value) {
+            "This wallet is readable — use normal unlock instead"
+        }
+        val expected = vault.address
+            ?: mutableAccounts.value.firstOrNull { it.index == 0 }?.address
+        verifyRecoveryPhrase(phrase, expected).getOrThrow()
+        val normalized = Bip39.normalize(phrase)
+        val keyBytes = HdWallet.mnemonicToPrivateKey(normalized)
+        try {
+            vault.restoreFromRecovery(keyBytes, normalized).getOrThrow()
+        } finally {
+            keyBytes.fill(0)
+        }
+        mutableVaultBroken.value = false
+        mutableAuthBound.value = false
+        mutableCanDerive.value = true
+        if (!unlock()) {
+            vault.rollbackRecovery()
+            mutableVaultBroken.value = true
+            throw IllegalStateException(
+                "The restored wallet could not be unlocked — previous data restored",
+            )
+        }
+    }
+
     fun lock() {
         sessionKey?.fill(0)
         sessionKey = null
+        sessionMnemonic = null
         mutableUnlocked.value = false
         // Locked = no live provider sessions: tell approved pages the account
         // is gone, then forget every session (13b). Pages re-register on
@@ -1250,6 +1314,7 @@ class WalletManager(
     fun removeWallet() {
         sessionKey?.fill(0)
         sessionKey = null
+        sessionMnemonic = null
         drainPending(WalletException(-32000, "Wallet was removed"))
         vault.delete()
         prefs.edit { clear() }
@@ -1295,6 +1360,7 @@ class WalletManager(
             mutableCanDerive.value = true
         }
         sessionKey = privateKey.copyOf()
+        sessionMnemonic = mnemonic
         privateKey.fill(0)
         val primary = WalletAccount(index = 0, address = vault.address.orEmpty())
         mutableAccounts.value = listOf(primary)

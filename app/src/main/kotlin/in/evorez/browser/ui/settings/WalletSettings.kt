@@ -181,6 +181,7 @@ internal fun WalletSettings() {
     val chainHealth by wallet.chainHealth.collectAsStateWithLifecycle()
     var biometricFailed by remember { mutableStateOf(false) }
     var confirmBrokenRemove by remember { mutableStateOf(false) }
+    var recoveryText by remember { mutableStateOf("") }
     val tabs by vm.tabs.collectAsStateWithLifecycle()
     val currentPage = tabs.selected?.url?.takeIf { it.startsWith("http") }
 
@@ -219,7 +220,7 @@ internal fun WalletSettings() {
 
     // Recovery phrases and typed private keys must never reach screenshots,
     // screen recordings or the recents thumbnail.
-    SecureScreenEffect(recovery != null || importText.isNotBlank() || secretOnScreen)
+    SecureScreenEffect(recovery != null || importText.isNotBlank() || recoveryText.isNotBlank() || secretOnScreen)
 
     SectionHeader("EVO Wallet")
     if (!created) {
@@ -343,10 +344,36 @@ internal fun WalletSettings() {
         if (vaultBroken) {
             Note(
                 "This wallet's protection was reset (for example, your biometrics " +
-                    "changed) and its encrypted data can't be read on this device. " +
-                    "Nothing has been deleted yet: remove the encrypted wallet here, " +
-                    "then import your recovery phrase to restore the same wallet.",
+                    "changed) and its encrypted data can't be read yet. Nothing has " +
+                    "been deleted. Enter your recovery phrase: EVO verifies it " +
+                    "derives this wallet's address BEFORE replacing anything, and " +
+                    "keeps a backup copy until the restore unlocks successfully.",
             )
+            EvoTextField(
+                recoveryText, { recoveryText = it },
+                "Recovery phrase (12/24 words)",
+                Modifier.cell(), singleLine = false, plain = true,
+            )
+            Row(Modifier.padding(horizontal = CARD_MARGIN, vertical = 8.dp)) {
+                EvoButton(
+                    "Verify & restore wallet",
+                    {
+                        wallet.recoverBrokenVault(recoveryText).fold(
+                            onSuccess = {
+                                recoveryText = ""
+                                vm.message = UiMessage("Wallet restored")
+                            },
+                            onFailure = {
+                                vm.message = UiMessage(
+                                    it.message ?: "Could not restore the wallet",
+                                )
+                            },
+                        )
+                    },
+                    Modifier.weight(1f),
+                    enabled = recoveryText.isNotBlank(),
+                )
+            }
             Row(Modifier.padding(horizontal = CARD_MARGIN, vertical = 8.dp)) {
                 EvoButton(
                     if (confirmBrokenRemove) {
