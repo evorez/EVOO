@@ -2,22 +2,33 @@ package `in`.evorez.browser.ui.settings
 
 import android.app.Activity
 import android.content.Intent
+import android.graphics.Bitmap
 import android.view.WindowManager
 import android.net.Uri
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.core.graphics.createBitmap
 import androidx.core.net.toUri
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.qrcode.QRCodeWriter
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import `in`.evorez.browser.browser.UiMessage
 import `in`.evorez.browser.design.ButtonEmphasis
@@ -33,7 +44,14 @@ import `in`.evorez.browser.design.cell
 import `in`.evorez.browser.model.hostOf
 import `in`.evorez.browser.ui.app
 import `in`.evorez.browser.ui.copyText
+import java.math.BigInteger
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import `in`.evorez.browser.wallet.EvmChain
+import `in`.evorez.browser.wallet.TokenPrice
+import `in`.evorez.browser.wallet.explorerTxUrl
+import `in`.evorez.browser.wallet.formatUnits
 
 private data class WalletApp(val name: String, val packageName: String, val site: String)
 
@@ -81,7 +99,7 @@ internal fun WalletSettings() {
     var importText by remember { mutableStateOf("") }
     var recovery by remember { mutableStateOf<String?>(null) }
     var confirmRemove by remember { mutableStateOf(false) }
-    var networksOpen by remember { mutableStateOf(false) }
+    var walletSubPage by remember { mutableStateOf<String?>(null) }
 
     fun openUrl(url: String, fail: String) {
         runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri())) }
@@ -114,9 +132,19 @@ internal fun WalletSettings() {
         }
     }
 
-    if (networksOpen) {
-        NetworkManagerSection(onBack = { networksOpen = false })
-        return
+    when (walletSubPage) {
+        "networks" -> {
+            NetworkManagerSection(onBack = { walletSubPage = null })
+            return
+        }
+        "receive" -> {
+            ReceiveSection(onBack = { walletSubPage = null })
+            return
+        }
+        "activity" -> {
+            ActivitySection(onBack = { walletSubPage = null })
+            return
+        }
     }
 
     // Recovery phrases and typed private keys must never reach screenshots,
@@ -195,6 +223,10 @@ internal fun WalletSettings() {
             },
         )
     } else {
+        BalanceSection(
+            onReceive = { walletSubPage = "receive" },
+            onActivity = { walletSubPage = "activity" },
+        )
         ListRow(
             "Wallet address",
             subtitle = address ?: "",
@@ -211,7 +243,7 @@ internal fun WalletSettings() {
             glyph = Glyphs.Globe,
             value = chain.symbol,
             opensPage = true,
-            onClick = { networksOpen = true },
+            onClick = { walletSubPage = "networks" },
         )
         Row(Modifier.padding(horizontal = CARD_MARGIN, vertical = 8.dp)) {
             EvoButton(
@@ -516,6 +548,202 @@ private fun NetworkForm(
             Modifier.weight(1f),
             emphasis = ButtonEmphasis.PRIMARY,
             glyph = Glyphs.Check,
+        )
+    }
+}
+
+/**
+ * Dashboard balance card: real native balance for the active chain + account,
+ * an optional fiat estimate (free CoinGecko quote, cached), honest
+ * loading/error states, and a persisted hide-balance toggle. Refresh,
+ * Receive and Activity are the only actions — Send arrives with Phase 4,
+ * Tokens with Phase 8; nothing here is a placeholder.
+ */
+@Composable
+private fun BalanceSection(onReceive: () -> Unit, onActivity: () -> Unit) {
+    val vm = app.vm
+    val wallet = vm.wallet
+    val chain by wallet.chain.collectAsStateWithLifecycle()
+    val address by wallet.address.collectAsStateWithLifecycle()
+    val hide by wallet.hideBalance.collectAsStateWithLifecycle()
+    var balanceWei by remember { mutableStateOf<BigInteger?>(null) }
+    var price by remember { mutableStateOf<TokenPrice?>(null) }
+    var loading by remember { mutableStateOf(true) }
+    var refreshTick by remember { mutableStateOf(0) }
+    val currentAddress = address
+
+    LaunchedEffect(chain.chainId, currentAddress, refreshTick) {
+        if (currentAddress == null) {
+            loading = false
+            return@LaunchedEffect
+        }
+        loading = true
+        balanceWei = wallet.nativeBalanceWei(chain.chainId, currentAddress)
+        price = wallet.nativePrice(chain.chainId)
+        loading = false
+    }
+
+    SectionHeader("Balance")
+    val wei = balanceWei
+    val quote = price
+    val title = when {
+        hide -> "Balance hidden"
+        loading -> "Loading\u2026"
+        wei == null -> "Couldn't load balance"
+        else -> "${formatUnits(wei, 18)} ${chain.symbol}"
+    }
+    val subtitle = when {
+        hide -> "Tap the lock to show your balance"
+        loading -> "${chain.name} \u00B7 chain ${chain.chainId}"
+        wei == null -> "Check your connection, then tap Refresh"
+        quote == null -> "${chain.name} \u00B7 chain ${chain.chainId} \u00B7 price unavailable"
+        else -> "\u2248 $${formatFiat(wei, quote.usd)} \u00B7 \u20B9${formatFiat(wei, quote.inr)} \u00B7 ${chain.name}"
+    }
+    ListRow(
+        title,
+        subtitle = subtitle,
+        glyph = Glyphs.Wallet,
+        trailing = {
+            EvoIconButton(
+                if (hide) Glyphs.LockOpen else Glyphs.Lock,
+                if (hide) "Show balance" else "Hide balance",
+            ) { wallet.setHideBalance(!hide) }
+        },
+    )
+    Row(Modifier.padding(horizontal = CARD_MARGIN, vertical = 8.dp)) {
+        EvoButton("Refresh", { refreshTick++ }, Modifier.weight(1f), glyph = Glyphs.Reload)
+        Spacer(Modifier.width(12.dp))
+        EvoButton("Receive", onReceive, Modifier.weight(1f), glyph = Glyphs.QrCode)
+        Spacer(Modifier.width(12.dp))
+        EvoButton("Activity", onActivity, Modifier.weight(1f), glyph = Glyphs.History)
+    }
+}
+
+/** Fiat estimate for [wei] at [pricePerCoin]; display-only precision. */
+private fun formatFiat(wei: BigInteger?, pricePerCoin: Double): String {
+    if (wei == null) return "0.00"
+    val amount = formatUnits(wei, 18, maxFraction = 18).toDoubleOrNull() ?: 0.0
+    return String.format(Locale.US, "%,.2f", amount * pricePerCoin)
+}
+
+/** Receive screen: EIP-681 QR + full address + copy, with a wrong-network warning. */
+@Composable
+private fun ReceiveSection(onBack: () -> Unit) {
+    val vm = app.vm
+    val wallet = vm.wallet
+    val context = LocalContext.current
+    val chain by wallet.chain.collectAsStateWithLifecycle()
+    val address by wallet.address.collectAsStateWithLifecycle()
+    val currentAddress = address
+
+    Row(Modifier.padding(horizontal = CARD_MARGIN, vertical = 8.dp)) {
+        EvoButton("Back to wallet", onBack, Modifier.weight(1f))
+    }
+    SectionHeader("Receive")
+    if (currentAddress == null) {
+        Note("No wallet address yet.")
+        return
+    }
+    Note(
+        "Send only ${chain.symbol} on ${chain.name} (chain ${chain.chainId}) to this address. " +
+            "Sending other assets, or using a different network, can lose funds.",
+    )
+    Box(
+        Modifier.fillMaxWidth().padding(vertical = 12.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        QrCodeImage("ethereum:$currentAddress")
+    }
+    EvoTextField(
+        currentAddress, {}, "Wallet address", Modifier.cell(),
+        singleLine = false, plain = true,
+    )
+    Row(Modifier.padding(horizontal = CARD_MARGIN, vertical = 8.dp)) {
+        EvoButton(
+            "Copy address",
+            {
+                context.copyText("EVO Wallet address", currentAddress, sensitive = true)
+                vm.message = UiMessage("Address copied")
+            },
+            Modifier.weight(1f),
+            glyph = Glyphs.Copy,
+        )
+    }
+}
+
+/** ZXing-encoded QR bitmap; falls back to text when encoding fails. */
+@Composable
+private fun QrCodeImage(data: String) {
+    val bitmap = remember(data) { runCatching { qrBitmap(data, 640) }.getOrNull() }
+    if (bitmap != null) {
+        Image(
+            bitmap.asImageBitmap(),
+            contentDescription = "QR code for your wallet address",
+            modifier = Modifier.size(220.dp),
+        )
+    } else {
+        Note("QR code unavailable here — copy the address below instead.")
+    }
+}
+
+private fun qrBitmap(data: String, size: Int): Bitmap {
+    val matrix = QRCodeWriter().encode(data, BarcodeFormat.QR_CODE, size, size)
+    val bitmap = createBitmap(size, size)
+    for (x in 0 until size) {
+        for (y in 0 until size) {
+            bitmap.setPixel(
+                x, y,
+                if (matrix[x, y]) android.graphics.Color.BLACK else android.graphics.Color.WHITE,
+            )
+        }
+    }
+    return bitmap
+}
+
+/** Locally recorded broadcasts; tap opens the chain's block explorer. */
+@Composable
+private fun ActivitySection(onBack: () -> Unit) {
+    val vm = app.vm
+    val wallet = vm.wallet
+    val history by wallet.txHistory.collectAsStateWithLifecycle()
+    val chainById = remember { wallet.allChains().associateBy { it.chainId } }
+
+    Row(Modifier.padding(horizontal = CARD_MARGIN, vertical = 8.dp)) {
+        EvoButton("Back to wallet", onBack, Modifier.weight(1f))
+    }
+    SectionHeader("Activity")
+    Note(
+        "Transactions recorded on this device. The block explorer is the source " +
+            "of truth — tap a transaction to open it there.",
+    )
+    if (history.isEmpty()) {
+        Note("No transactions yet. Anything EVO Wallet broadcasts will appear here.")
+    }
+    history.forEach { record ->
+        val chain = chainById[record.chainId]
+        val value = record.valueWei.toBigIntegerOrNull() ?: BigInteger.ZERO
+        val whenText = remember(record.timestamp) {
+            SimpleDateFormat("d MMM, HH:mm", Locale.getDefault()).format(Date(record.timestamp))
+        }
+        ListRow(
+            if (record.hash.length > 18) {
+                record.hash.take(10) + "\u2026" + record.hash.takeLast(6)
+            } else {
+                record.hash
+            },
+            subtitle = "${formatUnits(value, 18)} ${chain?.symbol.orEmpty()} \u00B7 " +
+                "$whenText \u00B7 ${record.status}",
+            glyph = Glyphs.History,
+            value = chain?.name,
+            onClick = {
+                val url = chain?.let { explorerTxUrl(it, record.hash) }
+                if (url != null) {
+                    vm.load(url)
+                    app.nav.home()
+                } else {
+                    vm.message = UiMessage("No block explorer for this network")
+                }
+            },
         )
     }
 }

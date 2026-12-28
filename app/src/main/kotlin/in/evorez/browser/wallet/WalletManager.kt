@@ -149,6 +149,21 @@ class WalletException(val code: Int, message: String) : Exception(message)
 
 class WalletRpcException(message: String, val code: Int = -32603) : Exception(message)
 
+/** A native-coin price quote (USD + INR per coin). */
+data class TokenPrice(val usd: Double, val inr: Double)
+
+/** Base units → decimal string with at most [maxFraction] fraction digits. */
+internal fun formatUnits(value: BigInteger, decimals: Int, maxFraction: Int = 6): String {
+    val negative = value.signum() < 0
+    val abs = value.abs()
+    val scale = BigInteger.TEN.pow(decimals)
+    val whole = abs.divide(scale)
+    val fraction = abs.remainder(scale).toString().padStart(decimals, '0')
+        .take(maxFraction).trimEnd('0')
+    val sign = if (negative) "-" else ""
+    return if (fraction.isEmpty()) "$sign$whole" else "$sign$whole.$fraction"
+}
+
 /** Decimal ether from wei, for display: 0, 0.05, 1.25... */
 internal fun formatEther(wei: BigInteger): String {
     val unit = BigInteger.TEN.pow(18)
@@ -203,6 +218,19 @@ class WalletManager(context: Context, private val scope: CoroutineScope) {
     /** Whether test networks are listed in the Network Manager. */
     val showTestnets: StateFlow<Boolean> = mutableShowTestnets.asStateFlow()
 
+    private val mutableHideBalance = MutableStateFlow(
+        prefs.getBoolean(KEY_HIDE_BALANCE, false),
+    )
+    /** When true the dashboard masks amounts (shoulder-surfing protection). */
+    val hideBalance: StateFlow<Boolean> = mutableHideBalance.asStateFlow()
+
+    fun setHideBalance(hide: Boolean) {
+        prefs.edit { putBoolean(KEY_HIDE_BALANCE, hide) }
+        mutableHideBalance.value = hide
+    }
+
+    private val priceCache = mutableMapOf<String, Pair<TokenPrice, Long>>()
+
     private val mutableHealth = MutableStateFlow<Map<Long, RpcStatus>>(emptyMap())
     /** Last RPC probe result per chain (block height + latency). */
     val chainHealth: StateFlow<Map<Long, RpcStatus>> = mutableHealth.asStateFlow()
@@ -220,6 +248,59 @@ class WalletManager(context: Context, private val scope: CoroutineScope) {
 
     @Volatile
     private var unlockedKey: ByteArray? = null
+
+    // ---- Balances and prices (dashboard) -----------------------------------
+
+    /** Native balance of [address] on [chainId] in wei, or null if the RPC failed. */
+    suspend fun nativeBalanceWei(chainId: Long, address: String): BigInteger? {
+        val target = chains[chainId] ?: return null
+        return runCatching {
+            parseUint(
+                rpc(target, "eth_getBalance", buildJsonArray {
+                    add(JsonPrimitive(address))
+                    add(JsonPrimitive("latest"))
+                }),
+            )
+        }.getOrNull()
+    }
+
+    /**
+     * USD + INR price of a chain's native coin from CoinGecko's free public
+     * API (no key; answers cached for two minutes to respect rate limits).
+     * Null when the chain has no mapping or the call fails — the dashboard
+     * then shows the coin amount without a fiat estimate.
+     */
+    suspend fun nativePrice(chainId: Long): TokenPrice? {
+        val coinId = COINGECKO_IDS[chainId] ?: return null
+        priceCache[coinId]?.let { (price, at) ->
+            if (System.currentTimeMillis() - at < PRICE_CACHE_MS) return price
+        }
+        val fetched = withContext(Dispatchers.IO) {
+            runCatching {
+                val connection = (
+                    URL("https://api.coingecko.com/api/v3/simple/price?ids=$coinId&vs_currencies=usd,inr")
+                        .openConnection() as? HttpURLConnection
+                    ) ?: return@runCatching null
+                try {
+                    connection.connectTimeout = 8_000
+                    connection.readTimeout = 10_000
+                    connection.setRequestProperty("User-Agent", USER_AGENT)
+                    if (connection.responseCode !in 200..299) return@runCatching null
+                    val text = connection.inputStream.bufferedReader().readText()
+                    val obj = json.parseToJsonElement(text).jsonObject[coinId]?.jsonObject
+                        ?: return@runCatching null
+                    val usd = obj["usd"]?.jsonPrimitive?.content?.toDoubleOrNull()
+                        ?: return@runCatching null
+                    val inr = obj["inr"]?.jsonPrimitive?.content?.toDoubleOrNull() ?: usd
+                    TokenPrice(usd, inr)
+                } finally {
+                    connection.disconnect()
+                }
+            }.getOrNull()
+        }
+        if (fetched != null) priceCache[coinId] = fetched to System.currentTimeMillis()
+        return fetched
+    }
 
     // ---- Key lifecycle ----------------------------------------------------
 
@@ -281,6 +362,7 @@ class WalletManager(context: Context, private val scope: CoroutineScope) {
         mutableShowTestnets.value = false
         mutableHealth.value = emptyMap()
         mutableTxHistory.value = emptyList()
+        mutableHideBalance.value = false
     }
 
     fun disconnect(host: String) {
@@ -996,6 +1078,20 @@ class WalletManager(context: Context, private val scope: CoroutineScope) {
         const val KEY_FAV_CHAINS = "favoriteChains"
         const val KEY_SHOW_TESTNETS = "showTestnets"
         const val KEY_TX_HISTORY = "txHistory"
+        const val KEY_HIDE_BALANCE = "hideBalance"
+        const val PRICE_CACHE_MS = 120_000L
+
+        /** Chain id → CoinGecko coin id for fiat quotes (free public API). */
+        val COINGECKO_IDS: Map<Long, String> = mapOf(
+            1L to "ethereum",
+            11155111L to "ethereum",
+            137L to "matic-network",
+            56L to "binancecoin",
+            42161L to "ethereum",
+            8453L to "ethereum",
+            10L to "ethereum",
+            43114L to "avalanche-2",
+        )
         const val SEPOLIA_CHAIN_ID = 11155111L
         const val MAX_TX_RECORDS = 200
         const val USER_AGENT =
