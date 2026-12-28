@@ -44,7 +44,7 @@ class FilterEngineTest {
     @Test fun differentOptionsAreNotDuplicates() {
         val e = FilterEngine.build(
             listOf(
-                FilterSource("a", BlockCategory.ADS, sequenceOf("||ads.example.net^", "||ads.example.net^$script")),
+                FilterSource("a", BlockCategory.ADS, sequenceOf("||ads.example.net^", "||ads.example.net^\$script")),
             ),
         )
         assertEquals(2, e.activeRuleCount)

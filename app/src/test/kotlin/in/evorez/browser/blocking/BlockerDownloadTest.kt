@@ -51,7 +51,7 @@ class BlockerDownloadTest {
     fun timeoutsSaySoPlainly() {
         assertEquals(
             "The list server took too long to respond",
-            BlockerManager.userErrorFor(SocketTimeoutException("failed to connect to /192.168.31.7 (port 443) after 20000ms"),
+            BlockerManager.userErrorFor(SocketTimeoutException("failed to connect to /192.168.31.7 (port 443) after 20000ms")),
         )
     }
 
