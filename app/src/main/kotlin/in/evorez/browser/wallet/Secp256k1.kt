@@ -1,12 +1,16 @@
 package `in`.evorez.browser.wallet
 
 import java.math.BigInteger
-import java.security.SecureRandom
+import javax.crypto.Mac
+import javax.crypto.spec.SecretKeySpec
 
 /**
  * secp256k1 ECDSA over BigInteger (affine coordinates). Signing matters far more
  * than speed here — a handful of signatures per user action — so clarity wins
- * over Jacobian arithmetic. Low-s is enforced (EIP-2).
+ * over Jacobian arithmetic. Nonces come from RFC 6979 deterministic generation
+ * (HMAC-SHA256), so a signature never depends on RNG quality and the same
+ * (key, digest) always yields the same signature — cross-checked against
+ * eth-account's vectors in WalletSigningTest. Low-s is enforced (EIP-2).
  */
 internal object Secp256k1 {
     val P: BigInteger = BigInteger("FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEFFFFFC2F", 16)
@@ -18,8 +22,6 @@ internal object Secp256k1 {
     data class Point(val x: BigInteger, val y: BigInteger)
 
     data class Signature(val r: BigInteger, val s: BigInteger, val recoveryId: Int)
-
-    private val random = SecureRandom()
 
     fun publicKey(privateKey: BigInteger): Point = multiply(privateKey, Point(GX, GY))
 
@@ -39,9 +41,7 @@ internal object Secp256k1 {
 
     fun sign(privateKey: BigInteger, digest: ByteArray): Signature {
         val z = BigInteger(1, digest).mod(N)
-        while (true) {
-            var k = BigInteger(N.bitLength(), random)
-            while (k.signum() == 0 || k >= N) k = BigInteger(N.bitLength(), random)
+        for (k in deterministicNonces(privateKey, digest)) {
             val point = multiply(k, Point(GX, GY))
             val r = point.x.mod(N)
             if (r.signum() == 0) continue
@@ -54,6 +54,37 @@ internal object Secp256k1 {
             }
             return Signature(r, s, recovery)
         }
+        throw IllegalStateException("deterministic nonce generator exhausted")
+    }
+
+    /**
+     * RFC 6979 section 3.2 nonce stream (HMAC-SHA256, qlen = hlen = 256):
+     * bx is int2octets(x) || bits2octets(h1); each rejected candidate (out of
+     * range, or r/s == 0 in the caller) advances K/V with the 0x00 step.
+     */
+    private fun deterministicNonces(privateKey: BigInteger, digest: ByteArray): Sequence<BigInteger> = sequence {
+        val bx = toBytes32(privateKey) + toBytes32(BigInteger(1, digest).mod(N))
+        var v = ByteArray(32) { 1 }
+        var k = ByteArray(32)
+        k = hmacSha256(k, v + byteArrayOf(0) + bx)
+        v = hmacSha256(k, v)
+        k = hmacSha256(k, v + byteArrayOf(1) + bx)
+        v = hmacSha256(k, v)
+        while (true) {
+            v = hmacSha256(k, v)
+            val candidate = BigInteger(1, v)
+            if (candidate.signum() > 0 && candidate < N) {
+                yield(candidate)
+            }
+            k = hmacSha256(k, v + byteArrayOf(0))
+            v = hmacSha256(k, v)
+        }
+    }
+
+    private fun hmacSha256(key: ByteArray, data: ByteArray): ByteArray {
+        val mac = Mac.getInstance("HmacSHA256")
+        mac.init(SecretKeySpec(key, "HmacSHA256"))
+        return mac.doFinal(data)
     }
 
     /** Recovers the signer's public key; used by tests to prove signatures verify. */
