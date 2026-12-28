@@ -15,6 +15,16 @@ in 13.5 is complete. The state is machine-visible: `diagnosticsJson()`
 reports `"productionReleaseBlocked": true` and
 `"customCryptoAudited": false`, and the in-app Developer panel says the same.
 
+## CI verification status (2026-12-28)
+
+Run `52265865552` on commit `46aa07b` is fully green: unit tests (app 80
+tests + core modules), lint, Compose stability check, all APK variants,
+and the instrumented suites on API 26 (61 tests, 12 guarded skips) and
+API 36 (61 tests, 0 skipped). Rows are marked ✅ only where that evidence
+covers them; UI flows without automated coverage (send, QR scan,
+approval sheet, biometric prompts on real hardware, manual test-dapp
+checklist) stay 🟡.
+
 ## Legend
 
 | Mark | Meaning |
@@ -30,7 +40,7 @@ reports `"productionReleaseBlocked": true` and
 
 | Requirement | Status | Evidence / notes |
 |---|---|---|
-| Deterministic signing nonces (no RNG dependence) | 🟡 | RFC 6979 in `Secp256k1.sign`; vectors vs eth-account (`WalletSigningTest`, unrun) |
+| Deterministic signing nonces (no RNG dependence) | ✅ | RFC 6979 in `Secp256k1.sign`; vectors vs eth-account pass in CI (`WalletSigningTest`) |
 | Pending requests die with their tab | 🟡 | `invalidateSession` on release + host re-check at approve |
 | `eth_sign` risk surfaced to user | 🟡 | Disabled by default since 13b; sheet warning when enabled |
 | Screenshot protection on secret screens | 🟡 | `FLAG_SECURE` via `SecureScreenEffect` |
@@ -74,7 +84,7 @@ reports `"productionReleaseBlocked": true` and
 | Phrase verification on backup | 🟡 (3-word quiz) |
 | Backup display | 🟡 |
 | Removal confirmation | 🟡 |
-| Profile isolation | 🟡 (Phase 13a) |
+| Profile isolation | ✅ (Phase 13a; instrumented `WalletProfileIsolationTest` green on API 26/36 emulators) |
 
 ## Phase 4 — Send/Receive
 
@@ -101,7 +111,7 @@ reports `"productionReleaseBlocked": true` and
 | EIP-3085 add chain | 🟡 |
 | EIP-3326 switch chain (+ no-op when already on it) | 🟡 |
 | EIP-712 typed data | 🟡 v4 only — 🔧 v1/v2/v3 and unversioned `eth_signTypedData` return explicit errors |
-| EIP-155 signing | ✅ legacy vectors in `WalletCryptoTest` passed CI pre-upgrade; 🟡 new Sepolia vectors |
+| EIP-155 signing | ✅ vectors in `WalletCryptoTest` + `WalletSigningTest` (eth-account cross-checked) pass in CI |
 | `wallet_watchAsset` | 🟡 ERC-20 only (`⬜` ERC-721/1155) |
 | `wallet_revokePermissions` | 🟡 |
 | Permissions get/request | 🟡 (pre-existing surface, expanded in this pass) |
@@ -165,8 +175,8 @@ reports `"productionReleaseBlocked": true` and
 
 | Requirement | Status |
 |---|---|
-| Automated regression tests written | 🟡 (unit: signing/ABI/network/partition; instrumented: smoke + isolation) |
-| Executed against MetaMask test-dapp w/ disposable wallet | ⬜ **not yet run** — checklist below, Sepolia only |
+| Automated regression tests written | ✅ (unit: signing/ABI/network/partition/recovery; instrumented: smoke + isolation + broken-vault recovery — all executed in CI) |
+| Executed against MetaMask test-dapp w/ disposable wallet | ⬜ **not yet run** — checklist below, Sepolia only (emulator CI does not substitute) |
 
 ## Phase 12 — Delivery doc
 
@@ -178,7 +188,7 @@ reports `"productionReleaseBlocked": true` and
 
 | Requirement | Status |
 |---|---|
-| 13.1 Per-profile isolation (vaults, permissions, accounts, history, tokens, pending) | 🟡 (13a: partitioned prefs+vault files per profile; pending is per-manager; Private = no wallet) |
+| 13.1 Per-profile isolation (vaults, permissions, accounts, history, tokens, pending) | ✅ (13a partitions; instrumented isolation test green on emulators; Private = no wallet) |
 | 13.2 Non-destructive migration, legacy never auto-assigned to named profiles | 🟡 (Normal keeps legacy partition in place; named partitions start empty — covered by `WalletProfileIsolationTest`, unrun; 14c: recovery verifies credentials+derived address before replacing anything, with backup/rollback) |
 | 13.3 Keystore auth-bound protection + invalidation recovery | 🟡 (14b: per-use timeout-0, BIOMETRIC_STRONG-only key authorized via BiometricPrompt CryptoObject — the only configuration where Android honors enrollment invalidation; a timed window or device-credential allowance silently exempts the key. 14c: broken-vault phrase recovery) |
 | 13.4 Raw `eth_sign` disabled by default | 🟡 (13b; opt-in toggle in Security) |
@@ -187,7 +197,7 @@ reports `"productionReleaseBlocked": true` and
 | 13.6 Transaction confirmation integrity | 🟡 (13b: returned hash must equal keccak(signed bytes)) |
 | 13.6 Pending invalidation (navigation/close/account) | 🟡 (1.5b + 13b account capture) |
 | 13.7 Lock invalidates sessions + pending | 🟡 (13b: notify `accountsChanged []`, forget sessions, drain pending, zero key) |
-| 13.8 Regression tests (isolation/migration/locking/accounts) | 🟡 written, unrun |
+| 13.8 Regression tests (isolation/migration/locking/accounts) | ✅ written and green in CI (unit + API 26/36 emulator suites) |
 | 13.9 Requirement reconciliation | 🟡 (this document) |
 
 ## 13.5 — Cryptography review and decision
@@ -232,8 +242,8 @@ an audit is commissioned or any vector ever disagrees.
 7. ⬜ Anti-phishing list integration.
 8. ⬜ Fiat prices for custom chains / unregistered tokens.
 9. ⬜⛔ Independent security review of the custom signing implementation — **production release blocker** until done (see top of this file).
-10. ⬜ Executed MetaMask test-dapp run + CI pass (deferred by instruction;
-    everything 🟡 above converts only then).
+10. ⬜ Manual Sepolia test-dapp checklist on a real device (CI green;
+    UI flows without automated coverage stay 🟡 until then).
 
 ## Security limitations (consolidated)
 
