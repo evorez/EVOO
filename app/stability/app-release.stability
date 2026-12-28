@@ -265,6 +265,16 @@ public fun in.evorez.browser.ui.browser.ContextMenuSheet(source: in.evorez.brows
     - target: UNSTABLE (cross-module type without @Stable/@Immutable)
 
 @Composable
+private fun in.evorez.browser.ui.browser.ContractCallSummary(data: kotlin.ByteArray, chainId: kotlin.Long, contractAddress: kotlin.String?, tokens: kotlin.collections.List<in.evorez.browser.wallet.TokenAsset>): kotlin.Unit
+  skippable: true
+  restartable: true
+  params:
+    - data: UNSTABLE (cross-module type without @Stable/@Immutable)
+    - chainId: STABLE (primitive type)
+    - contractAddress: STABLE (class with no mutable properties)
+    - tokens: RUNTIME (requires runtime check)
+
+@Composable
 private fun in.evorez.browser.ui.browser.Counter(value: kotlin.Int, label: kotlin.String, modifier: androidx.compose.ui.Modifier): kotlin.Unit
   skippable: true
   restartable: true
@@ -961,7 +971,7 @@ public fun in.evorez.browser.ui.browser.WalletRequestSheet(request: in.evorez.br
   skippable: true
   restartable: true
   params:
-    - request: UNKNOWN (interface or non-final class; concrete implementation unknown)
+    - request: UNSTABLE (has mutable properties or unstable members)
     - onApprove: STABLE (function type)
     - onReject: STABLE (function type)
 
@@ -971,6 +981,13 @@ private fun in.evorez.browser.ui.browser.Wallpaper(fileName: kotlin.String?): ko
   restartable: true
   params:
     - fileName: STABLE (class with no mutable properties)
+
+@Composable
+private fun in.evorez.browser.ui.browser.Warning(text: kotlin.String): kotlin.Unit
+  skippable: true
+  restartable: true
+  params:
+    - text: STABLE (String is immutable)
 
 @Composable
 internal fun in.evorez.browser.ui.browser.WebContent(session: in.evorez.browser.engine.EngineSession?, vm: in.evorez.browser.browser.BrowserViewModel, edgeSwipe: kotlin.Boolean, modifier: androidx.compose.ui.Modifier): kotlin.Unit
@@ -1218,6 +1235,27 @@ internal fun in.evorez.browser.ui.settings.AccentRow(selected: in.evorez.browser
     - onCustom: STABLE (function type)
 
 @Composable
+private fun in.evorez.browser.ui.settings.AccountAvatar(account: in.evorez.browser.wallet.WalletAccount): kotlin.Unit
+  skippable: true
+  restartable: true
+  params:
+    - account: STABLE (class with no mutable properties)
+
+@Composable
+private fun in.evorez.browser.ui.settings.AccountsSection(onSecretVisible: kotlin.Function1<kotlin.Boolean, kotlin.Unit>): kotlin.Unit
+  skippable: true
+  restartable: true
+  params:
+    - onSecretVisible: STABLE (function type)
+
+@Composable
+private fun in.evorez.browser.ui.settings.ActivitySection(onBack: kotlin.Function0<kotlin.Unit>): kotlin.Unit
+  skippable: true
+  restartable: true
+  params:
+    - onBack: STABLE (function type)
+
+@Composable
 private fun in.evorez.browser.ui.settings.AddFilterList(onDismiss: kotlin.Function0<kotlin.Unit>, onAdd: kotlin.Function2<kotlin.String, kotlin.String, kotlin.Unit>): kotlin.Unit
   skippable: true
   restartable: true
@@ -1281,6 +1319,16 @@ internal fun in.evorez.browser.ui.settings.BackupSettings(settings: in.evorez.br
   params:
     - settings: STABLE (marked @Stable or @Immutable)
     - update: STABLE (function type)
+
+@Composable
+private fun in.evorez.browser.ui.settings.BalanceSection(onReceive: kotlin.Function0<kotlin.Unit>, onActivity: kotlin.Function0<kotlin.Unit>, onSend: kotlin.Function0<kotlin.Unit>, onTokens: kotlin.Function0<kotlin.Unit>): kotlin.Unit
+  skippable: true
+  restartable: true
+  params:
+    - onReceive: STABLE (function type)
+    - onActivity: STABLE (function type)
+    - onSend: STABLE (function type)
+    - onTokens: STABLE (function type)
 
 @Composable
 internal fun in.evorez.browser.ui.settings.BlockingSettings(settings: in.evorez.browser.model.BrowserSettings, update: kotlin.Function1<kotlin.Function1<in.evorez.browser.model.BrowserSettings, in.evorez.browser.model.BrowserSettings>, kotlin.Unit>): kotlin.Unit
@@ -1449,6 +1497,22 @@ private fun in.evorez.browser.ui.settings.MotionSection(settings: in.evorez.brow
     - preview: STABLE (function type)
 
 @Composable
+private fun in.evorez.browser.ui.settings.NetworkForm(chain: in.evorez.browser.wallet.EvmChain?, onCancel: kotlin.Function0<kotlin.Unit>, onSave: kotlin.Function1<in.evorez.browser.wallet.EvmChain, kotlin.Unit>): kotlin.Unit
+  skippable: true
+  restartable: true
+  params:
+    - chain: RUNTIME (requires runtime check)
+    - onCancel: STABLE (function type)
+    - onSave: STABLE (function type)
+
+@Composable
+private fun in.evorez.browser.ui.settings.NetworkManagerSection(onBack: kotlin.Function0<kotlin.Unit>): kotlin.Unit
+  skippable: true
+  restartable: true
+  params:
+    - onBack: STABLE (function type)
+
+@Composable
 internal fun in.evorez.browser.ui.settings.Note(text: kotlin.String): kotlin.Unit
   skippable: true
   restartable: true
@@ -1488,11 +1552,33 @@ internal fun in.evorez.browser.ui.settings.ProfilesSettings(settings: in.evorez.
     - update: STABLE (function type)
 
 @Composable
+private fun in.evorez.browser.ui.settings.QrCodeImage(data: kotlin.String): kotlin.Unit
+  skippable: true
+  restartable: true
+  params:
+    - data: STABLE (String is immutable)
+
+@Composable
+private fun in.evorez.browser.ui.settings.QrScannerView(onResult: kotlin.Function1<kotlin.String, kotlin.Unit>, onClose: kotlin.Function0<kotlin.Unit>): kotlin.Unit
+  skippable: true
+  restartable: true
+  params:
+    - onResult: STABLE (function type)
+    - onClose: STABLE (function type)
+
+@Composable
 internal fun in.evorez.browser.ui.settings.RadioMark(chosen: kotlin.Boolean): kotlin.Unit
   skippable: true
   restartable: true
   params:
     - chosen: STABLE (primitive type)
+
+@Composable
+private fun in.evorez.browser.ui.settings.ReceiveSection(onBack: kotlin.Function0<kotlin.Unit>): kotlin.Unit
+  skippable: true
+  restartable: true
+  params:
+    - onBack: STABLE (function type)
 
 @Composable
 internal fun in.evorez.browser.ui.settings.SearchSettings(settings: in.evorez.browser.model.BrowserSettings, update: kotlin.Function1<kotlin.Function1<in.evorez.browser.model.BrowserSettings, in.evorez.browser.model.BrowserSettings>, kotlin.Unit>): kotlin.Unit
@@ -1501,6 +1587,20 @@ internal fun in.evorez.browser.ui.settings.SearchSettings(settings: in.evorez.br
   params:
     - settings: STABLE (marked @Stable or @Immutable)
     - update: STABLE (function type)
+
+@Composable
+internal fun in.evorez.browser.ui.settings.SecureScreenEffect(active: kotlin.Boolean): kotlin.Unit
+  skippable: true
+  restartable: true
+  params:
+    - active: STABLE (primitive type)
+
+@Composable
+private fun in.evorez.browser.ui.settings.SendSection(onBack: kotlin.Function0<kotlin.Unit>): kotlin.Unit
+  skippable: true
+  restartable: true
+  params:
+    - onBack: STABLE (function type)
 
 @Composable
 public fun in.evorez.browser.ui.settings.SettingsScreen(page: kotlin.String?): kotlin.Unit
@@ -1593,6 +1693,28 @@ private fun in.evorez.browser.ui.settings.TintRow(current: in.evorez.browser.mod
     - onSelect: STABLE (function type)
 
 @Composable
+private fun in.evorez.browser.ui.settings.TokenAssetRow(token: in.evorez.browser.wallet.TokenAsset, balance: java.math.BigInteger?, expanded: kotlin.Boolean, onToggle: kotlin.Function0<kotlin.Unit>, onCopyAddress: kotlin.Function0<kotlin.Unit>, onExplorer: kotlin.Function0<kotlin.Unit>, onToggleHidden: kotlin.Function0<kotlin.Unit>, onToggleSpam: kotlin.Function0<kotlin.Unit>, onRemove: kotlin.Function0<kotlin.Unit>): kotlin.Unit
+  skippable: true
+  restartable: true
+  params:
+    - token: STABLE (class with no mutable properties)
+    - balance: STABLE (known stable type)
+    - expanded: STABLE (primitive type)
+    - onToggle: STABLE (function type)
+    - onCopyAddress: STABLE (function type)
+    - onExplorer: STABLE (function type)
+    - onToggleHidden: STABLE (function type)
+    - onToggleSpam: STABLE (function type)
+    - onRemove: STABLE (function type)
+
+@Composable
+private fun in.evorez.browser.ui.settings.TokensSection(onBack: kotlin.Function0<kotlin.Unit>): kotlin.Unit
+  skippable: true
+  restartable: true
+  params:
+    - onBack: STABLE (function type)
+
+@Composable
 internal fun in.evorez.browser.ui.settings.ToolbarMenuSettings(settings: in.evorez.browser.model.BrowserSettings, update: kotlin.Function1<kotlin.Function1<in.evorez.browser.model.BrowserSettings, in.evorez.browser.model.BrowserSettings>, kotlin.Unit>): kotlin.Unit
   skippable: true
   restartable: true
@@ -1614,6 +1736,16 @@ internal fun in.evorez.browser.ui.settings.WalletSettings(): kotlin.Unit
   skippable: true
   restartable: true
   params:
+
+@Composable
+private fun in.evorez.browser.ui.settings.settingsSearchContent(query: kotlin.String, onQueryChange: kotlin.Function1<kotlin.String, kotlin.Unit>, focusRequester: androidx.compose.ui.focus.FocusRequester, onOpen: kotlin.Function1<in.evorez.browser.ui.settings.SettingsEntry, kotlin.Unit>): kotlin.Unit
+  skippable: true
+  restartable: true
+  params:
+    - query: STABLE (String is immutable)
+    - onQueryChange: STABLE (function type)
+    - focusRequester: STABLE (marked @Stable or @Immutable)
+    - onOpen: STABLE (function type)
 
 @Composable
 public fun in.evorez.browser.ui.settingsState(): in.evorez.browser.model.BrowserSettings
