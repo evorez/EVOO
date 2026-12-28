@@ -86,4 +86,59 @@ class WalletSigningTest {
             TxSigner.signedRaw(keyBytes, tx),
         )
     }
+
+    @Test
+    fun `rfc6979 second key matches eth-account`() {
+        val key2 = BigInteger.valueOf(2)
+        val digest = Keccak256.hash("sepolia test 11155111".toByteArray(Charsets.UTF_8))
+        val signature = Secp256k1.sign(key2, digest)
+        assertEquals(
+            BigInteger("30fb7c70dd42b9aeb9720bfef90bde1d91274a18afb7b1d8f84734053e53b669", 16),
+            signature.r,
+        )
+        assertEquals(
+            BigInteger("19022730bfc813b8085bdcadbed837555178776575e1de4318285276892498a8", 16),
+            signature.s,
+        )
+        assertEquals(1, signature.recoveryId)
+    }
+
+    @Test
+    fun `personal_sign matches eth-account for key two`() {
+        val key2Bytes = Secp256k1.toBytes32(BigInteger.valueOf(2))
+        val expected = "0x" +
+            "9bc682e9f6f30bde13c466b808900dc7d8d89d5d9b71e580f206f71a149c018c" +
+            "7daa06cb5e3a0a6bbd3d825d31ece8130859e302da9670f543e89a21add786c5" +
+            "1c"
+        assertEquals(
+            expected,
+            Evm.signPersonal(key2Bytes, "hello".toByteArray(Charsets.UTF_8)),
+        )
+    }
+
+    @Test
+    fun `eip155 legacy contract-call raw matches eth-account`() {
+        val approveData = Hex.decode(
+            "0x095ea7b3" +
+                "0000000000000000000000009858effd232b4033e47d90003d41ec34ecaeda94" +
+                "f".repeat(64),
+        )
+        val tx = UnsignedTx(
+            nonce = BigInteger.valueOf(9),
+            gasPrice = BigInteger.valueOf(25_000_000_000L),
+            gasLimit = BigInteger.valueOf(46_000),
+            to = Hex.decode("0x3535353535353535353535353535353535353535"),
+            value = BigInteger.ZERO,
+            data = approveData,
+            chainId = 11155111L,
+        )
+        assertEquals(
+            "0xf8ad098505d21dba0082b3b094353535353535353535353535353535353535353580b844095ea7b3" +
+                "0000000000000000000000009858effd232b4033e47d90003d41ec34ecaeda94" +
+                "f".repeat(64) +
+                "8401546d72a09b2a1342d54599a1e75ccdccca87a3e5eee96661ae46337e0f2e8bb69d0587a1a0" +
+                "50612c7bdac84b78597a348a035994f1666e2724a333a336b1768aca175304f0",
+            TxSigner.signedRaw(keyBytes, tx),
+        )
+    }
 }
