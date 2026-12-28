@@ -48,6 +48,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLocale
+import kotlinx.coroutines.delay
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -340,7 +341,20 @@ private fun StartHistory() {
 
 @Composable
 private fun Greeting(custom: String) {
-    val now = remember { Calendar.getInstance() }
+    val context = LocalContext.current
+    val locale = LocalLocale.current.platformLocale
+    // Re-reads the time every minute while Home is open, so the greeting,
+    // date and clock never go stale (previously `now` was remembered once
+    // at first composition and could be hours wrong).
+    var now by remember { mutableStateOf(Calendar.getInstance()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            val cal = Calendar.getInstance()
+            now = cal
+            val millisLeft = (60 - cal.get(Calendar.SECOND)) * 1000L - cal.get(Calendar.MILLISECOND)
+            delay(millisLeft.coerceAtLeast(1_000L))
+        }
+    }
     val greeting = custom.ifBlank {
         when (now.get(Calendar.HOUR_OF_DAY)) {
             in 5..11 -> "Good morning"
@@ -349,10 +363,28 @@ private fun Greeting(custom: String) {
             else -> "Good night"
         }
     }
-    val locale = LocalLocale.current.platformLocale
-    val date = remember(locale) { SimpleDateFormat(DateFormat.getBestDateTimePattern(locale, "EEEEdMMMM"), locale).format(now.time) }
+    val date = remember(locale, now.get(Calendar.YEAR), now.get(Calendar.DAY_OF_YEAR)) {
+        SimpleDateFormat(DateFormat.getBestDateTimePattern(locale, "EEEEdMMMM"), locale).format(now.time)
+    }
+    val is24Hour = DateFormat.is24HourFormat(context)
+    val timeText = remember(now, is24Hour, locale) {
+        SimpleDateFormat(if (is24Hour) "HH:mm" else "h:mm a", locale).format(now.time)
+    }
     Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 22.dp)) {
-        Text(date, style = Evo.type.label, color = Evo.colors.textMuted)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(date, style = Evo.type.label, color = Evo.colors.textMuted)
+            Spacer(Modifier.weight(1f))
+            GlassSurface(cornerRadius = 20.dp, shadow = 0.4f) {
+                Row(
+                    Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    EvoIcon(Glyphs.Clock, null, tint = Evo.colors.textMuted, size = 14.dp)
+                    Spacer(Modifier.width(6.dp))
+                    Text(timeText, style = Evo.type.label, color = Evo.colors.text, maxLines = 1)
+                }
+            }
+        }
         Text(greeting, style = Evo.type.display, color = Evo.colors.text, modifier = Modifier.semantics { heading() })
     }
 }

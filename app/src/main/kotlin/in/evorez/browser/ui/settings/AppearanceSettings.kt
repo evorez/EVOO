@@ -149,8 +149,7 @@ internal fun AppearancePage(settings: BrowserSettings, update: Update) {
             ThemeSection(settings, update)
             LookSection(settings, update)
             GlassSection(settings, update, preview)
-            ToolbarSection(settings, update, preview)
-            TabBarSection(settings, update, preview)
+            BarsSection(settings, update, preview)
             MotionSection(settings, update, preview)
             OtherSections(settings, update)
             GroupBreak(32.dp)
@@ -357,17 +356,41 @@ private fun TintRow(current: GlassTint, onSelect: (GlassTint) -> Unit) {
     }
 }
 
+/** Subhead inside the unified bars card. */
 @Composable
-private fun ToolbarSection(settings: BrowserSettings, update: Update, preview: Preview) {
+private fun BarsSubhead(title: String) {
+    Row(Modifier.cell().fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 4.dp)) {
+        Text(title, style = Evo.type.overline, color = Evo.colors.textMuted)
+    }
+}
+
+/**
+ * Address bar, tab bar and tab rail in ONE card (EVO-16): they are one
+ * family of chrome, so they share a single collapsible card with clean
+ * subheads instead of three separate duplicate cards.
+ */
+@Composable
+private fun BarsSection(settings: BrowserSettings, update: Update, preview: Preview) {
     var open by remember { mutableStateOf(false) }
+    CollapsibleHeader("Address bar & tabs", open) { open = !open }
+    if (open) {
+        BarsSubhead("Address bar")
+        AddressBarControls(settings, update, preview)
+        BarsSubhead("Tab bar")
+        TabBarControls(settings, update, preview)
+        BarsSubhead("Tabs")
+        ChoiceRow("Tab overview", TabOverviewStyle.entries, settings.tabOverviewStyle, { it.label() }) { style -> update { it.copy(tabOverviewStyle = style) } }
+    }
+}
+
+@Composable
+private fun AddressBarControls(settings: BrowserSettings, update: Update, preview: Preview) {
     val look = settings.addressBar
     fun set(change: AddressBarSettings.() -> AddressBarSettings) = update { it.withAddressBar { t -> t.change() } }
     fun addressBarOf(change: AddressBarSettings.(Int) -> AddressBarSettings): BrowserSettings.(Int) -> BrowserSettings =
         { value -> withAddressBar { it.change(value) } }
     val pill = look.style != AddressBarStyle.BAR
 
-    CollapsibleHeader("Address bar", open) { open = !open }
-    if (open) {
     ChoiceRow("Style", AddressBarStyle.entries, look.style, { it.label() }) { chosen -> set { copy(style = chosen) } }
     if (look.style != AddressBarStyle.SPLIT) {
         PositionRow(look) { chosen -> set { copy(position = chosen) } }
@@ -409,7 +432,6 @@ private fun ToolbarSection(settings: BrowserSettings, update: Update, preview: P
         subtitle = "Drag the addressBar away from its edge for page actions and open tabs",
     )
     ListRow("Reset address bar", titleColor = Evo.colors.accent, onClick = { update { it.copy(savedAddressBar = AddressBarSettings()) } })
-    }
 }
 
 @Composable
@@ -446,9 +468,6 @@ private fun OtherSections(settings: BrowserSettings, update: Update) {
         { if (it == TypographyStyle.EVO) "EVO" else it.label() },
     ) { style -> update { it.copy(typography = style) } }
     ChoiceRow("Icon weight", IconStyle.entries, settings.iconStyle, { it.label() }) { style -> update { it.copy(iconStyle = style) } }
-
-    SectionHeader("Tabs")
-    ChoiceRow("Tab overview", TabOverviewStyle.entries, settings.tabOverviewStyle, { it.label() }) { style -> update { it.copy(tabOverviewStyle = style) } }
 
     SectionHeader("Web pages")
     SliderRow("Text size", settings.textZoomPercent.toFloat(), 50f..200f, { "${(it / 10).roundToInt() * 10}%" }) { value ->

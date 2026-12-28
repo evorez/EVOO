@@ -155,15 +155,12 @@ import kotlinx.coroutines.withContext
 
 /** The tab bar's own card, apart from the addressBar above: it comes and goes without touching the address pill. */
 @Composable
-internal fun TabBarSection(settings: BrowserSettings, update: Update, preview: Preview) {
-    var open by remember { mutableStateOf(false) }
+internal fun TabBarControls(settings: BrowserSettings, update: Update, preview: Preview) {
     val tabBar = settings.tabBar
     fun set(change: TabBarSettings.() -> TabBarSettings) = update { it.withTabBar { b -> b.change() } }
     fun tabBarOf(change: TabBarSettings.(Int) -> TabBarSettings): BrowserSettings.(Int) -> BrowserSettings =
         { value -> withTabBar { it.change(value) } }
 
-    CollapsibleHeader("Tab bar", open) { open = !open }
-    if (open) {
     SwitchRow(
         "Show tab bar", tabBar.enabled, { on -> set { copy(enabled = on) } },
         subtitle = "The open tabs in their own glass pill, apart from the addressBar — any addressBar style keeps its address pill while this is on",
@@ -172,7 +169,6 @@ internal fun TabBarSection(settings: BrowserSettings, update: Update, preview: P
         ChoiceRow("Tab bar position", TabBarPosition.entries, tabBar.position, { it.label() }) { chosen -> set { copy(position = chosen) } }
         LiveSlider("Tab bar height", tabBar.height, AddressBarRanges.height, ::dpText, preview, update, tabBarOf { copy(height = it) })
         Note("Hold the tab bar — by a tab, say — and drag to move it to any edge; it docks wherever you drop it. Tap a tab to switch to it, × to close it, + for a new tab.")
-    }
     }
 }
 
