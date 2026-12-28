@@ -255,6 +255,14 @@ class BrowserViewModel @Inject constructor(
     /** Whether [toolbarCollapse] is following the finger, rather than a state to animate to. */
     var toolbarTracking by mutableStateOf(false)
         private set
+
+    /**
+     * Bumps on every reveal-direction scroll (the page scrolling back up),
+     * even when the bar is already fully shown and [toolbarCollapse] cannot
+     * move. Fullscreen mode watches this to lock a tapped-open bar open.
+     */
+    var toolbarRevealTick by mutableStateOf(0)
+        private set
     private val collapsedState = derivedStateOf { GesturePolicy.settlesCollapsed(toolbarCollapse) }
     var toolbarCollapsed: Boolean
         get() = collapsedState.value
@@ -2035,6 +2043,7 @@ class BrowserViewModel @Inject constructor(
             if (toolbarCollapse != 0f) settleToolbar(false)
             return
         }
+        if (delta < 0) toolbarRevealTick++
         if (delta == 0 || (delta < 0 && !settings.addressBar.expandOnScrollUp)) return
         val distance = GesturePolicy.collapseDistancePx(density, settings.motion.gestureSensitivity)
         val next = (toolbarCollapse + delta / distance).coerceIn(0f, 1f)

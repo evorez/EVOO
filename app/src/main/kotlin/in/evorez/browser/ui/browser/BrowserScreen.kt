@@ -114,6 +114,7 @@ import `in`.evorez.browser.ui.shareText
 import kotlin.math.abs
 import kotlin.math.round
 import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -158,7 +159,34 @@ fun BrowserScreen() {
     // style keeps its top band whole, as before.
     val fsMode = settings.fullscreenMode
     var fsExpanded by remember { mutableStateOf(false) }
-    LaunchedEffect(tab?.id, fsMode) { fsExpanded = false }
+    var fsLocked by remember { mutableStateOf(false) }
+    LaunchedEffect(tab?.id, fsMode) {
+        fsExpanded = false
+        fsLocked = false
+    }
+    // In fullscreen modes a tapped-open bar rests again after 4 seconds;
+    // scrolling back up while it is open locks it open instead. Once it has
+    // rested, only a touch (tap) brings it back — scrolls never expand it
+    // (fsResting above already forces the rested bar shut).
+    LaunchedEffect(fsExpanded, fsLocked, editing, toolbarOpen, siteOpen, addressMenu) {
+        if (fsExpanded && !fsLocked && fsMode != FullscreenMode.OFF &&
+            !editing && !toolbarOpen && !siteOpen && !addressMenu
+        ) {
+            delay(4_000)
+            fsExpanded = false
+            fsLocked = false
+        }
+    }
+    LaunchedEffect(fsExpanded, fsMode) {
+        if (!fsExpanded || fsMode == FullscreenMode.OFF) return@LaunchedEffect
+        var seen = vm.toolbarRevealTick
+        snapshotFlow { vm.toolbarRevealTick }.collect { tick ->
+            if (tick != seen) {
+                seen = tick
+                fsLocked = true
+            }
+        }
+    }
     val fsResting = fsMode != FullscreenMode.OFF && !fsExpanded && collapsible &&
         look.style != AddressBarStyle.SPLIT
     val collapsed = (vm.toolbarCollapsed && collapsible) || fsResting
@@ -256,7 +284,7 @@ fun BrowserScreen() {
             panel = panel.takeIf { look.dragToExpand },
             selectNeighbour = { vm.selectNeighbour(it) },
             openOverview = ::openTabs,
-            collapse = { vm.toolbarCollapsed = true; fsExpanded = false },
+            collapse = { vm.toolbarCollapsed = true; fsExpanded = false; fsLocked = false },
             thumbnail = { vm.thumbnails[it] },
         ),
     )
@@ -340,7 +368,10 @@ fun BrowserScreen() {
     }
     fun expand() {
         vm.toolbarCollapsed = false
-        if (fsMode != FullscreenMode.OFF) fsExpanded = true
+        if (fsMode != FullscreenMode.OFF) {
+            fsExpanded = true
+            fsLocked = false
+        }
     }
     LaunchedEffect(split) { if (split != null) findOpen = false }
     LaunchedEffect(vm.searchFocusRequested) {
@@ -468,7 +499,7 @@ fun BrowserScreen() {
                 onOpen = {
                     vm.toolbarMinimized = false
                     vm.toolbarCollapsed = false
-                    if (fsMode != FullscreenMode.OFF) fsExpanded = true
+                    if (fsMode != FullscreenMode.OFF) { fsExpanded = true; fsLocked = false }
                 },
                 onHold = { addressMenu = true },
                 onMoved = { moved -> scope.container.updateSettings { it.withAddressBar { bar -> bar.copy(dotX = moved.dotX, dotY = moved.dotY) } } },
