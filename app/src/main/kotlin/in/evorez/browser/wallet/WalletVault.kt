@@ -24,8 +24,10 @@ import org.json.JSONObject
  * (and private-key imports) have no phrase fields and keep working as
  * single-account wallets until the user upgrades by re-entering the phrase.
  */
-internal class WalletVault(context: Context) {
-    private val file = File(context.applicationContext.filesDir, "wallet/vault.json")
+internal class WalletVault(context: Context, private val suffix: String = "") {
+    // Per-profile partitions (Phase 13): suffix "" is the legacy location,
+    // so pre-isolation wallets are preserved in place for the Normal profile.
+    private val file = File(context.applicationContext.filesDir, "wallet$suffix/vault.json")
 
     /** Checksummed address of the stored key, known even while locked. */
     var address: String? = null
@@ -116,13 +118,14 @@ internal class WalletVault(context: Context) {
     }
 
     private fun key(): SecretKey {
+        val alias = ALIAS + suffix
         val store = KeyStore.getInstance("AndroidKeyStore")
         store.load(null)
-        (store.getEntry(ALIAS, null) as? KeyStore.SecretKeyEntry)?.let { return it.secretKey }
+        (store.getEntry(alias, null) as? KeyStore.SecretKeyEntry)?.let { return it.secretKey }
         val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
         generator.init(
             KeyGenParameterSpec.Builder(
-                ALIAS,
+                alias,
                 KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
             )
                 .setBlockModes(KeyProperties.BLOCK_MODE_GCM)

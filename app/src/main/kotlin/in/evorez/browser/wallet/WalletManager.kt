@@ -39,6 +39,21 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.json.JSONObject
 
+/**
+ * Storage partition suffix for a profile's wallet (Phase 13 isolation).
+ * Normal -> "" (the pre-isolation legacy location: existing wallets stay
+ * exactly where they are and are never assigned to named profiles).
+ * Named -> a sanitized, hash-suffixed partition per profile id.
+ * Private -> null: private tabs get no wallet at all.
+ */
+internal fun walletStorageSuffix(profile: ProfileKind): String? = when (profile) {
+    is ProfileKind.Private -> null
+    is ProfileKind.Normal -> ""
+    is ProfileKind.Named -> "_named_" +
+        profile.storeName.lowercase().replace(Regex("[^a-z0-9_]"), "_") +
+        "_" + Integer.toHexString(profile.storeName.hashCode())
+}
+
 /** An EVM network the wallet can sign and broadcast for. */
 @Serializable
 data class EvmChain(
@@ -285,10 +300,15 @@ internal fun formatEther(wei: BigInteger): String {
  * methods always pass through [pending] and the confirmation sheet; the key is
  * only ever used after an explicit approval.
  */
-class WalletManager(context: Context, private val scope: CoroutineScope) {
+class WalletManager(
+    context: Context,
+    private val scope: CoroutineScope,
+    /** Storage partition suffix (see [walletStorageSuffix]); "" = legacy/Normal. */
+    val storageSuffix: String = "",
+) {
     private val appContext = context.applicationContext
-    private val vault = WalletVault(appContext)
-    private val prefs = appContext.getSharedPreferences("evo_wallet", Context.MODE_PRIVATE)
+    private val vault = WalletVault(appContext, storageSuffix)
+    private val prefs = appContext.getSharedPreferences("evo_wallet$storageSuffix", Context.MODE_PRIVATE)
     private val json = Json { ignoreUnknownKeys = true }
 
     private val mutableCreated = MutableStateFlow(vault.exists())

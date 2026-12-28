@@ -82,6 +82,7 @@ import `in`.evorez.browser.tabs.ProfileTabs
 import `in`.evorez.browser.tabs.TabsState
 import `in`.evorez.browser.wallet.WalletManager
 import `in`.evorez.browser.wallet.WalletProviderScript
+import `in`.evorez.browser.wallet.walletStorageSuffix
 import java.time.LocalDate
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
@@ -132,8 +133,32 @@ class BrowserViewModel @Inject constructor(
     private val container: AppContainer,
 ) : AndroidViewModel(application), SessionDelegate {
     val engine = container.engine
-    /** The built-in EVM wallet (Brave-style): keys stay on-device, sites only ever ask. */
-    val wallet = WalletManager(application, container.scope)
+    // ---- Per-profile wallets (Phase 13 isolation) ----
+    // Each browser profile gets its own WalletManager and storage partition:
+    // vault file, prefs (hosts, accounts, tokens, history, settings) and the
+    // pending-request list are all partition-scoped. Normal keeps the legacy
+    // partition (suffix ""), so pre-isolation wallets are preserved in place
+    // and never assigned to a named profile. Private tabs get no wallet.
+    private val walletsBySuffix = mutableMapOf<String, WalletManager>()
+
+    private fun walletForSuffix(suffix: String): WalletManager =
+        synchronized(walletsBySuffix) {
+            walletsBySuffix.getOrPut(suffix) {
+                WalletManager(application, container.scope, suffix)
+            }
+        }
+
+    fun walletForProfile(profile: ProfileKind): WalletManager? =
+        walletStorageSuffix(profile)?.let { walletForSuffix(it) }
+
+    /**
+     * The built-in EVM wallet (Brave-style) of the currently selected tab's
+     * profile: keys stay on-device, sites only ever ask. Settings and the
+     * approval sheet read this, so they always act on the profile the user
+     * is browsing in. Falls back to Normal when there is no tab.
+     */
+    val wallet: WalletManager
+        get() = walletForProfile(currentProfileKind()) ?: walletForSuffix("")
     private val files = SessionFiles(application)
     private val omnibox = Omnibox()
     private val filter = RequestFilter({ container.blocker.engine.value })
@@ -448,7 +473,7 @@ class BrowserViewModel @Inject constructor(
 
     override fun onCleared() {
         sessions.values.toList().forEach {
-            wallet.invalidateSession(it)
+            walletForProfile(it.profile)?.invalidateSession(it)
             it.destroy()
         }
         sessions.clear()
@@ -1075,7 +1100,7 @@ class BrowserViewModel @Inject constructor(
             val tab = mutableTabs.value.tab(tabId)
             if (tab != null) session.saveState()?.let { savedStates[tabId] = tab.url to it }
         }
-        wallet.invalidateSession(session)
+        walletForProfile(session.profile)?.invalidateSession(session)
         forget(session)
         session.destroy()
     }
@@ -1196,8 +1221,8 @@ class BrowserViewModel @Inject constructor(
      * like Brave Wallet and the MetaMask extension do. Private tabs get no wallet.
      */
     private fun installWallet(session: EngineSession, profile: ProfileKind) {
-        if (profile is ProfileKind.Private) return
-        session.setScriptBridge("EVO_WALLET") { raw -> wallet.onBridgeRequest(session, raw) }
+        val manager = walletForProfile(profile) ?: return
+        session.setScriptBridge("EVO_WALLET") { raw -> manager.onBridgeRequest(session, raw) }
         session.setDocumentStartScript(
             "wallet",
             if (engine.capabilities.documentStartScripts) WalletProviderScript.SCRIPT else null,
