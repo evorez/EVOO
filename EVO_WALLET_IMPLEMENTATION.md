@@ -6,6 +6,15 @@ code path on a device before this upgrade. Everything written in Phases
 1–13 is 🟡 until the deferred push runs CI and the Sepolia checklist is
 executed. No phase is blanket-marked complete.
 
+## ⛔ Production release blocker
+
+**Unaudited custom signing cryptography is a production release blocker
+pending independent security review.** This branch is for development and
+CI verification only — do not publish or release from it until the review
+in 13.5 is complete. The state is machine-visible: `diagnosticsJson()`
+reports `"productionReleaseBlocked": true` and
+`"customCryptoAudited": false`, and the in-app Developer panel says the same.
+
 ## Legend
 
 | Mark | Meaning |
@@ -170,8 +179,8 @@ executed. No phase is blanket-marked complete.
 | Requirement | Status |
 |---|---|
 | 13.1 Per-profile isolation (vaults, permissions, accounts, history, tokens, pending) | 🟡 (13a: partitioned prefs+vault files per profile; pending is per-manager; Private = no wallet) |
-| 13.2 Non-destructive migration, legacy never auto-assigned to named profiles | 🟡 (Normal keeps legacy partition in place; named partitions start empty — covered by `WalletProfileIsolationTest`, unrun) |
-| 13.3 Keystore auth-bound protection + invalidation recovery | 🟡 (13c; Android 11+ timed window; broken-vault phrase recovery flow) |
+| 13.2 Non-destructive migration, legacy never auto-assigned to named profiles | 🟡 (Normal keeps legacy partition in place; named partitions start empty — covered by `WalletProfileIsolationTest`, unrun; 14c: recovery verifies credentials+derived address before replacing anything, with backup/rollback) |
+| 13.3 Keystore auth-bound protection + invalidation recovery | 🟡 (14b: per-use timeout-0, BIOMETRIC_STRONG-only key authorized via BiometricPrompt CryptoObject — the only configuration where Android honors enrollment invalidation; a timed window or device-credential allowance silently exempts the key. 14c: broken-vault phrase recovery) |
 | 13.4 Raw `eth_sign` disabled by default | 🟡 (13b; opt-in toggle in Security) |
 | 13.5 Custom-crypto review vs audited libraries | 🟡 decision documented below; no swap performed |
 | 13.6 RPC chain-identity verification | 🟡 (13b: `eth_chainId` check per endpoint, mismatch ⇒ next endpoint) |
@@ -200,7 +209,10 @@ Alternatives evaluated:
 | Platform Conscrypt / AndroidKeyStore EC | No secp256k1 curve offered. Not viable. |
 | Google Tink | No EVM/secp256k1 signing surface. Not viable. |
 
-**Decision:** retain the hand-rolled implementation. Rationale: it is now
+**Decision:** retain the hand-rolled implementation for development.
+**Production release is blocked** until an independent review of this custom
+implementation is completed (pre-CI correction 4) — retention is a
+development-risk judgment, not a release approval. Rationale: it is now
 backed by cross-implementation vectors in three independent contexts, has
 zero third-party supply-chain surface, and a blind swap without device
 validation would be riskier than the status quo. Residual risks, stated
@@ -219,7 +231,7 @@ an audit is commissioned or any vector ever disagrees.
 6. ⬜ ENS resolution in Send.
 7. ⬜ Anti-phishing list integration.
 8. ⬜ Fiat prices for custom chains / unregistered tokens.
-9. ⬜ Independent third-party security audit (crypto or whole wallet).
+9. ⬜⛔ Independent security review of the custom signing implementation — **production release blocker** until done (see top of this file).
 10. ⬜ Executed MetaMask test-dapp run + CI pass (deferred by instruction;
     everything 🟡 above converts only then).
 
@@ -231,7 +243,9 @@ an audit is commissioned or any vector ever disagrees.
 - Engines without multi-profile support map every profile to the Normal
   partition (their cookie stores are shared too).
 - Biometric *gate* is app-level; the *auth-bound key* (Android 11+) is the
-  cryptographic layer, with a 5-minute timed window. Pre-Android-11 falls
+  cryptographic layer: per-use strong-biometric authorization of each vault
+  operation (CryptoObject). Pre-Android-11, or without an enrolled strong
+  biometric, falls
   back to the standard key.
 - Hand-rolled ECC is not constant-time; see 13.5.
 - Mnemonic `String`s cannot be scrubbed in the JVM (keys are `ByteArray`

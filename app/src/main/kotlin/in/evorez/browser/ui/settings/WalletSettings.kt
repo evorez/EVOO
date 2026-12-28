@@ -426,6 +426,11 @@ internal fun WalletSettings() {
         if (devMode) {
             val health = chainHealth[chain.chainId]
             SectionHeader("Developer")
+            Note(
+                "Release blocker: the signing cryptography is unaudited custom " +
+                    "code. Production release is blocked pending independent " +
+                    "security review \u2014 development builds only.",
+            )
             ListRow(
                 "Chain ID",
                 subtitle = "${chain.name} \u00B7 ${chain.hexChainId()}",

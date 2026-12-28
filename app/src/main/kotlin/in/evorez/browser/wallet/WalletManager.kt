@@ -908,6 +908,9 @@ class WalletManager(
         put("wallet", JsonPrimitive("EVO Wallet 0.6.0-legacy.1"))
         put("currentChainId", JsonPrimitive(mutableChain.value.chainId))
         put("strongProtection", JsonPrimitive(mutableAuthBound.value))
+        // Pre-CI correction 4: unaudited custom crypto blocks production release.
+        put("customCryptoAudited", JsonPrimitive(false))
+        put("productionReleaseBlocked", JsonPrimitive(true))
         put("chains", buildJsonArray {
             allChains().forEach { chainInfo ->
                 add(buildJsonObject {
