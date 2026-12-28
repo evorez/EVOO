@@ -29,6 +29,31 @@ class WalletCryptoTest {
     }
 
     @Test
+    fun keccakPaddingAtBlockEdges() {
+        // Lengths congruent to RATE-1 (135, 271) take the single-byte 0x81
+        // padding; their neighbours open a fresh final block. Cross-checked
+        // against eth-utils keccak.
+        fun digestOf(length: Int): String =
+            Hex.encode(Keccak256.hash(ByteArray(length) { 'a'.code.toByte() }), prefix = false)
+        assertEquals(
+            "34367dc248bbd832f4e3e69dfaac2f92638bd0bbd18f2912ba4ef454919cf446",
+            digestOf(135),
+        )
+        assertEquals(
+            "a6c4d403279fe3e0af03729caada8374b5ca54d8065329a3ebcaeb4b60aa386e",
+            digestOf(136),
+        )
+        assertEquals(
+            "132f47effd6c8b1b299efa53fe68aece77ec8ae4eb2e294f668eec94f76001e1",
+            digestOf(271),
+        )
+        assertEquals(
+            "cf7fcd4f705ee749930d19ca84561a9bf62516bd90a471545fa2f49fdc7e63c8",
+            digestOf(272),
+        )
+    }
+
+    @Test
     fun privateKeyOneAddress() {
         // The address of private key 0x...01, known across every EVM test suite.
         assertEquals("0x7E5F4552091A69125d5DfCb7b8C2659029395Bdf", Evm.addressOf(keyOf(1)))

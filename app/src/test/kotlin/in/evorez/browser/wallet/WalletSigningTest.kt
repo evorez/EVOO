@@ -141,4 +141,83 @@ class WalletSigningTest {
             TxSigner.signedRaw(keyBytes, tx),
         )
     }
+
+    @Test
+    fun `personal_sign matches eth-account for a long SIWE-shaped message`() {
+        // EIP-4361 shape as sent by OpenRouter-style sign-in for key 1's
+        // address; 286 bytes forces multi-block Keccak in personalDigest.
+        val siwe = listOf(
+            "openrouter.ai wants you to sign in with your Ethereum account:",
+            "0x7E5F4552091A69125d5DfCb7b8C2659029395Bdf",
+            "",
+            "Sign in with Ethereum to the app.",
+            "",
+            "URI: https://openrouter.ai/",
+            "Version: 1",
+            "Chain ID: 1",
+            "Nonce: x9Kd2pQa",
+            "Issued At: 2026-12-28T07:00:00.000Z",
+            "Expiration Time: 2026-12-28T07:10:00.000Z",
+        ).joinToString("\n")
+        assertEquals(
+            "0xcb679b0a252a0317f92db732f1f52084f0d4a22ef1ee8cab8b687f7a351dfa616e8698526701899a3ea0bee391ebe30d1167fd6a9d0552f666e816989e25c2a31c",
+            Evm.signPersonal(keyBytes, siwe.toByteArray(Charsets.UTF_8)),
+        )
+    }
+
+    @Test
+    fun `sign message params split by shape in both orders`() {
+        val ours = "0x7E5F4552091A69125d5DfCb7b8C2659029395Bdf"
+        val other = "0x000000000000000000000000000000000000dEaD"
+        val message = "hello"
+        // [message, address] (viem / MetaMask order)
+        assertEquals(message to ours, Evm.splitSignMessageParams(message, ours, ours))
+        assertEquals(message to other, Evm.splitSignMessageParams(message, other, ours))
+        // [address, message] (legacy order)
+        assertEquals(message to ours, Evm.splitSignMessageParams(ours, message, ours))
+        assertEquals(message to other, Evm.splitSignMessageParams(other, message, ours))
+        // Hex-encoded message (what viem sends) is not address-shaped.
+        val hex = "0x68656c6c6f"
+        assertEquals(hex to ours, Evm.splitSignMessageParams(hex, ours, ours))
+        assertEquals(hex to other, Evm.splitSignMessageParams(other, hex, ours))
+        // No address anywhere: keep the conventional assumption.
+        assertEquals(message to null, Evm.splitSignMessageParams(message, null, ours))
+    }
+
+    @Test
+    fun `legacy contract-creation raw matches eth-account`() {
+        val initCode = ByteArray(512) { (it % 256).toByte() }
+        val tx = UnsignedTx(
+            nonce = BigInteger.valueOf(3),
+            gasPrice = BigInteger.valueOf(20_000_000_000L),
+            gasLimit = BigInteger.valueOf(500_000),
+            to = null,
+            value = BigInteger.ZERO,
+            data = initCode,
+            chainId = 11155111L,
+        )
+        assertEquals(
+            "0xf90257038504a817c8008307a1208080b90200000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff8401546d71a0f5818ea16f816ef085b4dfd132f5c84ae2de9b938ad8a01f035343dd9419916ba0488b75f3e28582a698409185cb0cf8ff95b99174bc23a95056b15a45fdd3d9f0",
+            TxSigner.signedRaw(keyBytes, tx),
+        )
+    }
+
+    @Test
+    fun `eip1559 contract-creation raw matches eth-account`() {
+        val initCode = ByteArray(512) { (it % 256).toByte() }
+        val tx = UnsignedTx1559(
+            chainId = 11155111L,
+            nonce = BigInteger.valueOf(4),
+            maxPriorityFeePerGas = BigInteger.valueOf(1_500_000_000L),
+            maxFeePerGas = BigInteger.valueOf(30_000_000_000L),
+            gasLimit = BigInteger.valueOf(600_000),
+            to = null,
+            value = BigInteger.ZERO,
+            data = initCode,
+        )
+        assertEquals(
+            "0x02f9025d83aa36a7048459682f008506fc23ac00830927c08080b90200000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeffc001a050f07e8e5b6db4e1edec1ad6f7939d0c68363e59391a5616127152ea2cd6720ca01febe520107f82353605f0418d8a416b199f9c184922b3d1a05fec100ea04ad1",
+            TxSigner.signedRaw1559(keyBytes, tx),
+        )
+    }
 }
