@@ -4,14 +4,12 @@ import android.Manifest
 import android.app.Activity
 import android.content.pm.PackageManager
 import android.content.Context
-import android.content.Intent
 import android.graphics.Bitmap
 import android.hardware.biometrics.BiometricPrompt
 import javax.crypto.Cipher
 import android.os.Build
 import android.os.CancellationSignal
 import android.view.WindowManager
-import android.net.Uri
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -55,7 +53,6 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.createBitmap
-import androidx.core.net.toUri
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.BinaryBitmap
 import com.google.zxing.DecodeHintType
@@ -100,22 +97,6 @@ import `in`.evorez.browser.wallet.explorerTxUrl
 import `in`.evorez.browser.wallet.erc20TransferData
 import `in`.evorez.browser.wallet.formatUnits
 
-private data class WalletApp(val name: String, val packageName: String, val site: String)
-
-private val WALLETS = listOf(
-    WalletApp("MetaMask", "io.metamask", "https://metamask.io/download/"),
-    WalletApp("Trust Wallet", "com.wallet.crypto.trustapp", "https://trustwallet.com/download"),
-    WalletApp("Coinbase Wallet", "com.coinbase.wallet", "https://www.coinbase.com/wallet"),
-    WalletApp("Rainbow", "me.rainbow", "https://rainbow.me"),
-    WalletApp("Phantom", "app.phantom", "https://phantom.app"),
-)
-
-private val DAPP_SHORTCUTS = listOf(
-    "OpenSea" to "https://opensea.io",
-    "Uniswap" to "https://app.uniswap.org",
-    "Aave" to "https://app.aave.com",
-)
-
 /** Blocks screenshots/recording while [active] (secret entry/display screens). */
 @Composable
 internal fun SecureScreenEffect(active: Boolean) {
@@ -130,11 +111,10 @@ internal fun SecureScreenEffect(active: Boolean) {
 }
 
 /**
- * Two ways to use web3 in EVO:
- *  - the built-in Evo Wallet (below), which works inside EVO's own pages the way
- *    Brave Wallet and the MetaMask extension do — the key is encrypted on this
- *    device and every signature needs the user's approval in a sheet;
- *  - external wallet apps such as MetaMask, opened through their own browser.
+ * The wallet screen is exclusively the native Evo Wallet (EVO-02): one
+ * built-in wallet whose key is encrypted on this device and where every
+ * signature needs the user's approval in a sheet. No external-wallet
+ * promotions, deep links or dapp shortcuts live here.
  */
 @Composable
 internal fun WalletSettings() {
@@ -149,7 +129,6 @@ internal fun WalletSettings() {
         Note(vm.walletUnavailableMessage() ?: "No wallet is available for this profile.")
         return
     }
-    var dapp by remember { mutableStateOf("") }
     var importText by remember { mutableStateOf("") }
     var recovery by remember { mutableStateOf<String?>(null) }
     var confirmRemove by remember { mutableStateOf(false) }
@@ -157,19 +136,6 @@ internal fun WalletSettings() {
     var secretOnScreen by remember { mutableStateOf(false) }
     var confirmStrong by remember { mutableStateOf(false) }
     var confirmRawSign by remember { mutableStateOf(false) }
-
-    fun openUrl(url: String, fail: String) {
-        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri())) }
-            .onFailure { vm.message = UiMessage(fail) }
-    }
-
-    /** The documented way into MetaMask's own browser (link.metamask.io/dapp/{url}). */
-    fun openInMetaMask(raw: String) {
-        val target = raw.trim().removePrefix("https://").removePrefix("http://").trimEnd('/')
-        if (target.isNotEmpty()) {
-            openUrl("https://link.metamask.io/dapp/" + Uri.encode(target, "/"), "Could not open MetaMask")
-        }
-    }
 
     val created by wallet.created.collectAsStateWithLifecycle()
     val unlocked by wallet.unlocked.collectAsStateWithLifecycle()
@@ -186,19 +152,6 @@ internal fun WalletSettings() {
     var biometricFailed by remember { mutableStateOf(false) }
     var confirmBrokenRemove by remember { mutableStateOf(false) }
     var recoveryText by remember { mutableStateOf("") }
-    val tabs by vm.tabs.collectAsStateWithLifecycle()
-    val currentPage = tabs.selected?.url?.takeIf { it.startsWith("http") }
-
-    fun openWallet(walletApp: WalletApp) {
-        val launch = context.packageManager.getLaunchIntentForPackage(walletApp.packageName)
-        if (launch != null) {
-            runCatching { context.startActivity(launch) }
-                .onFailure { vm.message = UiMessage("Could not open ${walletApp.name}") }
-        } else {
-            openUrl(walletApp.site, "Could not open ${walletApp.name}'s download page")
-        }
-    }
-
     when (walletSubPage) {
         "networks" -> {
             NetworkManagerSection(onBack = { walletSubPage = null })
@@ -694,38 +647,6 @@ internal fun WalletSettings() {
         Note("Removing the wallet deletes the key from this device. Without your recovery phrase or private key, the funds are gone.")
     }
 
-    WALLETS.forEach { walletApp ->
-        val installed = remember(walletApp.packageName) {
-            context.packageManager.getLaunchIntentForPackage(walletApp.packageName) != null
-        }
-        ListRow(
-            walletApp.name,
-            subtitle = if (installed) "Installed on this device" else "Not installed",
-            glyph = Glyphs.Wallet,
-            value = if (installed) "Open" else "Get",
-            onClick = { openWallet(walletApp) },
-        )
-    }
-
-    ListRow(
-        "Open this page in MetaMask",
-        subtitle = currentPage ?: "No web page is open",
-        glyph = Glyphs.Wallet,
-        value = if (currentPage != null) "Open" else null,
-        enabled = currentPage != null,
-        onClick = { currentPage?.let(::openInMetaMask) },
-    )
-    EvoTextField(dapp, { dapp = it }, "Site address, e.g. app.uniswap.org", Modifier.cell())
-    Row(Modifier.padding(horizontal = CARD_MARGIN, vertical = 8.dp)) {
-        EvoButton("Open in MetaMask", { openInMetaMask(dapp) }, Modifier.weight(1f), enabled = dapp.isNotBlank())
-    }
-
-    DAPP_SHORTCUTS.forEach { (name, url) ->
-        ListRow(name, glyph = Glyphs.Globe, onClick = {
-            vm.load(url)
-            nav.home()
-        })
-    }
 }
 
 /**

@@ -75,7 +75,7 @@ private val pages = listOf(
     Page("sites", "Site permissions", Glyphs.Lock, Tiles.Green) { s, u -> SitePermissionSettings(s, u) },
     Page("advanced", "Performance and advanced", Glyphs.Settings, Tiles.Grey) { s, u -> AdvancedSettings(s, u) },
     Page("backup", "Backup and restore", Glyphs.Upload, Tiles.Purple) { s, u -> BackupSettings(s, u) },
-    Page("wallet", "Wallet", Glyphs.Wallet, Tiles.Purple) { _, _ -> WalletSettings() },
+    Page("wallet", "Evo Wallet", Glyphs.Wallet, Tiles.Purple) { _, _ -> WalletSettings() },
     Page("about", "About EVO", Glyphs.Info, Tiles.Black) { s, u -> AboutSettings(s, u) },
 )
 
@@ -178,7 +178,7 @@ private val settingsIndex: List<SettingsEntry> = listOf(
     SettingsEntry("Site permissions", "sites", "camera microphone location permissions site settings ask block allow", isPage = true),
     SettingsEntry("Performance and advanced", "advanced", "performance battery saver refresh rate reset settings speed memory javascript user agent", isPage = true),
     SettingsEntry("Backup and restore", "backup", "backup export import restore encrypted file save load", isPage = true),
-    SettingsEntry("Wallet", "wallet", "web3 metamask ethereum crypto seed phrase dapp connect wallet", isPage = true),
+    SettingsEntry("Evo Wallet", "wallet", "web3 ethereum crypto seed phrase dapp connect wallet evo", isPage = true),
     SettingsEntry("About EVO", "about", "version legal terms privacy policy copyright github telegram credits", isPage = true),
     // Individual settings, by their row labels.
     SettingsEntry("Darken light websites", "appearance", "dark mode invert light pages night"),

@@ -30,11 +30,6 @@
     <uses-feature android:name="android.hardware.location.gps" android:required="false" />
 
     <queries>
-        <package android:name="io.metamask" />
-        <package android:name="com.wallet.crypto.trustapp" />
-        <package android:name="com.coinbase.wallet" />
-        <package android:name="me.rainbow" />
-        <package android:name="app.phantom" />
         <intent>
             <action android:name="android.intent.action.TTS_SERVICE" />
         </intent>
