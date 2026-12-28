@@ -1,6 +1,7 @@
 package `in`.evorez.browser.wallet
 
 import android.content.Context
+import android.hardware.biometrics.BiometricManager
 import android.os.Build
 import androidx.compose.runtime.mutableStateListOf
 import androidx.core.content.edit
@@ -9,6 +10,7 @@ import `in`.evorez.browser.engine.ProfileKind
 import `in`.evorez.browser.model.hostOf
 import java.io.IOException
 import java.math.BigInteger
+import javax.crypto.Cipher
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.SecureRandom
@@ -420,23 +422,48 @@ class WalletManager(
     /** Vault proved unreadable (invalidated key / tampering) — see UI recovery. */
     val vaultBroken: StateFlow<Boolean> = mutableVaultBroken.asStateFlow()
 
+    /** True when a strong (Class 3) biometric is enrolled and usable (Android 11+). */
+    fun strongBiometricAvailable(): Boolean =
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
+            BiometricManager.from(appContext).canAuthenticate(
+                BiometricManager.Authenticators.BIOMETRIC_STRONG,
+            ) == BiometricManager.BIOMETRIC_SUCCESS
+
     /**
-     * Re-encrypts the vault under an authentication-bound Keystore key.
-     * The caller must have authenticated recently (the UI prompts first).
+     * Encrypt cipher for migrating TO strong protection, or null when it
+     * cannot be offered (no enrolled strong biometric, pre-Android-11, or
+     * no device lock screen). The UI authorizes it via a CryptoObject prompt.
      */
-    fun enableAuthBoundProtection(): Result<Unit> = runCatching {
-        require(mutableUnlocked.value) { "Unlock the wallet first" }
-        require(Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            "Strong protection needs Android 11 or newer on this device"
-        }
-        vault.migrateToAuthBound().getOrThrow()
-        mutableAuthBound.value = true
+    fun prepareStrongProtectionCipher(): Pair<Cipher, ByteArray>? {
+        if (!strongBiometricAvailable()) return null
+        return runCatching { vault.newAuthEncryptCipher() }.getOrNull()
     }
 
-    /** Returns the vault to the standard Keystore key. Needs recent auth. */
-    fun disableAuthBoundProtection(): Result<Unit> = runCatching {
+    /** Decrypt cipher for the current vault, to authorize via a biometric prompt. */
+    fun newVaultDecryptCipher(): Cipher? =
+        runCatching { vault.newDecryptCipher() }.getOrNull()
+
+    /**
+     * Re-encrypts the vault under the per-use auth-bound Keystore key.
+     * [encryptCipher] must have been authorized by a biometric prompt.
+     */
+    fun enableAuthBoundProtection(encryptCipher: Cipher, iv: ByteArray): Result<Unit> =
+        runCatching {
+            require(mutableUnlocked.value) { "Unlock the wallet first" }
+            require(strongBiometricAvailable()) {
+                "Strong protection needs an enrolled strong biometric on this device"
+            }
+            vault.migrateToAuthBound(encryptCipher, iv).getOrThrow()
+            mutableAuthBound.value = true
+        }
+
+    /**
+     * Returns the vault to the standard Keystore key. [decryptCipher] must
+     * have been authorized by a biometric prompt.
+     */
+    fun disableAuthBoundProtection(decryptCipher: Cipher): Result<Unit> = runCatching {
         require(mutableUnlocked.value) { "Unlock the wallet first" }
-        vault.migrateFromAuthBound().getOrThrow()
+        vault.migrateFromAuthBound(decryptCipher).getOrThrow()
         mutableAuthBound.value = false
     }
 
@@ -833,6 +860,9 @@ class WalletManager(
      * vault's account 0, which enables sibling accounts without touching keys.
      */
     fun upgradeWithMnemonic(text: String): Result<Unit> = runCatching {
+        require(!vault.authBound) {
+            "Turn off strong protection before upgrading this wallet with a recovery phrase"
+        }
         val normalized = Bip39.normalize(text)
         require(Bip39.isValid(normalized)) {
             "That recovery phrase is invalid — check the words and their order"
@@ -1151,20 +1181,44 @@ class WalletManager(
             touchActivity()
             return true
         }
-        val key = vault.load()
-        if (key == null) {
+        // Per-use auth-bound vaults cannot decrypt without a
+        // prompt-authorized cipher; the UI uses unlockWithCipher for those.
+        if (vault.authBound) return false
+        val loaded = vault.loadAll() ?: run {
             mutableVaultBroken.value = vault.broken
             return false
         }
+        return finishUnlock(loaded.first, loaded.second)
+    }
+
+    /** Unlocks a strong-protection vault with a prompt-authorized cipher. */
+    fun unlockWithCipher(cipher: Cipher): Boolean {
+        val active = mutableActiveAccount.value
+        if (active?.watchOnly == true) {
+            mutableUnlocked.value = true
+            touchActivity()
+            return true
+        }
+        val loaded = vault.loadAllWithCipher(cipher) ?: run {
+            mutableVaultBroken.value = vault.broken
+            return false
+        }
+        return finishUnlock(loaded.first, loaded.second)
+    }
+
+    private fun finishUnlock(key: ByteArray, mnemonic: String?): Boolean {
         if (Evm.addressOf(key) != vault.address) {
             key.fill(0)
             return false
         }
+        val active = mutableActiveAccount.value
         if (active != null && active.index > 0) {
-            val mnemonic = vault.loadMnemonic()
-            key.fill(0)
-            if (mnemonic == null) return false
+            if (mnemonic == null) {
+                key.fill(0)
+                return false
+            }
             val derived = HdWallet.mnemonicToPrivateKey(mnemonic, active.index)
+            key.fill(0)
             if (Evm.addressOf(derived) != active.address) {
                 derived.fill(0)
                 return false
@@ -1236,9 +1290,8 @@ class WalletManager(
     }
 
     private fun storeKey(privateKey: ByteArray, mnemonic: String? = null): String {
-        vault.store(privateKey)
+        vault.store(privateKey, mnemonic)
         if (mnemonic != null) {
-            vault.storeMnemonic(mnemonic)
             mutableCanDerive.value = true
         }
         sessionKey = privateKey.copyOf()

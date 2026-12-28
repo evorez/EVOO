@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.hardware.biometrics.BiometricPrompt
+import javax.crypto.Cipher
 import android.os.Build
 import android.os.CancellationSignal
 import android.view.WindowManager
@@ -288,27 +289,45 @@ internal fun WalletSettings() {
             glyph = Glyphs.Lock,
             value = "Unlock",
             onClick = {
-                if ((biometricGate || authBound) && !biometricFailed &&
-                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
-                ) {
-                    promptBiometricUnlock(
-                        context,
-                        onSuccess = {
-                            if (!wallet.unlock()) {
-                                vm.message = UiMessage("Could not unlock the wallet")
-                            }
-                        },
-                        onError = { message ->
-                            biometricFailed = true
-                            vm.message = UiMessage(message)
-                        },
-                    )
-                } else if (!wallet.unlock()) {
-                    vm.message = UiMessage("Could not unlock the wallet")
+                when {
+                    authBound -> {
+                        // Per-use key: only a prompt-authorized cipher can decrypt.
+                        val cipher = wallet.newVaultDecryptCipher()
+                        if (cipher == null) {
+                            vm.message = UiMessage("Could not prepare unlock")
+                        } else {
+                            promptBiometricCrypto(
+                                context,
+                                cipher,
+                                onSuccess = {
+                                    if (!wallet.unlockWithCipher(cipher)) {
+                                        vm.message = UiMessage("Could not unlock the wallet")
+                                    }
+                                },
+                                onError = { message -> vm.message = UiMessage(message) },
+                            )
+                        }
+                    }
+                    biometricGate && !biometricFailed &&
+                        Build.VERSION.SDK_INT >= Build.VERSION_CODES.P -> {
+                        promptBiometricUnlock(
+                            context,
+                            onSuccess = {
+                                if (!wallet.unlock()) {
+                                    vm.message = UiMessage("Could not unlock the wallet")
+                                }
+                            },
+                            onError = { message ->
+                                biometricFailed = true
+                                vm.message = UiMessage(message)
+                            },
+                        )
+                    }
+                    !wallet.unlock() -> vm.message = UiMessage("Could not unlock the wallet")
                 }
             },
         )
-        if (biometricGate && biometricFailed) {
+        if (biometricGate && biometricFailed && !authBound) {
             Row(Modifier.padding(horizontal = CARD_MARGIN, vertical = 8.dp)) {
                 EvoButton(
                     "Unlock without biometrics",
@@ -435,12 +454,7 @@ internal fun WalletSettings() {
             }
         }
         AccountsSection(onSecretVisible = { secretOnScreen = it })
-        fun applyStrongProtection(enabled: Boolean) {
-            val result = if (enabled) {
-                wallet.enableAuthBoundProtection()
-            } else {
-                wallet.disableAuthBoundProtection()
-            }
+        fun strongProtectionResult(result: Result<Unit>, enabled: Boolean) {
             result.fold(
                 onSuccess = {
                     vm.message = UiMessage(
@@ -454,16 +468,52 @@ internal fun WalletSettings() {
         }
 
         fun setStrongProtection(enabled: Boolean) {
-            // Migrating to/from the auth-bound key needs a fresh authentication
-            // (the key's timed window), so prompt first, then migrate at once.
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                promptBiometricUnlock(
+            // Per-use auth-bound keys need a prompt-authorized Cipher: the
+            // system prompt with a CryptoObject authorizes exactly the one
+            // vault operation that follows it.
+            if (enabled) {
+                if (!wallet.strongBiometricAvailable()) {
+                    vm.message = UiMessage(
+                        "Strong protection needs an enrolled strong biometric " +
+                            "(fingerprint or face) on this device",
+                    )
+                    return
+                }
+                val prepared = wallet.prepareStrongProtectionCipher()
+                if (prepared == null) {
+                    vm.message = UiMessage(
+                        "Could not prepare strong protection \u2014 set a device lock screen first",
+                    )
+                    return
+                }
+                promptBiometricCrypto(
                     context,
-                    onSuccess = { applyStrongProtection(enabled) },
+                    prepared.first,
+                    onSuccess = {
+                        strongProtectionResult(
+                            wallet.enableAuthBoundProtection(prepared.first, prepared.second),
+                            enabled = true,
+                        )
+                    },
                     onError = { message -> vm.message = UiMessage(message) },
                 )
             } else {
-                applyStrongProtection(enabled)
+                val cipher = wallet.newVaultDecryptCipher()
+                if (cipher == null) {
+                    vm.message = UiMessage("Could not prepare strong protection change")
+                    return
+                }
+                promptBiometricCrypto(
+                    context,
+                    cipher,
+                    onSuccess = {
+                        strongProtectionResult(
+                            wallet.disableAuthBoundProtection(cipher),
+                            enabled = false,
+                        )
+                    },
+                    onError = { message -> vm.message = UiMessage(message) },
+                )
             }
         }
 
@@ -502,9 +552,9 @@ internal fun WalletSettings() {
         ListRow(
             "Strong key protection",
             subtitle = if (authBound) {
-                "On \u2014 the key needs recent device authentication (Android 11+)"
+                "On \u2014 unlock needs your strong biometric every time; changing biometric enrollment destroys the protection key"
             } else {
-                "Bind the wallet key to your device lock (Android 11+)"
+                "Require your strong biometric for every unlock (Android 11+)"
             },
             glyph = Glyphs.ShieldCheck,
             trailing = {
@@ -1898,6 +1948,48 @@ private fun promptBiometricUnlock(
         .setNegativeButton("Cancel", executor) { _, _ -> }
         .build()
     prompt.authenticate(
+        CancellationSignal(),
+        executor,
+        object : BiometricPrompt.AuthenticationCallback() {
+            override fun onAuthenticationSucceeded(
+                result: BiometricPrompt.AuthenticationResult?,
+            ) {
+                onSuccess()
+            }
+
+            override fun onAuthenticationError(errorCode: Int, errString: CharSequence?) {
+                onError(errString?.toString() ?: "Biometric unlock failed")
+            }
+        },
+    )
+}
+
+/**
+ * BiometricPrompt with a CryptoObject: success authorizes exactly this Cipher
+ * (per-use auth-bound keys). Strong biometric only — the authenticator set
+ * must match the key's, or Android refuses to authorize the operation.
+ */
+private fun promptBiometricCrypto(
+    context: Context,
+    cipher: Cipher,
+    onSuccess: () -> Unit,
+    onError: (String) -> Unit,
+) {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
+        onError("Strong protection needs Android 11 or newer on this device")
+        return
+    }
+    val executor = ContextCompat.getMainExecutor(context)
+    val builder = BiometricPrompt.Builder(context)
+        .setTitle("Unlock EVO Wallet")
+        .setSubtitle("Use your fingerprint or face")
+        .setNegativeButton("Cancel", executor) { _, _ -> }
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        builder.setAllowedAuthenticators(BiometricPrompt.Authenticators.BIOMETRIC_STRONG)
+    }
+    val prompt = builder.build()
+    prompt.authenticate(
+        BiometricPrompt.CryptoObject(cipher),
         CancellationSignal(),
         executor,
         object : BiometricPrompt.AuthenticationCallback() {
