@@ -25,6 +25,9 @@ class SettingsStore(context: Context) {
     private val store = context.applicationContext.settingsDataStore
     private val key = stringPreferencesKey("settings_json")
 
+    /** Where an unreadable saved document is preserved before being overwritten (EVO-11). */
+    private val backupKey = stringPreferencesKey("settings_json_corrupt_backup")
+
     val settings: Flow<BrowserSettings> = store.data
         .catch { if (it is IOException) emit(androidx.datastore.preferences.core.emptyPreferences()) else throw it }
         .map { decode(it[key]) }
@@ -34,7 +37,15 @@ class SettingsStore(context: Context) {
 
     suspend fun update(transform: (BrowserSettings) -> BrowserSettings) {
         store.edit { preferences ->
-            val updated = transform(decode(preferences[key]))
+            // EVO-11: never silently destroy an unreadable saved document.
+            // Preserve it once under the backup key before this save
+            // overwrites it, so corrupt settings stay recoverable instead
+            // of vanishing into defaults without a trace.
+            val raw = preferences[key]
+            if (raw != null && preferences[backupKey] == null && decodeOrNull(raw) == null) {
+                preferences[backupKey] = raw
+            }
+            val updated = transform(decode(raw))
             preferences[key] = json.encodeToString(BrowserSettings.serializer(), updated)
         }
     }
@@ -47,9 +58,17 @@ class SettingsStore(context: Context) {
             encodeDefaults = true
         }
 
-        fun decode(text: String?): BrowserSettings {
-            val decoded = text?.let { runCatching { json.decodeFromString(BrowserSettings.serializer(), it) }.getOrNull() }
-                ?: return BrowserSettings()
+        fun decode(text: String?): BrowserSettings = decodeOrNull(text) ?: BrowserSettings()
+
+        /**
+         * The migrated settings in [text], or null when nothing is saved or
+         * the saved document cannot be read. Keeping the two apart lets the
+         * store preserve a corrupt document instead of overwriting it (EVO-11).
+         */
+        fun decodeOrNull(text: String?): BrowserSettings? {
+            if (text == null) return null
+            val decoded = runCatching { json.decodeFromString(BrowserSettings.serializer(), text) }.getOrNull()
+                ?: return null
             // Enabled filter lists are kept as saved: the catalog lists live in the
             // blocker module, which this store cannot see, and filtering here would
             // strip them on every read (toggles in Settings flipped straight back

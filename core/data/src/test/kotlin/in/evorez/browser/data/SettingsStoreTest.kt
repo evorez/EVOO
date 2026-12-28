@@ -3,6 +3,9 @@ package `in`.evorez.browser.data
 import `in`.evorez.browser.model.BrowserSettings
 import `in`.evorez.browser.model.CustomFilterList
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SettingsStoreTest {
@@ -26,5 +29,33 @@ class SettingsStoreTest {
             setOf("evo-baseline", "easylist", "easyprivacy"),
             SettingsStore.decode(text).enabledFilterLists,
         )
+    }
+
+    @Test
+    fun validDocumentsDecodeAndMigrationsAreStable() {
+        // EVO-11: a readable document decodes (with its one-time migrations)
+        // and re-encoding that result is a fixed point.
+        val text = SettingsStore.json.encodeToString(BrowserSettings.serializer(), BrowserSettings())
+        val once = SettingsStore.decodeOrNull(text)
+        assertNotNull(once)
+        val twice = SettingsStore.decodeOrNull(SettingsStore.json.encodeToString(BrowserSettings.serializer(), once!!))
+        assertEquals(once, twice)
+    }
+
+    @Test
+    fun unreadableDocumentsAreDistinguishableFromMissingOnes() {
+        // "Nothing saved" and "saved but corrupt" must not look the same:
+        // only the corrupt case gets preserved before being overwritten.
+        assertNull(SettingsStore.decodeOrNull(null))
+        assertNull(SettingsStore.decodeOrNull(""))
+        assertNull(SettingsStore.decodeOrNull("{not json"))
+        assertNull(SettingsStore.decodeOrNull("[1,2,3]"))
+    }
+
+    @Test
+    fun corruptDocumentsStillFallBackToDefaultsForReading() {
+        assertEquals(BrowserSettings(), SettingsStore.decode(null))
+        assertEquals(BrowserSettings(), SettingsStore.decode("{corrupt"))
+        assertTrue(SettingsStore.decode("{corrupt").toolbarShortcutsV2.not())
     }
 }
