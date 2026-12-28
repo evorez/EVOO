@@ -304,12 +304,29 @@ internal fun SwitchRow(
     checked: Boolean,
     onChange: (Boolean) -> Unit,
     subtitle: String? = null,
+    value: String? = null,
     enabled: Boolean = true,
 ) {
     ListRow(
-        title, subtitle = subtitle, enabled = enabled, onClick = { onChange(!checked) },
+        title, subtitle = subtitle, value = value, enabled = enabled, onClick = { onChange(!checked) },
         trailing = { EvoSwitch(checked, null, enabled = enabled, label = title) },
     )
+}
+
+/**
+ * An education row (EVO-07/EVO-19): the explanation lives behind an info
+ * dialog instead of a permanent caption under the title. Live status,
+ * warnings and errors never use this — they stay visible on their rows.
+ */
+@Composable
+internal fun InfoRow(title: String, body: String) {
+    var open by remember { mutableStateOf(false) }
+    ListRow(title, glyph = Glyphs.Info, opensPage = true, onClick = { open = true })
+    if (open) {
+        EvoDialog(title, onDismiss = { open = false }, confirmText = "Done", onConfirm = { open = false }) {
+            Text(body, style = Evo.type.body, color = Evo.colors.text)
+        }
+    }
 }
 
 /**

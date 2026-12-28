@@ -502,7 +502,7 @@ internal fun WalletSettings() {
 
         ListRow(
             "Auto-lock wallet",
-            subtitle = when (autoLockMinutes) {
+            value = when (autoLockMinutes) {
                 0 -> "Never"
                 1 -> "After 1 min"
                 else -> "After $autoLockMinutes min"
@@ -532,7 +532,7 @@ internal fun WalletSettings() {
         )
         ListRow(
             "Strong key protection",
-            subtitle = if (authBound) "On" else "Off",
+            value = if (authBound) "On" else "Off",
             glyph = Glyphs.ShieldCheck,
             trailing = {
                 EvoSwitch(
@@ -545,7 +545,7 @@ internal fun WalletSettings() {
         )
         ListRow(
             "Raw hash signing (eth_sign)",
-            subtitle = if (allowRawSign) "On" else "Off",
+            value = if (allowRawSign) "On" else "Off",
             glyph = Glyphs.Warning,
             trailing = {
                 EvoSwitch(
@@ -682,7 +682,6 @@ private fun NetworkManagerSection(onBack: () -> Unit) {
     EvoTextField(query, { query = it }, "Search networks", Modifier.cell())
     ListRow(
         "Show testnets",
-        subtitle = "Sepolia and other test networks for development",
         trailing = { EvoSwitch(showTestnets, { wallet.setShowTestnets(it) }, label = "Show testnets") },
         onClick = { wallet.setShowTestnets(!showTestnets) },
     )

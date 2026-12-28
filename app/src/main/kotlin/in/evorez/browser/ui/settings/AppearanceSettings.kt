@@ -215,7 +215,7 @@ private fun LookSection(settings: BrowserSettings, update: Update) {
     settings.userPresets.forEach { preset ->
         ListRow(
             preset.name,
-            subtitle = "Glass, address bar and motion",
+            value = "Glass, address bar and motion",
             glyph = Glyphs.Layers,
             onClick = { update { it.withPreset(preset) } },
             trailing = {
@@ -272,7 +272,7 @@ private fun ThemeSection(settings: BrowserSettings, update: Update) {
     // yank the chrome theme along with it (EVO-08).
     SwitchRow(
         "Darken light websites", settings.websiteDarkMode && darkening, { on -> update { it.copy(websiteDarkMode = on) } },
-        subtitle = if (darkening) "Applies in dark themes; sites with their own dark style use it" else "Not supported by this WebView version",
+        subtitle = if (darkening) null else "Not supported by this WebView version",
         enabled = darkening,
     )
 }
@@ -397,7 +397,6 @@ private fun AddressBarControls(settings: BrowserSettings, update: Update, previe
     }
     SwitchRow(
         "Bookmark star", look.showBookmarkStar, { on -> set { copy(showBookmarkStar = on) } },
-        subtitle = "Beside the address; on narrow address bars it takes the place of Reload",
     )
     SwitchRow("Page load time", look.showLoadTime, { on -> set { copy(showLoadTime = on) } })
     ChoiceRow("Buttons", PillContent.entries, look.content, { it.label() }) { chosen -> set { copy(content = chosen) } }
@@ -417,19 +416,16 @@ private fun AddressBarControls(settings: BrowserSettings, update: Update, previe
     if (settings.collapseAddressBarOnScroll) {
         SwitchRow(
             "Hide completely while reading", look.hideWhenScrolling, { on -> set { copy(hideWhenScrolling = on) } },
-            subtitle = "Instead of shrinking to the site name",
         )
         SwitchRow("Show again on scrolling up", look.expandOnScrollUp, { on -> set { copy(expandOnScrollUp = on) } })
     }
     if (pill) {
         SwitchRow(
             "Float over page bars", look.floatOverPageBars, { on -> set { copy(floatOverPageBars = on) } },
-            subtitle = "Otherwise the addressBar sits beside a page's own fixed bars",
         )
     }
     SwitchRow(
         "Page panel", look.dragToExpand, { on -> set { copy(dragToExpand = on) } },
-        subtitle = "Drag the addressBar away from its edge for page actions and open tabs",
     )
     ListRow("Reset address bar", titleColor = Evo.colors.accent, onClick = { update { it.copy(savedAddressBar = AddressBarSettings()) } })
 }
@@ -473,7 +469,7 @@ private fun OtherSections(settings: BrowserSettings, update: Update) {
     SliderRow("Text size", settings.textZoomPercent.toFloat(), 50f..200f, { "${(it / 10).roundToInt() * 10}%" }) { value ->
         update { it.copy(textZoomPercent = (value / 10).roundToInt() * 10) }
     }
-    SwitchRow("Always allow zoom", settings.forceEnableZoom, { on -> update { it.copy(forceEnableZoom = on) } }, subtitle = "Even on pages that disable it")
+    SwitchRow("Always allow zoom", settings.forceEnableZoom, { on -> update { it.copy(forceEnableZoom = on) } })
 }
 
 /** The addressBar over a busy page, drawn with the settings being edited. */

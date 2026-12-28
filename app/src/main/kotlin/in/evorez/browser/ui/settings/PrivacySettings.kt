@@ -75,7 +75,8 @@ internal fun SearchSettings(settings: BrowserSettings, update: Update) {
     SearchEngines.all(settings).forEach { engine ->
         CheckRow(
             engine.name,
-            subtitle = engine.keyword?.let { "Type \"$it\" before a search to use it once" } ?: hostOf(engine.searchUrl),
+            value = hostOf(engine.searchUrl),
+            subtitle = engine.keyword?.let { "Type \"$it\" before a search to use it once" },
             selected = engine.id == selected.id,
             onSelect = { update { it.copy(searchEngineId = engine.id) } },
             actions = {
@@ -93,7 +94,7 @@ internal fun SearchSettings(settings: BrowserSettings, update: Update) {
     SectionHeader("Suggestions")
     SwitchRow(
         "History, bookmarks and open tabs", settings.localSuggestions, { on -> update { it.copy(localSuggestions = on) } },
-        subtitle = "Stays on this device",
+        value = "Stays on this device",
     )
     SwitchRow(
         "Search suggestions", settings.remoteSuggestions, { on -> update { it.copy(remoteSuggestions = on) } },
@@ -103,7 +104,6 @@ internal fun SearchSettings(settings: BrowserSettings, update: Update) {
     SectionHeader("Results")
     SwitchRow(
         "Open searches in a new tab", settings.searchInNewTab, { on -> update { it.copy(searchInNewTab = on) } },
-        subtitle = "Searches open beside the current tab",
     )
 
     if (adding || editing != null) {
@@ -172,20 +172,19 @@ internal fun PrivacySettings(settings: BrowserSettings, update: Update) {
 
     SectionHeader("Protection")
     ChoiceRow(null, ProtectionLevel.entries, settings.protection, { it.label() }) { level -> update { it.copy(protection = level) } }
-    Note(
-        when (settings.protection) {
-            ProtectionLevel.STANDARD -> "Blocks ads and known trackers with good compatibility."
-            ProtectionLevel.BALANCED -> "Also blocks third-party cookies and strips tracking parameters. Recommended."
-            ProtectionLevel.STRICT -> "Also blocks third-party scripts and frames and requires HTTPS. Some sites will break."
-            ProtectionLevel.CUSTOM -> "Choose each protection below."
-        },
+    InfoRow(
+        "Protection levels",
+        "Standard \u2014 blocks ads and known trackers with good compatibility.\n\n" +
+            "Balanced \u2014 also blocks third-party cookies and strips tracking parameters. Recommended.\n\n" +
+            "Strict \u2014 also blocks third-party scripts and frames and requires HTTPS. Some sites will break.\n\n" +
+            "Custom \u2014 choose each protection below.",
     )
     if (settings.protection == ProtectionLevel.CUSTOM) {
         CustomToggles(settings.customProtection) { toggles -> update { it.copy(customProtection = toggles) } }
     } else {
         ListRow(
             "HTTPS",
-            subtitle = describeHttps(ProtectionPolicy.toggles(settings.protection, settings.customProtection).httpsMode),
+            value = ProtectionPolicy.toggles(settings.protection, settings.customProtection).httpsMode.label().replace("Https", "HTTPS"),
         )
     }
     ListRow("Privacy dashboard", glyph = Glyphs.ShieldCheck, tile = Tiles.Blue, opensPage = true, onClick = {
@@ -208,32 +207,26 @@ internal fun PrivacySettings(settings: BrowserSettings, update: Update) {
         }
     }
     // Without a screen lock there is nothing to ask for, so a lock left on doesn't hold.
-    fun lockSubtitle(on: Boolean, normal: String) = when {
-        lockAvailable -> normal
-        on -> "Not protecting anything until you set up a screen lock in Android"
-        else -> "Set up a screen lock in Android first"
-    }
     SwitchRow(
         "Lock EVO", settings.appLock,
         { on -> toggleLock(on, if (on) "Turn on app lock" else "Turn off app lock") { value -> copy(appLock = value) } },
-        subtitle = lockSubtitle(settings.appLock, "Require your fingerprint, face or screen lock"),
+        subtitle = if (lockAvailable) null else if (settings.appLock) "Not protecting anything until you set up a screen lock in Android" else "Set up a screen lock in Android first",
         enabled = lockAvailable || settings.appLock,
     )
     SwitchRow(
         "Lock private tabs", settings.privateTabLock,
         { on -> toggleLock(on, "Private tabs") { value -> copy(privateTabLock = value) } },
-        subtitle = lockSubtitle(settings.privateTabLock, "Ask to unlock when returning to private tabs"),
+        subtitle = if (lockAvailable) null else if (settings.privateTabLock) "Not protecting anything until you set up a screen lock in Android" else "Set up a screen lock in Android first",
         enabled = lockAvailable || settings.privateTabLock,
     )
     SwitchRow(
         "Block screenshots of private tabs", settings.privateScreenshotProtection,
         { on -> update { it.copy(privateScreenshotProtection = on) } },
-        subtitle = "Also hides them in the recent apps screen",
     )
     SwitchRow(
         "Hide private copies from clipboard previews", settings.markPrivateClipboardSensitive,
         { on -> update { it.copy(markPrivateClipboardSensitive = on) } },
-        subtitle = "Android 13 and newer",
+        value = "Android 13 and newer",
     )
 
     SectionHeader("Data")
@@ -244,7 +237,7 @@ internal fun PrivacySettings(settings: BrowserSettings, update: Update) {
             update { it.copy(clearOnExit = if (on) it.clearOnExit + item else it.clearOnExit - item) }
         })
     }
-    Note("Cleared when EVO is opened after being closed, because Android doesn't reliably tell apps when they are being killed.")
+    InfoRow("Clearing when EVO starts fresh", "Cleared when EVO is opened after being closed, because Android doesn't reliably tell apps when they are being killed.")
 
     if (clearing) ClearDataSheet { clearing = false }
 
@@ -252,17 +245,11 @@ internal fun PrivacySettings(settings: BrowserSettings, update: Update) {
     DnsSettings(settings, update)
 }
 
-private fun describeHttps(mode: HttpsMode) = when (mode) {
-    HttpsMode.OFF -> "Pages load as linked"
-    HttpsMode.HTTPS_FIRST -> "Tries HTTPS first and falls back to HTTP if the site has none"
-    HttpsMode.HTTPS_ONLY -> "HTTPS only: asks before loading anything over HTTP"
-}
-
 @Composable
 private fun CustomToggles(toggles: PrivacyToggles, onChange: (PrivacyToggles) -> Unit) {
     SwitchRow("Block ads", toggles.blockAds, { onChange(toggles.copy(blockAds = it)) })
     SwitchRow("Block trackers", toggles.blockTrackers, { onChange(toggles.copy(blockTrackers = it)) })
-    SwitchRow("Hide empty ad spaces", toggles.cosmeticFiltering, { onChange(toggles.copy(cosmeticFiltering = it)) }, subtitle = "Cosmetic filtering")
+    SwitchRow("Hide empty ad spaces", toggles.cosmeticFiltering, { onChange(toggles.copy(cosmeticFiltering = it)) }, value = "Cosmetic filtering")
     SwitchRow("Block pop-ups", toggles.blockPopups, { onChange(toggles.copy(blockPopups = it)) })
     SwitchRow("Block third-party cookies", toggles.blockThirdPartyCookies, { onChange(toggles.copy(blockThirdPartyCookies = it)) })
     SwitchRow("Block third-party scripts", toggles.blockThirdPartyScripts, { onChange(toggles.copy(blockThirdPartyScripts = it)) }, subtitle = "Breaks many sites")
@@ -593,7 +580,7 @@ internal fun SitePermissionSettings(settings: BrowserSettings, update: Update) {
     val sites = siteMap.values.filter { !it.isDefault }.sortedBy { it.host }
     if (sites.isEmpty()) Note("None yet. Use the lock or shield in the addressBar to change settings for a site.")
     sites.forEach { site ->
-        ListRow(site.host, subtitle = summary(site), opensPage = true, onClick = { editing = site.host })
+        ListRow(site.host, value = summary(site), opensPage = true, onClick = { editing = site.host })
     }
 
     val host = editing

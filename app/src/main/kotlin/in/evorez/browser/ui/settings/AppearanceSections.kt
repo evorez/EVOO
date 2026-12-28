@@ -163,7 +163,6 @@ internal fun TabBarControls(settings: BrowserSettings, update: Update, preview: 
 
     SwitchRow(
         "Show tab bar", tabBar.enabled, { on -> set { copy(enabled = on) } },
-        subtitle = "The open tabs in their own glass pill, apart from the addressBar — any addressBar style keeps its address pill while this is on",
     )
     if (tabBar.enabled) {
         ChoiceRow("Tab bar position", TabBarPosition.entries, tabBar.position, { it.label() }) { chosen -> set { copy(position = chosen) } }
@@ -640,7 +639,6 @@ internal fun HomeSettings(settings: BrowserSettings, update: Update) {
             },
         )
     }
-    Note("What appears on a new tab, in order.")
 }
 
 @Composable
@@ -649,7 +647,6 @@ internal fun GestureSettings(settings: BrowserSettings, update: Update) {
     SwitchRow("Swipe sideways to switch tabs", settings.swipeTabs, { on -> update { it.copy(swipeTabs = on) } })
     SwitchRow(
         "Swipe up for all tabs", settings.swipeUpOverview, { on -> update { it.copy(swipeUpOverview = on) } },
-        subtitle = if (settings.addressBar.dragToExpand) "A long swipe; a short one opens the page panel" else null,
     )
     SwitchRow("Swipe down to hide the addressBar", settings.swipeDownCollapse, { on -> update { it.copy(swipeDownCollapse = on) } })
     ChoiceRow("Double tap", DoubleTapAction.entries, settings.doubleTapAction, { it.label() }) { action -> update { it.copy(doubleTapAction = action) } }
@@ -659,7 +656,6 @@ internal fun GestureSettings(settings: BrowserSettings, update: Update) {
     SwitchRow("Pull down to refresh", settings.pullToRefresh, { on -> update { it.copy(pullToRefresh = on) } })
     SwitchRow(
         "Swipe from the edge to go back or forward", settings.edgeHistorySwipe, { on -> update { it.copy(edgeHistorySwipe = on) } },
-        subtitle = "With gesture navigation, Android's own back gesture uses the screen edges",
     )
 
     SectionHeader("One-handed use")

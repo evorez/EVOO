@@ -304,7 +304,7 @@ internal fun ToolbarMenuSettings(settings: BrowserSettings, update: Update) {
             },
         )
     }
-    Note("Hidden items disappear from the Toolbar menu until turned back on here.")
+    InfoRow("Hidden toolbar items", "Hidden items disappear from the Toolbar menu until turned back on here.")
 }
 
 @Composable
@@ -333,7 +333,6 @@ internal fun DownloadSettings(settings: BrowserSettings, update: Update) {
             update { it.copy(fastDownloads = on) }
             if (on) requestIgnoreBatteryOptimizations(context)
         },
-        subtitle = "Four parallel connections per file. Asks to ignore battery limits so downloads stay fast in the background",
     )
     ListRow(
         "Save to",
@@ -347,7 +346,7 @@ internal fun DownloadSettings(settings: BrowserSettings, update: Update) {
             update { it.copy(downloadTreeUri = null) }
         })
     }
-    Note("Downloads from private tabs are saved as files but never listed after the private session ends.")
+    InfoRow("Private tab downloads", "Downloads from private tabs are saved as files but never listed after the private session ends.")
 }
 
 @Composable
@@ -356,11 +355,10 @@ internal fun MediaSettings(settings: BrowserSettings, update: Update) {
     GroupBreak(8.dp)
     SwitchRow(
         "Picture-in-picture when leaving", settings.autoPictureInPicture, { on -> update { it.copy(autoPictureInPicture = on) } },
-        subtitle = "Keeps fullscreen video floating when you go home",
     )
     SwitchRow(
         "Play in the background", settings.backgroundPlayback, { on -> update { it.copy(backgroundPlayback = on) } },
-        subtitle = if (capabilities.mediaBridge) "With playback controls in the notification" else "Not supported by this WebView version",
+        value = if (capabilities.mediaBridge) null else "Not supported",
         enabled = capabilities.mediaBridge,
     )
     SwitchRow(
@@ -371,7 +369,7 @@ internal fun MediaSettings(settings: BrowserSettings, update: Update) {
     ChoiceRow("Fullscreen mode", FullscreenMode.entries, settings.fullscreenMode, { it.label() }) { mode ->
         update { it.copy(fullscreenMode = mode) }
     }
-    Note("Some sites stop playback when they are in the background, and EVO doesn't work around their rules.")
+    InfoRow("Background playback", "Some sites stop playback when they are in the background, and EVO doesn't work around their rules.")
 }
 
 @Composable
@@ -410,7 +408,7 @@ internal fun AdvancedSettings(settings: BrowserSettings, update: Update) {
             "User agent string", Modifier.cell(), plain = true,
         )
     }
-    Note("A different user agent only changes what sites are told. Rendering is still done by this device's WebView.")
+    InfoRow("User agents", "A different user agent only changes what sites are told. Rendering is still done by this device's WebView.")
 
     SectionHeader("Reset")
     ListRow("Reset all settings", titleColor = Evo.colors.danger, onClick = { resetting = true })

@@ -46,7 +46,7 @@ internal fun ProfilesSettings(settings: BrowserSettings, update: Update) {
         val active = profile.id == settings.activeProfileId
         CheckRow(
             profile.name,
-            subtitle = if (active) "Active" else "Tap to switch",
+            value = if (active) "Active" else null,
             selected = active,
             onSelect = { vm.switchProfile(profile.id) },
             actions = {
