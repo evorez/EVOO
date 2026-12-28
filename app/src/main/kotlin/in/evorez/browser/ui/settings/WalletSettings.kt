@@ -45,6 +45,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.core.graphics.set
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -1100,7 +1101,7 @@ private fun qrBitmap(data: String, size: Int): Bitmap {
     val bitmap = createBitmap(size, size)
     for (x in 0 until size) {
         for (y in 0 until size) {
-            bitmap.setPixel(
+            bitmap.set(
                 x, y,
                 if (matrix[x, y]) android.graphics.Color.BLACK else android.graphics.Color.WHITE,
             )

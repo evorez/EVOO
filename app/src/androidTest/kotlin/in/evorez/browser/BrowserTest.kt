@@ -71,6 +71,18 @@ abstract class BrowserTest {
         ui { container.updateSettings { it.copy(onboardingDone = true) } }
         waitFor("the welcome to be done") { container.settingsOrNull.value?.onboardingDone == true }
         waitFor("the session to be restored") { vm.restored }
+        // Clean slate: restored tabs and the active profile from earlier
+        // tests leak in otherwise (the emulator keeps app data, and test
+        // order is not ours to rely on). Close every profile's tabs, then
+        // settle back in the main profile.
+        ui {
+            (listOf("") + container.settings.profiles.map { it.id }).forEach { profileId ->
+                vm.switchProfile(profileId)
+                vm.closeAll(private = false)
+            }
+            vm.closeAll(private = true)
+            vm.switchProfile("")
+        }
         openNewTab()
     }
 
