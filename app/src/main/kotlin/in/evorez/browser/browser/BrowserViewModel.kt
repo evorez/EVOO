@@ -481,6 +481,14 @@ class BrowserViewModel @Inject constructor(
         if (target == activeProfileId() && !mutableTabs.value.privateMode) return
         captureThumbnail()
         container.updateSettings { it.copy(activeProfileId = target) }
+        val split = splitState
+        if (split != null) {
+            // In split view a global switch applies to the active pane; the
+            // other pane keeps browsing in its own profile. (switchTo would
+            // leave the split pointing at the previous profile's tabs.)
+            setSplitProfile(split.activePane, target)
+            return
+        }
         mutableTabs.update { ProfileTabs.switchTo(it, target) }
         activate()
     }
@@ -638,6 +646,11 @@ class BrowserViewModel @Inject constructor(
             if (tab.isPrivate != mutableTabs.value.privateMode) {
                 mutableTabs.update { TabReducer.setMode(it, tab.isPrivate) }
             }
+            // The pane must own the tab before it becomes the selection:
+            // activate()'s backstop (syncSplitWithSelection) ends any split
+            // whose selected tab sits in no pane, so selecting first would
+            // tear the split down instead of just changing this pane.
+            mutableTabs.update { it.copy(split = it.split?.withTab(pane, tab.id)) }
             select(tab.id)
         } else {
             mutableTabs.update { it.copy(split = it.split?.withTab(pane, tab.id)) }
@@ -649,14 +662,15 @@ class BrowserViewModel @Inject constructor(
     fun setSplitProfile(pane: SplitPaneId, profileId: String) {
         val split = splitState ?: return
         if (!profilesSupported || settings.profiles.none { it.id == profileId }) return
-        if (mutableTabs.value.tab(split.tabId(pane))?.profileId == profileId && !mutableTabs.value.tab(split.tabId(pane))!!.isPrivate) return
+        val paneTab = mutableTabs.value.tab(split.tabId(pane))
+        if (paneTab != null && paneTab.profileId == profileId && !paneTab.isPrivate) return
         setActivePane(pane)
         if (splitState?.activePane != pane) return
         val latest = mutableTabs.value.tabs.lastOrNull { !it.isPrivate && it.profileId == profileId }
         if (latest != null) {
             setSplitTab(pane, latest.id)
         } else {
-            val like = mutableTabs.value.tab(splitState!!.tabId(pane)) ?: return
+            val like = mutableTabs.value.tab(split.tabId(pane)) ?: return
             setSplitTab(pane, newSplitTab(NEW_TAB_URL, like.copy(isPrivate = false, profileId = profileId)))
         }
     }
