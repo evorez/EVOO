@@ -1,200 +1,268 @@
-# EVO Wallet — Implementation Status (Phases 0–12)
+# EVO Wallet — Requirement Reconciliation (Phases 0–13)
 
-Final status after the full upgrade pass. **Honesty rule:** nothing below is
-marked ✅ unless it was verified by automated tests. New code in this pass has
-not yet run through CI or a device (no JDK/emulator in the authoring
-sandbox), so implemented-but-unrun work is 🟡, not ✅.
+Every original requirement is listed **individually**. ✅ is used only where
+automated tests passed in CI (vc28 pipeline) or the user exercised the exact
+code path on a device before this upgrade. Everything written in Phases
+1–13 is 🟡 until the deferred push runs CI and the Sepolia checklist is
+executed. No phase is blanket-marked complete.
 
 ## Legend
 
 | Mark | Meaning |
 |---|---|
-| ✅ | Implemented **and** verified by automated tests that passed in CI |
-| 🟡 | Implemented, awaiting CI/device verification |
-| 🔧 | In progress |
-| ⬜ | Planned, not started |
-| 🔒 | Known limitation (documented, not hidden) |
+| ✅ Verified | CI-passed tests and/or pre-upgrade on-device use of that code path |
+| 🟡 Implemented, unverified | Code complete; awaiting CI/device verification |
+| 🔧 Incomplete | Partially implemented |
+| ⬜ Missing | Not implemented |
 
-## What the shipped wallet (vc28) did — Phase 0 audit summary
+## Phase 0 — Audit ✅ (documented, this file + source)
 
-One account `m/44'/60'/0'/0/0`; private key AES-256-GCM under an
-AndroidKeyStore key in `filesDir/wallet/vault.json`; in memory only while
-unlocked (zero-filled on lock); BIP-39 with empty passphrase; hand-rolled
-Keccak-256/secp256k1/RLP/EIP-155/EIP-712 with CI-verified vectors
-(`WalletCryptoTest`, unchanged). Document-address provider via
-`window.ethereum` + EIP-6963; private tabs excluded; per-host approvals;
-every signature gated by an approval sheet; `allowBackup=false`.
+## Phase 1.5 — Security hardening (pulled before Phase 2 per instruction)
 
-Gaps found: no Sepolia, single RPC per chain, no health/fallback, events only
-to the requesting page, no `wallet_watchAsset`/revoke/history/tokens,
-approvals survived tab navigation, no PIN/biometric/auto-lock, one vault
-shared by regular+guest profiles, and the **Settings network row was dead**
-(no click handler) — the user-reported bug that started this pass.
+| Requirement | Status | Evidence / notes |
+|---|---|---|
+| Deterministic signing nonces (no RNG dependence) | 🟡 | RFC 6979 in `Secp256k1.sign`; vectors vs eth-account (`WalletSigningTest`, unrun) |
+| Pending requests die with their tab | 🟡 | `invalidateSession` on release + host re-check at approve |
+| `eth_sign` risk surfaced to user | 🟡 | Disabled by default since 13b; sheet warning when enabled |
+| Screenshot protection on secret screens | 🟡 | `FLAG_SECURE` via `SecureScreenEffect` |
+| Honest RPC identity | 🟡 | UA appends `EVO-Wallet/0.6.0`, keeps compat tokens |
 
-## Phase status
+## Phase 1 — Network Manager
 
-### Phase 1.5 — Security hardening (done first) 🟡
+| Requirement | Status |
+|---|---|
+| 8 built-in chains incl. Sepolia (11155111) | 🟡 |
+| Switch network from settings | 🟡 |
+| Search networks | 🟡 |
+| Testnet toggle (default off) | 🟡 |
+| Favourites (persisted) | 🟡 |
+| Custom RPC add / edit / remove | 🟡 |
+| RPC health (block + latency) | 🟡 |
+| RPC fallback (multiple endpoints) | 🟡 |
+| Explorer links | 🟡 |
+| No silent switch while signing pending | 🟡 |
+| Dead "chain 1" row fixed (opens manager) | 🟡 (was the reported bug; code-verified only) |
 
-- 🟡 **RFC 6979 deterministic signing nonces** (was `SecureRandom` k).
-  Cross-checked against eth-account + an independent Python RFC 6979
-  implementation (scratch arbitration, not committed). `WalletSigningTest`.
-- 🟡 Pending approvals invalidated when their tab is released/closed
-  (error 4900) and the host is re-checked at approve time.
-- 🟡 `eth_sign` (raw hash) flagged and warned in the sheet.
-- 🟡 `FLAG_SECURE` on phrase display, private-key/phrase entry, backup quiz.
-- 🟡 RPC User-Agent now identifies as EVO-Wallet (was spoofed Chrome-only).
+## Phase 2 — Dashboard
 
-### Phase 1 — Network Manager 🟡
+| Requirement | Status |
+|---|---|
+| Portfolio view | 🔧 — per-active-chain native + token balances only; **no cross-chain aggregate total** |
+| INR/USD estimate, honest when unavailable | 🟡 (CoinGecko free tier, cached) |
+| Hide balance (persisted) | 🟡 |
+| QR receive | 🟡 |
+| Send / Receive / Activity / Tokens / NFTs / connected-sites entries | 🟡 (Send+Tokens landed Phases 4/8; NFTs see Phase 8) |
+| Honest loading/empty/offline/error states | 🟡 |
+| Never fabricated balances | 🟡 (all values from RPC; null → error state) |
 
-8 built-ins (Ethereum, **Sepolia 11155111**, Polygon, BNB, Arbitrum, Base,
-Optimism, Avalanche) each with 2–3 public RPC fallbacks and ordered failover;
-search, testnet toggle (default off), persisted favourites, custom
-add/edit/remove (https-only, built-in/active guards), live RPC health
-(block + latency), explorer URL helpers, `chainChanged` broadcast to all
-approved pages, dead network row fixed. Settings switches refused while an
-approval is pending. `WalletNetworkTest` (unrun).
+## Phase 3 — Accounts
 
-### Phase 2 — Dashboard 🟡
+| Requirement | Status |
+|---|---|
+| Multi-account (BIP-44 siblings) | 🟡 |
+| Rename + avatar | 🟡 |
+| Watch-only accounts (cannot sign) | 🟡 |
+| Phrase verification on backup | 🟡 (3-word quiz) |
+| Backup display | 🟡 |
+| Removal confirmation | 🟡 |
+| Profile isolation | 🟡 (Phase 13a) |
 
-Real native balance via `eth_getBalance` (honest loading/error states,
-never fabricated), USD+INR estimate from **CoinGecko's free public API**
-(no key; 2-minute cache; failure shows "price unavailable"), persisted
-hide-balance toggle, Receive with EIP-681 QR (existing ZXing dep) and
-wrong-network warning, Activity of locally recorded broadcasts.
+## Phase 4 — Send/Receive
 
-### Phase 3 — Accounts 🟡
+| Requirement | Status |
+|---|---|
+| Native send | 🟡 |
+| ERC-20 send | 🟡 |
+| QR scan | 🟡 (CameraX + ZXing decode; permission flow w/ paste fallback) |
+| Address validation (+EIP-55 checksum) | 🟡 |
+| Max amount | 🟡 |
+| EIP-1559 fees with levels | 🟡 |
+| Preview before broadcast | 🟡 |
+| Broadcast tracking | 🟡 (local records + receipt refresh) |
+| Explorer links | 🟡 |
+| Never broadcast without approval | ✅ dApp path (pre-existing sheet, device-used pre-upgrade); 🟡 internal Send confirm step |
+| ENS resolution | ⬜ (not implemented; raw addresses only) |
 
-Vault v2 (additive encrypted-phrase fields; v1 files and private-key imports
-untouched) enables BIP-44 sibling accounts (`m/44'/60'/0'/0/i`), persisted
-registry with rename/avatar-initials, watch-only accounts that cannot sign
-(clear bridge errors), account switching with session-key re-derivation,
-phrase-upgrade path for v1 wallets (verifies derivation before storing),
-and a backup flow that displays the phrase under `FLAG_SECURE` then quizzes
-three random word positions. 🔒 Regular/guest profiles still share one
-vault; only private tabs are isolated (pre-existing behaviour, unchanged).
+## Phase 5 — dApp standards
 
-### Phase 4 — Send/Receive 🟡
+| Requirement | Status |
+|---|---|
+| EIP-1193 provider (request/events) | ✅ (shipped vc28; user connected test dapp on device pre-upgrade) |
+| EIP-6963 discovery, honest EVO identity | 🟡 (shipped vc28; sync fields added 13x 🟡) |
+| EIP-3085 add chain | 🟡 |
+| EIP-3326 switch chain (+ no-op when already on it) | 🟡 |
+| EIP-712 typed data | 🟡 v4 only — 🔧 v1/v2/v3 and unversioned `eth_signTypedData` return explicit errors |
+| EIP-155 signing | ✅ legacy vectors in `WalletCryptoTest` passed CI pre-upgrade; 🟡 new Sepolia vectors |
+| `wallet_watchAsset` | 🟡 ERC-20 only (`⬜` ERC-721/1155) |
+| `wallet_revokePermissions` | 🟡 |
+| Permissions get/request | 🟡 (pre-existing surface, expanded in this pass) |
+| Provider `chainId`/`selectedAddress` sync fields | 🟡 |
 
-Native + ERC-20 send: asset picker with live balances, EIP-55 checksum
-recipient validation, decimal parsing, Max (native reserves the max fee),
-fee quote with baseFee/priority/estimate and Slow/Standard/Fast levels
-(EIP-1559) or legacy price, fingerprint-bound Review → Confirm (nothing
-signs before Confirm), insufficient-balance blocking, QR scan via CameraX
-(free AndroidX; in-app permission flow, paste fallback) + ZXing luminance
-decode incl. `ethereum:` URI parsing. Type-2 signer vector-checked against
-eth-account. 🔒 No ENS resolution.
+## Phase 6 — Approval sheet
 
-### Phase 5 — dApp standards 🟡
+| Requirement | Status |
+|---|---|
+| Origin, account, network, amounts, fees, recipient shown | ✅ (pre-existing rows, device-used); 🟡 account label added |
+| Allowance-change surfacing | 🟡 (approve decoded vs registry) |
+| Unlimited-approval warning | 🟡 |
+| Overpriced-gas warning | 🟡 |
+| Invalidate on tab navigation/close | 🟡 (1.5b + host/account re-checks at approve, 13b) |
 
-EIP-1193/6963/3085/3326 present; **EIP-747 `wallet_watchAsset`** (sheet
-approval; rejection resolves `false`); **`wallet_revokePermissions`**
-(immediate, emits `accountsChanged`); `web3_clientVersion`; provider
-`chainId`/`selectedAddress` kept in sync; switch-to-current is a no-op
-success; explicit "v4 only" errors for `eth_signTypedData` v1–v3 🔒;
-`eth_sendRawTransaction` remains forwardable (same-hash safety, noted).
+## Phase 7 — Security
 
-### Phase 6 — Approval sheet 🟡
+| Requirement | Status |
+|---|---|
+| Keystore-encrypted keys | ✅ (pre-existing, device-used) |
+| AEAD encryption (AES-GCM) | ✅ (pre-existing) |
+| Biometric/PIN unlock | 🟡 biometric gate + Keystore auth-bound key (13c, Android 11+); ⬜ PIN/passphrase unlock not implemented |
+| Auto-lock | 🟡 (Never/1/5/15 min) |
+| Screenshot protection | 🟡 |
+| Per-origin permissions UI | ✅ disconnect UI pre-existing; 🟡 revoke from dApp added |
+| Incognito isolation | ✅ private tabs receive no provider (pre-existing, device-used) |
+| Profile isolation (regular/named) | 🟡 (13a partitions; private = no wallet) |
+| Anti-phishing | ⬜ no list integration (needs a vetted free source decision) |
+| Secrets never to servers/logs/JS | 🟡 (audited: zero Log calls in wallet code; keys never cross bridge) |
 
-Origin/account label/address/network shown; ERC-20 `approve`/`transfer`/
-`transferFrom` decoded (registry-aware amounts), **unlimited-allowance
-warning**, site gas-price >2× network warning, raw-data fallback for unknown
-selectors. Invalidation on navigation/close from Phase 1.5.
+## Phase 8 — Tokens & Activity
 
-### Phase 7 — Security 🟡
+| Requirement | Status |
+|---|---|
+| ERC-20 balances | 🟡 (`balanceOf` reads) |
+| Custom token import | 🟡 (metadata read-back or manual) |
+| Hide / Spam | 🟡 |
+| Local vs indexed history distinction | 🟡 (labelled device-recorded; explorer = truth) |
+| NFTs | 🔧 owned IDs listed for watched enumerable contracts; **no images/metadata, no auto-discovery** |
 
-Auto-lock (Never/1/5/15 min, default Never) since unlock/last approval;
-optional biometric gate over the Unlock button (platform `BiometricPrompt`,
-`USE_BIOMETRIC` was already declared; honest labelled fallback if the
-prompt fails) 🔒 — the gate is app-level; Keystore encryption is unchanged
-either way and the UI says so. Screenshot protection (1.5), per-host
-permissions UI (pre-existing), no telemetry/logging of secrets (audited:
-zero `Log` calls in wallet code). 🔒 No phishing-list integration (would
-need an external feed decision). 🔒 Mnemonic `String`s cannot be scrubbed
-in the JVM; keys (`ByteArray`) are zero-filled.
+## Phase 9 — Premium UI
 
-### Phase 8 — Tokens & Activity 🟡
+| Requirement | Status |
+|---|---|
+| AMOLED black base | ✅ (pre-existing theme) |
+| Liquid glass surfaces | 🟡 (`GlassSurface` balance card) |
+| Spring animations / reduced motion | 🟡 (via `EvoMotion`; wallet screens not yet device-checked) |
+| 60/90/120 Hz | 🟡 platform vsync only (nothing forces a rate) |
+| No dead buttons / clipped addresses | 🟡 (static audit in 12/13f) |
 
-Registry landed in 4a: persisted per-chain ERC-20 assets, live `balanceOf`,
-`symbol()`/`decimals()` read-back, hide/spam/remove. Tokens screen with
-import form. NFT watch for enumerable ERC-721 contracts (owned IDs listed,
-capped at 100) 🔒 — no auto-discovery or metadata/images without an
-indexer. Activity distinguishes device-recorded txs and refreshes pending
-ones against receipts (confirmed/failed).
+## Phase 10 — Developer mode
 
-### Phase 9 — Premium UI 🟡
+| Requirement | Status |
+|---|---|
+| Chain ID display | 🟡 |
+| RPC status/latency/block | 🟡 |
+| Faucet shortcuts | 🟡 Sepolia only |
+| Sanitized diagnostics export | 🟡 (no keys/phrases/signatures by construction) |
 
-Glass balance card (`GlassSurface`), rounded QR card, AMOLED-based theme
-(pre-existing), motion only through `EvoMotion` tokens (reduced-motion
-settings honored), presentation rate follows the platform (no forced
-refresh rate), middle-truncated addresses in rows, no dead buttons.
+## Phase 11 — Real testing
 
-### Phase 10 — Developer mode 🟡
+| Requirement | Status |
+|---|---|
+| Automated regression tests written | 🟡 (unit: signing/ABI/network/partition; instrumented: smoke + isolation) |
+| Executed against MetaMask test-dapp w/ disposable wallet | ⬜ **not yet run** — checklist below, Sepolia only |
 
-Toggle reveals chain ID/hex, active RPC host + fallback count, health probe,
-Sepolia faucet shortcut (enabled only on Sepolia), and a copyable
-sanitized diagnostics JSON (health, labels/addresses, symbols, tx
-hashes/statuses — never keys/phrases/signatures).
+## Phase 12 — Delivery doc
 
-### Phase 11 — Testing 🟡
+| Requirement | Status |
+|---|---|
+| Per-feature status document | 🟡 (this file; marks turn ✅ only after CI + checklist pass) |
 
-`WalletSmokeInstrumentedTest`: emulator-guarded, public test-vector
-mnemonic only (skips physical devices and any install holding a non-test
-wallet). Manual checklist below for the MetaMask test dapp on Sepolia.
-🔒 Not yet executed anywhere; no mainnet or real-key testing, ever.
+## Phase 13 — Security hardening & reconciliation
 
-### Phase 12 — Delivery (this document) 🟡
+| Requirement | Status |
+|---|---|
+| 13.1 Per-profile isolation (vaults, permissions, accounts, history, tokens, pending) | 🟡 (13a: partitioned prefs+vault files per profile; pending is per-manager; Private = no wallet) |
+| 13.2 Non-destructive migration, legacy never auto-assigned to named profiles | 🟡 (Normal keeps legacy partition in place; named partitions start empty — covered by `WalletProfileIsolationTest`, unrun) |
+| 13.3 Keystore auth-bound protection + invalidation recovery | 🟡 (13c; Android 11+ timed window; broken-vault phrase recovery flow) |
+| 13.4 Raw `eth_sign` disabled by default | 🟡 (13b; opt-in toggle in Security) |
+| 13.5 Custom-crypto review vs audited libraries | 🟡 decision documented below; no swap performed |
+| 13.6 RPC chain-identity verification | 🟡 (13b: `eth_chainId` check per endpoint, mismatch ⇒ next endpoint) |
+| 13.6 Transaction confirmation integrity | 🟡 (13b: returned hash must equal keccak(signed bytes)) |
+| 13.6 Pending invalidation (navigation/close/account) | 🟡 (1.5b + 13b account capture) |
+| 13.7 Lock invalidates sessions + pending | 🟡 (13b: notify `accountsChanged []`, forget sessions, drain pending, zero key) |
+| 13.8 Regression tests (isolation/migration/locking/accounts) | 🟡 written, unrun |
+| 13.9 Requirement reconciliation | 🟡 (this document) |
 
-## Cost / dependency disclosure
+## 13.5 — Cryptography review and decision
 
-No paid API or subscription was introduced. New runtime dependencies:
-CameraX 1.4.1 (free AndroidX). External endpoints used: public chain RPCs
-(free, endpoints may change — fallbacks mitigate), CoinGecko free price API
-(no key, rate-limited, cached; failures degrade to coin-only display).
+Current: hand-rolled Keccak-256, secp256k1 (BigInteger affine), BIP-39/32,
+RLP, EIP-155/EIP-1559/EIP-712 — now RFC 6979 nonces + low-s. Evidence:
+known-answer vectors from the pre-existing CI-green `WalletCryptoTest`
+plus, in this pass, **cross-implementation vectors generated with
+eth-account** (independent Python signer) for RFC 6979 (keys 1 and 2),
+legacy EIP-155 (plain + contract-call), type-2 EIP-1559, and EIP-191
+`personal_sign`, all matching byte-for-byte after low-s normalization.
 
-## Known limitations (🔒 consolidated)
+Alternatives evaluated:
 
-1. Shared vault across regular/guest profiles; private tabs excluded.
-2. Biometric gate is app-level, not Keystore-auth-bound.
-3. Typed-data v4 only; `eth_sign` kept (warned); no `wallet_watchAsset` for
-   ERC-721/1155; no ENS; no NFT auto-discovery/images; no price quotes for
-   custom chains or unknown tokens.
-4. Hand-rolled ECC/Keccak (no third-party crypto dependency) —
-   vectors cross-checked against eth-account in this pass, but this is
-   **not** an independent security audit.
-5. Everything in Phases 1.5–11 is implemented but **unverified**:
-   no CI run, no compile, no device/emulator run yet (sandbox has no JDK).
-   Unit tests exist for signing (RFC 6979, EIP-155, EIP-1559), ABI helpers
-   and network-registry pure logic.
+| Option | Verdict |
+|---|---|
+| BouncyCastle `bcprov-jdk18on` | Audited lineage, but very large, MPL-2.0/GPLv2 dual licensing needs care in an app, and Android provider-name conflicts are a known footgun. Rejected for now. |
+| bitcoinj-core | Apache-2.0, has secp256k1 + RFC6979, but drags a large Bitcoin-centric graph for a few signing functions. Rejected. |
+| Platform Conscrypt / AndroidKeyStore EC | No secp256k1 curve offered. Not viable. |
+| Google Tink | No EVM/secp256k1 signing surface. Not viable. |
 
-## Manual test checklist (disposable wallet, Sepolia only)
+**Decision:** retain the hand-rolled implementation. Rationale: it is now
+backed by cross-implementation vectors in three independent contexts, has
+zero third-party supply-chain surface, and a blind swap without device
+validation would be riskier than the status quo. Residual risks, stated
+plainly: BigInteger affine arithmetic is **not constant-time** (timing
+side-channels are a theoretical concern on shared/compromised devices);
+there has been **no independent security audit** of this code. Revisit if
+an audit is commissioned or any vector ever disagrees.
 
-1. Create wallet from the test mnemonic in Settings → Wallet; confirm
-   address ends `…Eda94`. Back up phrase; run the 3-word quiz.
-2. Networks: switch to Sepolia, star/unstar, toggle testnets, Check RPC
-   status shows block + latency. Add a custom chain (e.g. Sepolia via a
-   second public RPC), edit it, remove it.
-3. Dashboard: balance loads (0 if unfunded), hide/show works, Refresh
-   respects offline mode with an honest error.
-4. Fund the test account from the Sepolia faucet (Dev mode row). Send
-   0.001 ETH to the second derived account; confirm fee preview math;
-   verify Activity pending → confirmed and explorer link.
-5. Import a Sepolia ERC-20 test token by address (Read token info), check
-   balance row, send a small amount if funded.
-6. MetaMask test dapp (`metamask.github.io/test-dapp`) in EVO: connect,
-   switch network (sheet + no-op when already on it), sign message,
-   sign typed data (v4), send a transaction, watchAsset a token, revoke
-   permissions from the dApp and from Settings.
-7. Close the dApp tab while an approval sheet is pending → request must
-   die (4900), no signature. Repeat with in-page navigation to another host.
-8. Lock wallet; dApp calls must fail with the unlock message. Enable
-   biometric gate + auto-lock 1 min; verify both. Screenshot the backup
-   phrase screen → must be blank/blocked.
-9. Private tab: `window.ethereum` must be undefined.
+## Exact remaining requirements (🔧 / ⬜)
+
+1. 🔧 Typed-data v1–v3 / unversioned `eth_signTypedData` — explicit errors only.
+2. 🔧 Cross-chain portfolio total — dashboard is per-active-chain.
+3. 🔧 NFTs — IDs only; no metadata/images/auto-discovery.
+4. 🔧 `wallet_watchAsset` — ERC-20 only.
+5. ⬜ PIN/passphrase unlock (biometric gate + auth-bound key exist instead).
+6. ⬜ ENS resolution in Send.
+7. ⬜ Anti-phishing list integration.
+8. ⬜ Fiat prices for custom chains / unregistered tokens.
+9. ⬜ Independent third-party security audit (crypto or whole wallet).
+10. ⬜ Executed MetaMask test-dapp run + CI pass (deferred by instruction;
+    everything 🟡 above converts only then).
+
+## Security limitations (consolidated)
+
+- Regular/named isolation relies on app-private storage partitions; all
+  partitions share the OS keystore origin (per-partition keys exist, but a
+  rooted device defeats any of this — as with every mobile wallet).
+- Engines without multi-profile support map every profile to the Normal
+  partition (their cookie stores are shared too).
+- Biometric *gate* is app-level; the *auth-bound key* (Android 11+) is the
+  cryptographic layer, with a 5-minute timed window. Pre-Android-11 falls
+  back to the standard key.
+- Hand-rolled ECC is not constant-time; see 13.5.
+- Mnemonic `String`s cannot be scrubbed in the JVM (keys are `ByteArray`
+  and zero-filled). Phrases are never written to logs/clipboard/disk in
+  plaintext (encrypted at rest in vault v2+).
+- Public RPC endpoints are trusted for data availability/integrity checks
+  we perform (chain-id + hash verification); a hostile RPC can still censor
+  or lie about balances/prices. Fallbacks mitigate, not eliminate.
+- Price quotes come from CoinGecko's free tier (rate limits; cached).
+
+## Manual verification checklist (disposable wallet, Sepolia only)
+
+1. Create from test mnemonic; address ends `…Eda94`. Backup quiz.
+2. Switch profile (Normal ↔ Work): wallet, hosts, tokens, history must be
+   fully separate; Work starts empty. Private tab: `window.ethereum` absent.
+3. Networks: Sepolia switch, favourites, testnet toggle, RPC health,
+   custom chain add/edit/remove (refusals included).
+4. Fund from Sepolia faucet (Dev mode). Send + ERC-20 send; verify fee
+   math, Activity pending → confirmed, explorer links.
+5. Test dapp (`metamask.github.io/test-dapp`): connect, switch (incl.
+   no-op), sign message, sign typed data v4, send tx, watchAsset, revoke.
+6. Negative cases: close tab mid-approval; navigate cross-host mid-approval;
+   switch account mid-approval; `eth_sign` (must refuse by default); lock
+   wallet mid-flight (pending dies, `eth_accounts` empty).
+7. Auto-lock 1 min; biometric gate; strong protection on/off (Android 11+);
+   screenshot backup screen (must block).
+8. Enable raw signing only to confirm the sheet warning, then disable.
 
 ## Data preservation
 
-Existing installs keep their vault file, approved hosts, current chain and
-custom chains (all new prefs keys are additive; `EvmChain` new fields have
-defaults so stored custom-chain JSON still decodes; account registry seeds
-itself from the existing vault address). Removing the wallet still wipes
-everything, as before.
+Existing installs keep vault, hosts, chain, custom chains, and (now)
+per-partition prefs. New keys are additive; `EvmChain`/`TxRecord` gained
+defaulted fields so stored JSON still decodes. Pre-isolation wallets live
+on, untouched, in the Normal partition.
