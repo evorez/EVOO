@@ -135,3 +135,74 @@ except EVO's own baseline.
   via XHR are covered when typed as media/xhr) may bypass types.
 - Cosmetic hiding needs page load with JS bridge; reader/private same engine.
 - Rule count is not a protection score.
+
+## Implementation results (2026-12-28)
+
+Decision executed: **repair/harden the Kotlin engine** (rationale above).
+Native adblock-rust integration rejected: no NDK/Rust toolchain in CI,
+JNI risk, vs a tested Kotlin matcher whose real failures were pipeline/UI.
+
+Changes:
+- Errors sanitized at source (`BlockerManager.userErrorFor`): fixed friendly
+  strings per exception type; raw IP/port/stack text can no longer reach
+  Settings. HTTP failures show only the status code. Unit-tested
+  (`BlockerDownloadTest`, incl. IP-leak fixtures from the owner screenshot).
+- Integrity guard (`acceptDownload`): a download must have ≥10 lines and
+  ≥50% of the previous file's line count before it may replace the
+  known-good list; rejected updates keep the old file + plain reason.
+- Backoff: publisher → (2 s) official mirror → (8 s) publisher.
+- AdGuard lists gained official fallbacks on filters.adtidy.org/windows/
+  filters/{2,3,11}.txt (2.txt verified live 2026-12-28: AdGuard Base
+  v2.5.14.75; 3/11 same official pattern).
+- Build-time dedup in `FilterEngine.build` (signature over pattern/anchors/
+  types/party/domains/flags): identical rules across lists enforced once.
+  Per-source *parsed* stats unchanged (honest download accounting).
+  `FilterEngine.activeRuleCount` = unique blocks+allows+page-allows+
+  cosmetic rules; `CosmeticIndex.size` added.
+- UI unified card: "Evo Adblocker" + active unique count, protection level
+  (opens Privacy), last successful update, auto-update, update now,
+  built-in rules toggle, "How blocking works" info dialog (limits).
+  Per-list rows: value = parsed rules / "Needs attention" / "Downloading…";
+  tap expands detail: status (sanitized error in danger color), downloaded
+  lines, parsed rules, skipped unsupported, last updated, per-list Retry.
+  Allowed sites collapsed behind a count row until expanded.
+
+## Interception coverage audit (code-confirmed)
+
+Path: `WebViewSession.shouldInterceptRequest` → `BrowserViewModel.intercept`
+→ `RequestFilter.decide` (per-tab `PageContext.policy`, profile/split/
+private all share engine StateFlow).
+- Subresources (subframe, image, script, stylesheet, media, font, XHR/fetch,
+  ping, other): matched with types inferred by `RequestTypes.infer`
+  (extension → Accept header → Range/media heuristic; unknown extensionless
+  requests treated as XHR/OTHER/SCRIPT candidates). Same engine for
+  private tabs, named profiles and both split panes ✓.
+- Main-frame documents: never blocked (`decide` returns Allow for main
+  frame) — `$document` block rules are not enforced on the top page.
+  Page-level `@@$document` exceptions DO disable blocking per page ✓.
+- Redirects: navigation policy + interception see redirect requests;
+  main-frame redirects re-enter decide as main frame (allowed, then page
+  policy re-resolves).
+- Popups: `onCreateWindow` + `matchPopup` (POPUP type) via navigation
+  policy; popup start navigation blocked when matched.
+- Service workers: `interceptServiceWorker` re-checks SW fetches against
+  the engine with document type forced to subresource (Referer-derived
+  page). Coverage where the SW reports a Referer.
+- Cosmetic: document-start generic stylesheet + per-page specific selectors
+  and exceptions (`Cosmetics`), generic-hide per domain, JS-disabled pages
+  get no cosmetic injections.
+- Known limits (documented in the in-app info dialog): WebSocket
+  handshakes cannot be intercepted in Android WebView; requests WebView
+  does not surface (some MSE/DASH segment fetches typed ambiguously,
+  extensionless non-XHR loads) rely on heuristic typing; rule count ≠
+  protection score.
+
+## Before / after (owner screenshot baseline)
+
+| Metric | Before | After |
+|---|---|---|
+| Headline on Ad Block page | "318 rules" (baseline only) amid raw errors | "${active unique} active rules" card value |
+| EasyList in UI | "85,887 rules" (parsed, dup-inflated) | Detail: downloaded lines + parsed + skipped; header counts unique only |
+| AdGuard failure text | raw socket/IP:port exception | "Couldn't connect to the list server" etc. + Retry |
+| Truncated update | silently replaced good list | rejected, previous kept, plain reason |
+| Retry timing | fixed 1.5 s | 2 s → mirror → 8 s backoff |

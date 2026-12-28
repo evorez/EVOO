@@ -10,8 +10,13 @@ import `in`.evorez.browser.model.BrowserSettings
 import `in`.evorez.browser.model.CustomFilterList
 import java.io.File
 import java.io.IOException
+import java.net.ConnectException
 import java.net.HttpURLConnection
+import java.net.SocketException
+import java.net.SocketTimeoutException
 import java.net.URL
+import java.net.UnknownHostException
+import javax.net.ssl.SSLException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -41,6 +46,8 @@ data class ListStatus(
     val error: String? = null,
     /** ETag or Last-Modified, so unchanged lists are not downloaded again. */
     val validator: String? = null,
+    /** Lines in the downloaded file (0 until a download has been counted). */
+    val downloadedLines: Int = 0,
 )
 
 /**
@@ -100,6 +107,11 @@ class BlockerManager(
         scope.launch { update(force = true) }
     }
 
+    /** Retry one list (its settings row offers this after a failure). */
+    fun updateList(id: String) {
+        scope.launch { update(force = true, onlyId = id) }
+    }
+
     private data class Target(val id: String, val url: String, val category: BlockCategory, val fallbackUrl: String? = null)
 
     private fun targets(settings: BrowserSettings): List<Target> {
@@ -138,13 +150,13 @@ class BlockerManager(
         }
     }
 
-    private suspend fun update(force: Boolean) {
+    private suspend fun update(force: Boolean, onlyId: String? = null) {
         if (updateLock.isLocked) return
         updateLock.withLock {
             mutableUpdating.value = true
             var changed = false
             val settings = settingsStore.current()
-            for (target in targets(settings)) {
+            for (target in targets(settings).filter { onlyId == null || it.id == onlyId }) {
                 val previous = mutableStatus.value[target.id]
                 val file = fileFor(target.id)
                 val fresh = previous != null && System.currentTimeMillis() - previous.updatedAt < MAX_AGE_MS
@@ -154,7 +166,7 @@ class BlockerManager(
                 mutableStatus.update { current ->
                     val entry = current[target.id] ?: ListStatus()
                     current + (target.id to when (result) {
-                        is Download.Updated -> entry.copy(updatedAt = now, error = null, validator = result.validator)
+                        is Download.Updated -> entry.copy(updatedAt = now, error = null, validator = result.validator, downloadedLines = result.lines)
                         Download.Unchanged -> entry.copy(updatedAt = now, error = null)
                         is Download.Failed -> entry.copy(error = result.reason)
                     })
@@ -171,21 +183,24 @@ class BlockerManager(
     }
 
     /**
-     * One list, three chances: the publisher, its official mirror, then the publisher
-     * again after a pause. A list that still will not come down keeps yesterday's file
-     * (and its error shows in Settings instead of failing silently into the baseline).
+     * One list, three chances with exponential backoff: the publisher, its
+     * official mirror after 2 s, then the publisher again after 8 s. A list
+     * that still will not come down keeps yesterday's file, and a short
+     * friendly reason (never a raw socket error) shows in Settings instead
+     * of failing silently into the baseline.
      */
     private suspend fun downloadList(target: Target, file: File, validator: String?): Download {
         val primary = withContext(Dispatchers.IO) { download(target.url, file, validator) }
         if (primary !is Download.Failed) return primary
+        delay(2_000)
         val fallback = target.fallbackUrl?.let { url -> withContext(Dispatchers.IO) { download(url, file, null) } }
         if (fallback != null && fallback !is Download.Failed) return fallback
-        delay(1_500)
+        delay(8_000)
         return withContext(Dispatchers.IO) { download(target.url, file, validator) }
     }
 
     private sealed interface Download {
-        data class Updated(val validator: String?) : Download
+        data class Updated(val validator: String?, val lines: Int = 0) : Download
         data object Unchanged : Download
         data class Failed(val reason: String) : Download
     }
@@ -226,6 +241,7 @@ class BlockerManager(
                 code == HttpURLConnection.HTTP_NOT_MODIFIED -> Download.Unchanged
                 code == HttpURLConnection.HTTP_OK && active != null -> {
                     var total = 0L
+                    var lines = 0L
                     active.inputStream.use { input ->
                         temporary.outputStream().use { output ->
                             val buffer = ByteArray(32 * 1024)
@@ -233,7 +249,8 @@ class BlockerManager(
                                 val count = input.read(buffer)
                                 if (count < 0) break
                                 total += count
-                                if (total > MAX_BYTES) throw IOException("The list is too large")
+                                if (total > MAX_BYTES) throw IOException(TOO_LARGE_MESSAGE)
+                                for (i in 0 until count) if (buffer[i].toInt() == 10) lines++
                                 output.write(buffer, 0, count)
                             }
                         }
@@ -241,21 +258,41 @@ class BlockerManager(
                     val head = temporary.bufferedReader().use { reader ->
                         generateSequence { reader.readLine() }.firstOrNull { it.isNotBlank() }.orEmpty()
                     }
+                    val previousLines = if (target.isFile) countLines(target) else 0L
                     when {
                         head.trimStart().startsWith("<") -> Download.Failed("The server returned a web page, not a filter list")
-                        !temporary.renameTo(target) -> Download.Failed("Could not store the list")
-                        else -> Download.Updated(active.getHeaderField("ETag") ?: active.getHeaderField("Last-Modified"))
+                        !acceptDownload(lines, previousLines) -> Download.Failed("This update looked incomplete, so the previous version was kept")
+                        !temporary.renameTo(target) -> Download.Failed("Couldn't store the list on this device")
+                        else -> Download.Updated(active.getHeaderField("ETag") ?: active.getHeaderField("Last-Modified"), lines.toInt())
                     }
                 }
-                else -> Download.Failed("Server returned HTTP $code")
+                else -> Download.Failed(if (code > 0) "The list server returned an error (HTTP $code)" else "Couldn't reach the list server")
             }
         } catch (e: IOException) {
-            Download.Failed(e.message ?: "Network error")
+            // Raw exception text leaks local IPs, ports and stack detail
+            // (seen in Settings screenshots) — only fixed friendly strings
+            // may ever reach the UI.
+            Download.Failed(userErrorFor(e))
+        } catch (e: Exception) {
+            Download.Failed("Couldn't download this list. Check your connection and try again")
         } finally {
             temporary.delete()
             connection?.disconnect()
         }
     }
+
+    private fun countLines(file: File): Long = runCatching {
+        var lines = 0L
+        file.inputStream().use { input ->
+            val buffer = ByteArray(32 * 1024)
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                for (i in 0 until count) if (buffer[i].toInt() == 10) lines++
+            }
+        }
+        lines
+    }.getOrDefault(0L)
 
     private fun readStatus(): Map<String, ListStatus> =
         runCatching { json.decodeFromString(statusSerializer, statusFile.readText()) }.getOrDefault(emptyMap())
@@ -274,6 +311,30 @@ class BlockerManager(
 
     companion object {
         const val USER_RULES = "user-rules"
+        private const val TOO_LARGE_MESSAGE = "The list is too large"
+
+        /** A replaced file must look like a list, not a stub or a truncated fetch. */
+        internal const val MIN_LIST_LINES = 10
+
+        /**
+         * Whether a download may replace the known-good file: at least
+         * [MIN_LIST_LINES] lines, and never less than half of what the
+         * previous version had (a real list shrinking by half in one
+         * update is a truncated download, not a release).
+         */
+        internal fun acceptDownload(newLines: Long, previousLines: Long): Boolean =
+            newLines >= MIN_LIST_LINES && (previousLines <= 100 || newLines >= previousLines / 2)
+
+        /** Fixed, leak-free reason for a failure; safe to show in Settings verbatim. */
+        internal fun userErrorFor(e: Throwable): String = when (e) {
+            is SocketTimeoutException -> "The list server took too long to respond"
+            is UnknownHostException -> "Couldn't reach the list server"
+            is SSLException -> "The secure connection to the list server failed"
+            is ConnectException -> "Couldn't connect to the list server"
+            is SocketException -> "The connection to the list server was interrupted"
+            else -> if (e.message == TOO_LARGE_MESSAGE) "That list is too large to download on this device"
+                else "Couldn't download this list. Check your connection and try again"
+        }
         private const val MAX_AGE_MS = 4L * 24 * 60 * 60 * 1000
         private val REDIRECT_CODES = setOf(301, 302, 303, 307, 308)
         private const val MAX_BYTES = 40L * 1024 * 1024

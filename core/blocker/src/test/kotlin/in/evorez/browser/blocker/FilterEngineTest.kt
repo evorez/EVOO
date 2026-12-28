@@ -24,6 +24,32 @@ class FilterEngineTest {
         assertFalse(e.blocks("https://doubleclick.net.evil.com/x.js"))
     }
 
+    @Test fun duplicateRulesAcrossListsAreEnforcedOnce() {
+        // EVO-03: the same rule in EasyList and inside AdGuard Base must be
+        // kept once — parsed stats still count what each list contained.
+        val e = FilterEngine.build(
+            listOf(
+                FilterSource("a", BlockCategory.ADS, sequenceOf("||ads.example.net^", "/banner.js", "example.com##.ad")),
+                FilterSource("b", BlockCategory.ADS, sequenceOf("||ads.example.net^", "/banner.js", "||other.example.net^")),
+            ),
+        )
+        assertEquals(2, e.statsBySource.getValue("a").network) // 1 host + 1 pattern; cosmetic counted separately
+        assertEquals(3, e.statsBySource.getValue("b").network)
+        // 3 unique network rules (dup host + dup pattern kept once) + 1 cosmetic.
+        assertEquals(4, e.activeRuleCount)
+        assertTrue(e.blocks("https://cdn.ads.example.net/banner.js"))
+        assertTrue(e.blocks("https://x.net/banner.js"))
+    }
+
+    @Test fun differentOptionsAreNotDuplicates() {
+        val e = FilterEngine.build(
+            listOf(
+                FilterSource("a", BlockCategory.ADS, sequenceOf("||ads.example.net^", "||ads.example.net^$script")),
+            ),
+        )
+        assertEquals(2, e.activeRuleCount)
+    }
+
     @Test fun navigationIsNotBlockedByPlainHostRules() {
         val e = engine("||ads.example.net^")
         assertFalse(e.blocks("https://ads.example.net/", ResourceTypes.DOCUMENT, "https://ads.example.net/"))

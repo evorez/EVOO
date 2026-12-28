@@ -24,6 +24,13 @@ class FilterEngine private constructor(
 ) {
     val networkRuleCount: Int get() = blocks.size + allows.size + pageAllows.size
 
+    /**
+     * Unique rules really enforced — duplicates across lists counted once.
+     * This (not the sum of downloaded lines) is the number the UI may show
+     * as "active rules"; a rule count is a coverage fact, not a score.
+     */
+    val activeRuleCount: Int get() = networkRuleCount + cosmetics.size
+
     private fun prepare(url: String, pageUrl: String?, types: Int): PreparedRequest? {
         val parsed = ParsedUrl.parse(url) ?: return null
         if (parsed.host.isEmpty()) return null
@@ -81,6 +88,17 @@ class FilterEngine private constructor(
     }
 
     companion object {
+        /** Identity of a rule for dedup: pattern, anchors, types, parties, domains, flags. */
+        private fun signature(filter: NetworkFilter): String = buildString {
+            filter.segments.forEach { append(it).append('\u0001') }
+            append('\u0002').append(filter.anchors).append(',').append(filter.types).append(',').append(filter.party)
+            append(',').append(filter.important).append(',').append(filter.matchCase)
+            filter.domains?.forEach { append('\u0003').append(it) }
+            filter.excludedDomains?.forEach { append('\u0004').append(it) }
+            filter.denyAllow?.forEach { append('\u0005').append(it) }
+            filter.regex?.let { append('\u0006').append(it.pattern) }
+        }
+
         private fun entityMatches(suffixes: PublicSuffixList, host: String, entity: String): Boolean {
             val name = entity.removeSuffix(".*")
             val base = host.removeSuffix("." + suffixes.publicSuffix(host))
@@ -95,6 +113,13 @@ class FilterEngine private constructor(
             val blocks = FilterIndex()
             val allows = FilterIndex()
             val pageAllows = ArrayList<NetworkFilter>()
+            // Identical rules appear in several lists (EasyList inside AdGuard
+            // Base, …). Enforcing each copy wastes memory and inflates every
+            // published count, so build-time dedup keeps only the first copy —
+            // per-source *parsed* stats below still count what was downloaded.
+            val seenBlocks = HashSet<String>()
+            val seenAllows = HashSet<String>()
+            val seenPageAllows = HashSet<String>()
             val cosmetics = ArrayList<CosmeticRule>()
             val stats = LinkedHashMap<String, ParseStats>()
             for ((source, result) in parsed) {
@@ -103,12 +128,15 @@ class FilterEngine private constructor(
                 result.allowedHosts.filterNot { it.second in badFilters }.forEach { allows.addHost(it.first, source.category); network++ }
                 result.blocks.filterNot { it.second in badFilters }.forEach { (filter, _) ->
                     filter.category = source.category
-                    blocks.add(filter)
+                    if (seenBlocks.add(signature(filter))) blocks.add(filter)
                     network++
                 }
                 result.allows.filterNot { it.second in badFilters }.forEach { (filter, _) ->
-                    if (filter.pageFlags != 0 || filter.types and ResourceTypes.DOCUMENT != 0) pageAllows.add(filter)
-                    if (filter.types and ResourceTypes.DOCUMENT.inv() != 0) allows.add(filter)
+                    val sig = signature(filter)
+                    if ((filter.pageFlags != 0 || filter.types and ResourceTypes.DOCUMENT != 0) && seenPageAllows.add(sig)) {
+                        pageAllows.add(filter)
+                    }
+                    if (filter.types and ResourceTypes.DOCUMENT.inv() != 0 && seenAllows.add(sig)) allows.add(filter)
                     network++
                 }
                 cosmetics.addAll(result.cosmetics)
