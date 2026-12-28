@@ -180,7 +180,7 @@ class BrowserViewModel @Inject constructor(
         return when {
             walletSuffixForTab(profileId, isPrivate, profilesSupported) != null -> null
             isPrivate -> "Private tabs never get a wallet. " +
-                "Switch to a regular tab to use EVO Wallet."
+                "Switch to a regular tab to use Evo Wallet."
             else -> "This device's browser engine doesn't support separate profile " +
                 "stores, so EVO won't share another profile's wallet here. " +
                 "Switch to the main profile to use its wallet."
@@ -1270,14 +1270,14 @@ class BrowserViewModel @Inject constructor(
         session.setScriptBridge("EVO_WALLET") { raw -> manager.onBridgeRequest(session, raw) }
         session.setDocumentStartScript(
             "wallet",
-            if (engine.capabilities.documentStartScripts) WalletProviderScript.SCRIPT else null,
+            if (engine.capabilities.documentStartScripts) WalletProviderScript.script(walletContext) else null,
         )
     }
 
     /** Engines without document-start scripts get the provider as soon as the page commits. */
     private fun applyWalletScript(session: EngineSession) {
         if (session.profile is ProfileKind.Private) return
-        if (!engine.capabilities.documentStartScripts) session.evaluate(WalletProviderScript.SCRIPT)
+        if (!engine.capabilities.documentStartScripts) session.evaluate(WalletProviderScript.script(walletContext))
     }
 
     private fun applyCosmetics(session: EngineSession, url: String) {

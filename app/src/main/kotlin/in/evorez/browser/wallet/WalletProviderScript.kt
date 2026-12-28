@@ -1,14 +1,65 @@
 package `in`.evorez.browser.wallet
 
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.util.Base64
+import `in`.evorez.browser.R
+import java.io.ByteArrayOutputStream
+
 /**
  * The in-page EVM provider (EIP-1193 request + events, EIP-6963 discovery),
  * installed before page scripts run. Requests cross the EVO_WALLET bridge to
  * native code, which answers immediately for read-only calls and resolves the
  * promise later via __evoWalletResolve after the user approves in the sheet.
  * The script is shared wiring, the same shape MetaMask and Brave expose.
+ *
+ * Identity is Evo's own: EIP-6963 announces "Evo Wallet" with the red wing
+ * logo — never MetaMask's name or icon. The icon is built once from the
+ * launcher artwork (drawable/evo_logo) and cached.
  */
 internal object WalletProviderScript {
-    val SCRIPT: String = """
+    private const val ICON_PLACEHOLDER = "__EVO_WALLET_ICON__"
+
+    /** Shown only if the launcher artwork cannot be decoded (never blank). */
+    private const val FALLBACK_ICON: String =
+        "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E" +
+            "%3Crect width='100' height='100' rx='22' fill='%23e4002b'/%3E" +
+            "%3Ctext x='50' y='66' font-family='Arial' font-size='32' font-weight='bold' " +
+            "fill='white' text-anchor='middle'%3Eevo%3C/text%3E%3C/svg%3E"
+
+    @Volatile private var cachedIconDataUri: String? = null
+
+    /** The provider script with the real Evo logo embedded as the EIP-6963 icon. */
+    fun script(context: Context): String {
+        val cached = cachedIconDataUri
+        val icon = cached ?: synchronized(this) {
+            cachedIconDataUri ?: buildIconDataUri(context).also { cachedIconDataUri = it }
+        }
+        return SCRIPT_TEMPLATE.replace(ICON_PLACEHOLDER, icon)
+    }
+
+    private fun buildIconDataUri(context: Context): String = try {
+        val source = BitmapFactory.decodeResource(context.resources, R.drawable.evo_logo)
+            ?: return FALLBACK_ICON
+        val targetWidth = 256
+        val scaledHeight = (source.height * targetWidth / source.width).coerceAtLeast(1)
+        val scaled = Bitmap.createScaledBitmap(source, targetWidth, scaledHeight, true)
+        if (scaled !== source) source.recycle()
+        val square = Bitmap.createBitmap(targetWidth, targetWidth, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(square)
+        canvas.drawBitmap(scaled, 0f, ((targetWidth - scaledHeight) / 2).toFloat(), null)
+        val out = ByteArrayOutputStream()
+        square.compress(Bitmap.CompressFormat.PNG, 100, out)
+        square.recycle()
+        scaled.recycle()
+        "data:image/png;base64," + Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+    } catch (e: Exception) {
+        FALLBACK_ICON
+    }
+
+    val SCRIPT_TEMPLATE: String = """
 (function () {
   if (window.__evoWalletInstalled || typeof window.EVO_WALLET === 'undefined') return;
   window.__evoWalletInstalled = true;
@@ -48,7 +99,10 @@ internal object WalletProviderScript {
     try {
       var message = JSON.parse(payload);
       if (message && message.event) {
-        if (message.event === 'chainChanged') provider.chainId = message.data;
+        if (message.event === 'chainChanged') {
+          provider.chainId = message.data;
+          try { provider.networkVersion = String(parseInt(message.data, 16)); } catch (e) {}
+        }
         if (message.event === 'accountsChanged') {
           provider.selectedAddress =
             (message.data && message.data[0]) ? message.data[0] : null;
@@ -90,8 +144,9 @@ internal object WalletProviderScript {
   }
 
   var provider = {
-    isMetaMask: true,
+    isMetaMask: false,
     chainId: null,
+    networkVersion: null,
     selectedAddress: null,
     isEvoWallet: true,
     request: request,
@@ -130,10 +185,35 @@ internal object WalletProviderScript {
   if (!window.ethereum) window.ethereum = provider;
   window.__evoWalletProvider = provider;
 
+  // Many dApps read the legacy properties (window.ethereum.chainId /
+  // networkVersion / selectedAddress) instead of asking over RPC, and show
+  // "Unknown network" / an undefined currency when they are null. Fill them
+  // from the synchronous bridge before announcing the provider. eth_accounts
+  // only ever returns an address this site was already approved for.
+  function syncState() {
+    try {
+      var rawChain = window.EVO_WALLET.post(JSON.stringify({
+        id: 'evo_init_chain', method: 'eth_chainId', params: []
+      }));
+      var chain = JSON.parse(rawChain);
+      if (chain && chain.result) {
+        provider.chainId = chain.result;
+        provider.networkVersion = String(parseInt(chain.result, 16));
+      }
+      var rawAccounts = window.EVO_WALLET.post(JSON.stringify({
+        id: 'evo_init_accounts', method: 'eth_accounts', params: []
+      }));
+      var accounts = JSON.parse(rawAccounts);
+      if (accounts && accounts.result && accounts.result[0]) {
+        provider.selectedAddress = accounts.result[0];
+      }
+    } catch (e) {}
+  }
+
   var info = {
     uuid: '7f2b9c1e-8a4d-4e5b-9c3a-1d2e3f4a5b6c',
-    name: 'EVO Wallet',
-    icon: 'data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%3E%3Crect%20width%3D%27100%27%20height%3D%27100%27%20fill%3D%27%238967e8%27%2F%3E%3C%2Fsvg%3E',
+    name: 'Evo Wallet',
+    icon: '__EVO_WALLET_ICON__',
     rdns: 'in.evorez.browser'
   };
   function announce() {
@@ -144,6 +224,7 @@ internal object WalletProviderScript {
     } catch (e) {}
   }
   window.addEventListener('eip6963:requestProvider', announce);
+  syncState();
   announce();
 })();
 """.trimIndent()
