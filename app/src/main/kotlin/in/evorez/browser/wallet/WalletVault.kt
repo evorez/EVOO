@@ -17,6 +17,12 @@ import org.json.JSONObject
  * never leaves the device's secure storage. The ciphertext and the public
  * address live in one JSON file in the app's private storage; the key itself
  * only exists in memory while the wallet is unlocked.
+ *
+ * Vault v2 (additive): wallets created from a recovery phrase also store the
+ * phrase itself, encrypted the same way (fields mIv/mData), which enables
+ * deriving sibling accounts and the backup quiz. Wallets created before v2
+ * (and private-key imports) have no phrase fields and keep working as
+ * single-account wallets until the user upgrades by re-entering the phrase.
  */
 internal class WalletVault(context: Context) {
     private val file = File(context.applicationContext.filesDir, "wallet/vault.json")
@@ -25,10 +31,15 @@ internal class WalletVault(context: Context) {
     var address: String? = null
         private set
 
+    /** True when an encrypted recovery phrase is stored (vault v2). */
+    var hasMnemonic: Boolean = false
+        private set
+
     init {
-        address = runCatching {
-            JSONObject(file.readText()).optString("address").takeIf { it.startsWith("0x") }
-        }.getOrNull()
+        val payload = runCatching { JSONObject(file.readText()) }.getOrNull()
+        address = payload?.optString("address")?.takeIf { it.startsWith("0x") }
+        hasMnemonic = !payload?.optString("mData").isNullOrEmpty() &&
+            !payload?.optString("mIv").isNullOrEmpty()
     }
 
     fun exists(): Boolean = address != null
@@ -47,6 +58,45 @@ internal class WalletVault(context: Context) {
         address = payload.getString("address")
     }
 
+    /** Encrypts and stores the recovery phrase alongside the key (v2 fields). */
+    @Synchronized
+    fun storeMnemonic(mnemonic: String) {
+        val cipher = Cipher.getInstance(TRANSFORMATION)
+        cipher.init(Cipher.ENCRYPT_MODE, key())
+        val payload = runCatching { JSONObject(file.readText()) }.getOrElse { JSONObject() }
+        payload.put("mIv", Base64.encodeToString(cipher.iv, Base64.NO_WRAP))
+        payload.put(
+            "mData",
+            Base64.encodeToString(
+                cipher.doFinal(mnemonic.toByteArray(Charsets.UTF_8)),
+                Base64.NO_WRAP,
+            ),
+        )
+        file.parentFile?.mkdirs()
+        file.writeText(payload.toString())
+        hasMnemonic = true
+    }
+
+    /** The stored recovery phrase, or null for v1 / private-key wallets. */
+    @Synchronized
+    fun loadMnemonic(): String? {
+        val payload = runCatching { JSONObject(file.readText()) }.getOrNull() ?: return null
+        val iv = payload.optString("mIv")
+        val data = payload.optString("mData")
+        if (iv.isEmpty() || data.isEmpty()) return null
+        val cipher = Cipher.getInstance(TRANSFORMATION)
+        cipher.init(
+            Cipher.DECRYPT_MODE, key(),
+            GCMParameterSpec(128, Base64.decode(iv, Base64.NO_WRAP)),
+        )
+        return runCatching {
+            String(
+                cipher.doFinal(Base64.decode(data, Base64.NO_WRAP)),
+                Charsets.UTF_8,
+            )
+        }.getOrNull()
+    }
+
     @Synchronized
     fun load(): ByteArray? {
         val payload = runCatching { JSONObject(file.readText()) }.getOrNull() ?: return null
@@ -62,6 +112,7 @@ internal class WalletVault(context: Context) {
     fun delete() {
         file.delete()
         address = null
+        hasMnemonic = false
     }
 
     private fun key(): SecretKey {

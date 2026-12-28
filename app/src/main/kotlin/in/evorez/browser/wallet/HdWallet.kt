@@ -5,21 +5,23 @@ import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
 
 /**
- * BIP-32 derivation of the first account every wallet shows by default,
- * m/44'/60'/0'/0/0 (the path MetaMask and Brave use for account 0). Successive
- * indices are appended here if/when EVO grows multiple accounts.
+ * BIP-32 derivation of EVM accounts, m/44'/60'/0'/0/<index> (the path
+ * MetaMask and Brave use). Account 0 is the default every wallet shows;
+ * successive indices derive sibling accounts from the same seed.
  */
 internal object HdWallet {
-    fun ethereumPrivateKey(seed: ByteArray): ByteArray {
+    fun ethereumPrivateKey(seed: ByteArray, accountIndex: Int = 0): ByteArray {
+        require(accountIndex >= 0) { "Account index must be >= 0" }
         var parts = master(seed)
-        for (index in PATH) parts = child(parts.first, parts.second, index)
+        for (index in path(accountIndex)) parts = child(parts.first, parts.second, index)
         return Secp256k1.toBytes32(parts.first)
     }
 
-    fun mnemonicToPrivateKey(mnemonic: String): ByteArray = ethereumPrivateKey(Bip39.seed(mnemonic))
+    fun mnemonicToPrivateKey(mnemonic: String, accountIndex: Int = 0): ByteArray =
+        ethereumPrivateKey(Bip39.seed(mnemonic), accountIndex)
 
-    private val PATH: List<Int> = listOf(
-        44 or HARDENED, 60 or HARDENED, 0 or HARDENED, 0, 0,
+    private fun path(accountIndex: Int): List<Int> = listOf(
+        44 or HARDENED, 60 or HARDENED, 0 or HARDENED, 0, accountIndex,
     )
 
     private const val HARDENED = 0x80000000.toInt()

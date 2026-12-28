@@ -6,22 +6,27 @@ import android.graphics.Bitmap
 import android.view.WindowManager
 import android.net.Uri
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.material3.Text
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -32,6 +37,7 @@ import com.google.zxing.qrcode.QRCodeWriter
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import `in`.evorez.browser.browser.UiMessage
 import `in`.evorez.browser.design.ButtonEmphasis
+import `in`.evorez.browser.design.Evo
 import `in`.evorez.browser.design.CARD_MARGIN
 import `in`.evorez.browser.design.EvoButton
 import `in`.evorez.browser.design.EvoIconButton
@@ -50,6 +56,7 @@ import java.util.Date
 import java.util.Locale
 import `in`.evorez.browser.wallet.EvmChain
 import `in`.evorez.browser.wallet.TokenPrice
+import `in`.evorez.browser.wallet.WalletAccount
 import `in`.evorez.browser.wallet.explorerTxUrl
 import `in`.evorez.browser.wallet.formatUnits
 
@@ -100,6 +107,7 @@ internal fun WalletSettings() {
     var recovery by remember { mutableStateOf<String?>(null) }
     var confirmRemove by remember { mutableStateOf(false) }
     var walletSubPage by remember { mutableStateOf<String?>(null) }
+    var secretOnScreen by remember { mutableStateOf(false) }
 
     fun openUrl(url: String, fail: String) {
         runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri())) }
@@ -149,7 +157,7 @@ internal fun WalletSettings() {
 
     // Recovery phrases and typed private keys must never reach screenshots,
     // screen recordings or the recents thumbnail.
-    SecureScreenEffect(recovery != null || importText.isNotBlank())
+    SecureScreenEffect(recovery != null || importText.isNotBlank() || secretOnScreen)
 
     SectionHeader("EVO Wallet")
     if (!created) {
@@ -245,6 +253,7 @@ internal fun WalletSettings() {
             opensPage = true,
             onClick = { walletSubPage = "networks" },
         )
+        AccountsSection(onSecretVisible = { secretOnScreen = it })
         Row(Modifier.padding(horizontal = CARD_MARGIN, vertical = 8.dp)) {
             EvoButton(
                 "Lock wallet",
@@ -745,5 +754,337 @@ private fun ActivitySection(onBack: () -> Unit) {
                 }
             },
         )
+    }
+}
+
+private fun accountDisplayName(account: WalletAccount): String =
+    account.label.ifBlank {
+        if (account.watchOnly) "Watch account" else "Account ${account.index + 1}"
+    }
+
+private fun shortAddressText(address: String): String =
+    if (address.length > 14) address.take(8) + "\u2026" + address.takeLast(6) else address
+
+@Composable
+private fun AccountAvatar(account: WalletAccount) {
+    val color = remember(account.address) { avatarColor(account.address) }
+    Box(
+        Modifier.size(36.dp).clip(CircleShape).background(color),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            accountDisplayName(account).first().uppercase(),
+            style = Evo.type.body,
+            color = Color.White,
+        )
+    }
+}
+
+private fun avatarColor(address: String): Color {
+    val palette = listOf(
+        Color(0xFF6D4BD8), Color(0xFF0E7C86), Color(0xFFB25B09),
+        Color(0xFF1F7A43), Color(0xFFB23A48), Color(0xFF2563EB),
+    )
+    val seed = address.lowercase().removePrefix("0x").take(8).toIntOrNull(16) ?: 0
+    return palette[kotlin.math.abs(seed) % palette.size]
+}
+
+/**
+ * Accounts: switch (tap), rename, remove (non-primary), add derived or
+ * watch-only, and the recovery-phrase backup with a word-check quiz.
+ * Reporting secret screens via [onSecretVisible] so FLAG_SECURE covers them.
+ */
+@Composable
+private fun AccountsSection(onSecretVisible: (Boolean) -> Unit) {
+    val vm = app.vm
+    val wallet = vm.wallet
+    val accounts by wallet.accounts.collectAsStateWithLifecycle()
+    val active by wallet.activeAccount.collectAsStateWithLifecycle()
+    val canDerive by wallet.canDerive.collectAsStateWithLifecycle()
+    var renameAddress by remember { mutableStateOf<String?>(null) }
+    var renameText by remember { mutableStateOf("") }
+    var confirmRemoveAddress by remember { mutableStateOf<String?>(null) }
+    var showWatchForm by remember { mutableStateOf(false) }
+    var watchAddress by remember { mutableStateOf("") }
+    var watchLabel by remember { mutableStateOf("") }
+    var upgradeText by remember { mutableStateOf("") }
+    var backupWords by remember { mutableStateOf<List<String>?>(null) }
+    var quizWords by remember { mutableStateOf<List<String>?>(null) }
+    var quizPositions by remember { mutableStateOf<List<Int>>(emptyList()) }
+    var guesses by remember { mutableStateOf(List(3) { "" }) }
+    var quizDone by remember { mutableStateOf(false) }
+
+    DisposableEffect(upgradeText.isNotBlank(), backupWords != null, quizWords != null) {
+        onSecretVisible(upgradeText.isNotBlank() || backupWords != null || quizWords != null)
+        onDispose { onSecretVisible(false) }
+    }
+
+    SectionHeader("Accounts")
+    if (accounts.isEmpty()) {
+        Note("No accounts yet.")
+    }
+    accounts.forEach { account ->
+        val isActive = active?.address.equals(account.address, ignoreCase = true)
+        ListRow(
+            accountDisplayName(account),
+            subtitle = shortAddressText(account.address) +
+                if (account.watchOnly) " \u00B7 watch-only (can't sign)" else "",
+            leading = { AccountAvatar(account) },
+            value = if (isActive) "Current" else null,
+            onClick = {
+                if (isActive) {
+                    vm.message = UiMessage("Already viewing this account")
+                } else {
+                    wallet.switchAccount(account.address).fold(
+                        onSuccess = {
+                            vm.message = UiMessage("Switched to ${accountDisplayName(account)}")
+                        },
+                        onFailure = {
+                            vm.message = UiMessage(it.message ?: "Could not switch account")
+                        },
+                    )
+                }
+            },
+        )
+        Row(Modifier.padding(horizontal = CARD_MARGIN, vertical = 8.dp)) {
+            EvoButton(
+                "Rename",
+                {
+                    renameAddress = account.address
+                    renameText = account.label
+                },
+                Modifier.weight(1f),
+                glyph = Glyphs.Edit,
+            )
+            if (account.watchOnly || account.index > 0) {
+                Spacer(Modifier.width(12.dp))
+                EvoButton(
+                    if (confirmRemoveAddress == account.address) {
+                        "Tap again to remove"
+                    } else {
+                        "Remove"
+                    },
+                    {
+                        if (confirmRemoveAddress == account.address) {
+                            wallet.removeAccount(account.address).fold(
+                                onSuccess = {
+                                    confirmRemoveAddress = null
+                                    vm.message = UiMessage("Account removed")
+                                },
+                                onFailure = {
+                                    vm.message = UiMessage(
+                                        it.message ?: "Could not remove account",
+                                    )
+                                },
+                            )
+                        } else {
+                            confirmRemoveAddress = account.address
+                        }
+                    },
+                    Modifier.weight(1f),
+                    emphasis = if (confirmRemoveAddress == account.address) {
+                        ButtonEmphasis.DANGER
+                    } else {
+                        ButtonEmphasis.TONAL
+                    },
+                    glyph = Glyphs.Trash,
+                )
+            }
+        }
+        if (renameAddress == account.address) {
+            EvoTextField(renameText, { renameText = it }, "Account name", Modifier.cell())
+            Row(Modifier.padding(horizontal = CARD_MARGIN, vertical = 8.dp)) {
+                EvoButton(
+                    "Save name",
+                    {
+                        wallet.renameAccount(account.address, renameText)
+                        renameAddress = null
+                        vm.message = UiMessage("Account renamed")
+                    },
+                    Modifier.weight(1f),
+                    emphasis = ButtonEmphasis.PRIMARY,
+                )
+            }
+        }
+    }
+
+    if (canDerive) {
+        Row(Modifier.padding(horizontal = CARD_MARGIN, vertical = 8.dp)) {
+            EvoButton(
+                "Add account",
+                {
+                    wallet.addDerivedAccount().fold(
+                        onSuccess = { vm.message = UiMessage("Account added") },
+                        onFailure = {
+                            vm.message = UiMessage(it.message ?: "Could not add account")
+                        },
+                    )
+                },
+                Modifier.weight(1f),
+                emphasis = ButtonEmphasis.PRIMARY,
+                glyph = Glyphs.Plus,
+            )
+        }
+    } else {
+        Note(
+            "This wallet predates multiple accounts. Enter your recovery phrase " +
+                "to enable extra accounts — it is verified on this device and " +
+                "never leaves it.",
+        )
+        EvoTextField(
+            upgradeText, { upgradeText = it }, "Recovery phrase (12/24 words)",
+            Modifier.cell(), singleLine = false, plain = true,
+        )
+        Row(Modifier.padding(horizontal = CARD_MARGIN, vertical = 8.dp)) {
+            EvoButton(
+                "Enable multiple accounts",
+                {
+                    wallet.upgradeWithMnemonic(upgradeText).fold(
+                        onSuccess = {
+                            upgradeText = ""
+                            vm.message = UiMessage("Multiple accounts enabled")
+                        },
+                        onFailure = {
+                            vm.message = UiMessage(
+                                it.message ?: "Could not enable multiple accounts",
+                            )
+                        },
+                    )
+                },
+                Modifier.weight(1f),
+                enabled = upgradeText.isNotBlank(),
+            )
+        }
+    }
+
+    if (showWatchForm) {
+        EvoTextField(
+            watchAddress, { watchAddress = it }, "Ethereum address to watch",
+            Modifier.cell(), singleLine = false,
+        )
+        EvoTextField(watchLabel, { watchLabel = it }, "Label (optional)", Modifier.cell())
+        Row(Modifier.padding(horizontal = CARD_MARGIN, vertical = 8.dp)) {
+            EvoButton("Cancel", { showWatchForm = false }, Modifier.weight(1f))
+            Spacer(Modifier.width(12.dp))
+            EvoButton(
+                "Add watch-only",
+                {
+                    wallet.addWatchAccount(watchAddress, watchLabel).fold(
+                        onSuccess = {
+                            watchAddress = ""
+                            watchLabel = ""
+                            showWatchForm = false
+                            vm.message = UiMessage("Watch-only account added")
+                        },
+                        onFailure = {
+                            vm.message = UiMessage(
+                                it.message ?: "Could not add watch-only account",
+                            )
+                        },
+                    )
+                },
+                Modifier.weight(1f),
+                emphasis = ButtonEmphasis.PRIMARY,
+            )
+        }
+    } else {
+        Row(Modifier.padding(horizontal = CARD_MARGIN, vertical = 8.dp)) {
+            EvoButton(
+                "Add watch-only account",
+                { showWatchForm = true },
+                Modifier.weight(1f),
+            )
+        }
+    }
+
+    if (canDerive) {
+        val shownWords = backupWords
+        val activeQuiz = quizWords
+        if (shownWords != null) {
+            EvoTextField(
+                shownWords.joinToString(" "), {}, "Recovery phrase",
+                Modifier.cell(), singleLine = false, plain = true,
+            )
+            Note(
+                "Write these words in order, somewhere offline. Anyone who has " +
+                    "them has this wallet — EVO cannot recover them for you.",
+            )
+            Row(Modifier.padding(horizontal = CARD_MARGIN, vertical = 8.dp)) {
+                EvoButton(
+                    "I've saved it \u2014 verify",
+                    {
+                        quizWords = shownWords
+                        quizPositions = shownWords.indices.shuffled().take(3).sorted()
+                        guesses = List(3) { "" }
+                        quizDone = false
+                        backupWords = null
+                    },
+                    Modifier.weight(1f),
+                    emphasis = ButtonEmphasis.PRIMARY,
+                )
+            }
+        } else if (activeQuiz != null) {
+            if (quizDone) {
+                Note("Verified \u2014 that matches your recovery phrase. Keep it offline and secret.")
+                Row(Modifier.padding(horizontal = CARD_MARGIN, vertical = 8.dp)) {
+                    EvoButton(
+                        "Done",
+                        {
+                            quizWords = null
+                            quizDone = false
+                        },
+                        Modifier.weight(1f),
+                    )
+                }
+            } else {
+                Note("Confirm your backup: type the requested words.")
+                quizPositions.forEachIndexed { guessIndex, position ->
+                    EvoTextField(
+                        guesses[guessIndex],
+                        { value ->
+                            guesses = guesses.toMutableList().also { it[guessIndex] = value }
+                        },
+                        "Word #${position + 1}",
+                        Modifier.cell(),
+                    )
+                }
+                Row(Modifier.padding(horizontal = CARD_MARGIN, vertical = 8.dp)) {
+                    EvoButton(
+                        "Verify words",
+                        {
+                            val ok = quizPositions.indices.all { i ->
+                                guesses[i].trim().lowercase() == activeQuiz[quizPositions[i]]
+                            }
+                            if (ok) {
+                                quizDone = true
+                                vm.message = UiMessage("Backup verified")
+                            } else {
+                                vm.message = UiMessage(
+                                    "That doesn't match your phrase \u2014 check the words and try again",
+                                )
+                            }
+                        },
+                        Modifier.weight(1f),
+                        emphasis = ButtonEmphasis.PRIMARY,
+                    )
+                }
+            }
+        } else {
+            Row(Modifier.padding(horizontal = CARD_MARGIN, vertical = 8.dp)) {
+                EvoButton(
+                    "Back up recovery phrase",
+                    {
+                        val phrase = wallet.recoveryPhrase()
+                        if (phrase == null) {
+                            vm.message = UiMessage("Unlock the wallet first")
+                        } else {
+                            backupWords = phrase.split(" ").filter { it.isNotEmpty() }
+                        }
+                    },
+                    Modifier.weight(1f),
+                    glyph = Glyphs.Key,
+                )
+            }
+        }
     }
 }

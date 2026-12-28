@@ -57,6 +57,18 @@ data class EvmChain(
     fun allRpcUrls(): List<String> = (listOf(rpcUrl) + rpcUrls).distinct()
 }
 
+/**
+ * One account in the wallet. Derived accounts carry their BIP-44 index and
+ * can sign; watch-only accounts (index -1) are address-only and never sign.
+ */
+@Serializable
+data class WalletAccount(
+    val index: Int,
+    val address: String,
+    val label: String = "",
+    val watchOnly: Boolean = false,
+)
+
 /** One broadcast transaction, remembered locally for the Activity list. */
 @Serializable
 data class TxRecord(
@@ -243,11 +255,191 @@ class WalletManager(context: Context, private val scope: CoroutineScope) {
     private val sessions: MutableSet<EngineSession> =
         Collections.synchronizedSet(Collections.newSetFromMap(WeakHashMap<EngineSession, Boolean>()))
 
+    // ---- Accounts -----------------------------------------------------------
+
+    private val mutableAccounts = MutableStateFlow(initialAccounts())
+    /** Every account: derived signers plus watch-only addresses. */
+    val accounts: StateFlow<List<WalletAccount>> = mutableAccounts.asStateFlow()
+
+    private val mutableActiveAccount = MutableStateFlow(initialActiveAccount())
+    /** The account the dashboard, bridge and signer currently act as. */
+    val activeAccount: StateFlow<WalletAccount?> = mutableActiveAccount.asStateFlow()
+
+    private val mutableCanDerive = MutableStateFlow(vault.hasMnemonic)
+    /** True when sibling accounts can be derived (vault v2 phrase wallets). */
+    val canDerive: StateFlow<Boolean> = mutableCanDerive.asStateFlow()
+
+    init {
+        mutableAddress.value = mutableActiveAccount.value?.address ?: vault.address
+    }
+
+    private fun initialAccounts(): List<WalletAccount> {
+        val stored = loadAccounts()
+        val vaultAddress = vault.address ?: return stored
+        if (stored.any { it.address.equals(vaultAddress, ignoreCase = true) }) return stored
+        return listOf(WalletAccount(index = 0, address = vaultAddress)) + stored
+    }
+
+    private fun initialActiveAccount(): WalletAccount? {
+        val list = mutableAccounts.value
+        val saved = prefs.getString(KEY_ACTIVE_ACCOUNT, null)
+        return list.firstOrNull { it.address.equals(saved, ignoreCase = true) }
+            ?: list.firstOrNull { !it.watchOnly }
+            ?: list.firstOrNull()
+    }
+
+    private fun loadAccounts(): List<WalletAccount> = runCatching {
+        val text = prefs.getString(KEY_ACCOUNTS, null) ?: return@runCatching emptyList()
+        json.decodeFromString<List<WalletAccount>>(text)
+    }.getOrDefault(emptyList())
+
+    private fun persistAccounts() {
+        prefs.edit { putString(KEY_ACCOUNTS, json.encodeToString(mutableAccounts.value)) }
+    }
+
+    /** Address dApps may use — never a watch-only account's. */
+    fun signingAddress(): String? =
+        mutableActiveAccount.value?.takeIf { !it.watchOnly }?.address
+
+    /** Makes [address] active; re-derives the session key while unlocked. */
+    fun switchAccount(address: String): Result<Unit> = runCatching {
+        val target = mutableAccounts.value.firstOrNull {
+            it.address.equals(address, ignoreCase = true)
+        } ?: throw IllegalArgumentException("Unknown account")
+        var newKey: ByteArray? = null
+        if (mutableUnlocked.value && !target.watchOnly) {
+            newKey = if (target.index == 0) {
+                vault.load()
+            } else {
+                val mnemonic = vault.loadMnemonic()
+                    ?: throw IllegalStateException(
+                        "This account's recovery phrase isn't stored on this device",
+                    )
+                HdWallet.mnemonicToPrivateKey(mnemonic, target.index)
+            }
+            if (newKey == null || Evm.addressOf(newKey) != target.address) {
+                newKey?.fill(0)
+                throw IllegalStateException("Could not derive this account's key")
+            }
+        }
+        sessionKey?.fill(0)
+        sessionKey = newKey
+        mutableActiveAccount.value = target
+        mutableAddress.value = target.address
+        prefs.edit { putString(KEY_ACTIVE_ACCOUNT, target.address) }
+        broadcastAccountsChanged()
+    }
+
+    /** Derives the next sibling account (needs a stored phrase, see vault v2). */
+    fun addDerivedAccount(): Result<WalletAccount> = runCatching {
+        require(mutableCreated.value) { "Create a wallet first" }
+        require(mutableUnlocked.value) { "Unlock the wallet first" }
+        require(mutableCanDerive.value) {
+            "This wallet has no stored recovery phrase — use the upgrade option below"
+        }
+        val mnemonic = vault.loadMnemonic()
+            ?: throw IllegalStateException("Recovery phrase unavailable")
+        val nextIndex = (mutableAccounts.value.filter { !it.watchOnly }
+            .maxOfOrNull { it.index } ?: -1) + 1
+        val key = HdWallet.mnemonicToPrivateKey(mnemonic, nextIndex)
+        val address = Evm.addressOf(key)
+        key.fill(0)
+        val account = WalletAccount(index = nextIndex, address = address)
+        mutableAccounts.value = mutableAccounts.value + account
+        persistAccounts()
+        account
+    }
+
+    /** Adds an address-only account that can never sign. */
+    fun addWatchAccount(addressText: String, label: String): Result<WalletAccount> = runCatching {
+        val trimmed = addressText.trim()
+        require(Evm.isAddress(trimmed)) { "That isn't a valid Ethereum address" }
+        val checksummed = Evm.checksum(Hex.decode(trimmed))
+        require(mutableAccounts.value.none { it.address.equals(checksummed, ignoreCase = true) }) {
+            "This account is already in the wallet"
+        }
+        val account = WalletAccount(
+            index = -1,
+            address = checksummed,
+            label = label.trim().take(40),
+            watchOnly = true,
+        )
+        mutableAccounts.value = mutableAccounts.value + account
+        persistAccounts()
+        account
+    }
+
+    fun renameAccount(address: String, label: String) {
+        val updated = mutableAccounts.value.map { account ->
+            if (account.address.equals(address, ignoreCase = true)) {
+                account.copy(label = label.trim().take(40))
+            } else {
+                account
+            }
+        }
+        mutableAccounts.value = updated
+        updated.firstOrNull { it.address.equals(address, ignoreCase = true) }?.let { renamed ->
+            if (mutableActiveAccount.value?.address.equals(address, ignoreCase = true)) {
+                mutableActiveAccount.value = renamed
+            }
+        }
+        persistAccounts()
+    }
+
+    /** Removes a non-primary account. The vault account (index 0) is refused. */
+    fun removeAccount(address: String): Result<Unit> = runCatching {
+        val target = mutableAccounts.value.firstOrNull {
+            it.address.equals(address, ignoreCase = true)
+        } ?: throw IllegalArgumentException("Unknown account")
+        require(mutableAccounts.value.size > 1) { "Keep at least one account" }
+        require(target.watchOnly || target.index != 0) {
+            "Your main wallet account can't be removed — remove the wallet instead"
+        }
+        require(mutableActiveAccount.value?.address?.equals(address, ignoreCase = true) != true) {
+            "Switch to another account first"
+        }
+        mutableAccounts.value = mutableAccounts.value.filterNot {
+            it.address.equals(address, ignoreCase = true)
+        }
+        persistAccounts()
+    }
+
+    /**
+     * Upgrades a v1 wallet: stores the phrase after proving it derives the
+     * vault's account 0, which enables sibling accounts without touching keys.
+     */
+    fun upgradeWithMnemonic(text: String): Result<Unit> = runCatching {
+        val normalized = Bip39.normalize(text)
+        require(Bip39.isValid(normalized)) {
+            "That recovery phrase is invalid — check the words and their order"
+        }
+        val derived = HdWallet.mnemonicToPrivateKey(normalized)
+        val matches = Evm.addressOf(derived).equals(vault.address, ignoreCase = true)
+        derived.fill(0)
+        require(matches) { "That phrase doesn't belong to this wallet" }
+        vault.storeMnemonic(normalized)
+        mutableCanDerive.value = true
+    }
+
+    /** Stored recovery phrase for the backup flow; only while unlocked. */
+    fun recoveryPhrase(): String? =
+        if (mutableUnlocked.value) vault.loadMnemonic() else null
+
+    private fun broadcastAccountsChanged() {
+        val approved = mutableHosts.value
+        val payload = buildJsonArray {
+            signingAddress()?.let { add(JsonPrimitive(it)) }
+        }
+        val snapshot = synchronized(sessions) { sessions.toList() }
+        snapshot.filter { hostOf(it.state.value.url) in approved }
+            .forEach { emitEvent(it, "accountsChanged", payload) }
+    }
+
     /** Provider requests waiting for the user, oldest first. */
     val pending = mutableStateListOf<PendingWalletRequest>()
 
     @Volatile
-    private var unlockedKey: ByteArray? = null
+    private var sessionKey: ByteArray? = null
 
     // ---- Balances and prices (dashboard) -----------------------------------
 
@@ -313,7 +505,7 @@ class WalletManager(context: Context, private val scope: CoroutineScope) {
     fun createFromMnemonic(mnemonic: String): Result<String> = runCatching {
         val normalized = Bip39.normalize(mnemonic)
         require(Bip39.isValid(normalized)) { "That recovery phrase is invalid — check the words and their order" }
-        storeKey(HdWallet.mnemonicToPrivateKey(normalized))
+        storeKey(HdWallet.mnemonicToPrivateKey(normalized), mnemonic = normalized)
     }
 
     fun importSecret(text: String): Result<String> = runCatching {
@@ -329,26 +521,44 @@ class WalletManager(context: Context, private val scope: CoroutineScope) {
     }
 
     fun unlock(): Boolean {
+        val active = mutableActiveAccount.value
+        if (active?.watchOnly == true) {
+            // Nothing to decrypt: a watch-only account holds no key.
+            mutableUnlocked.value = true
+            return true
+        }
         val key = vault.load() ?: return false
         if (Evm.addressOf(key) != vault.address) {
             key.fill(0)
             return false
         }
-        unlockedKey = key
+        if (active != null && active.index > 0) {
+            val mnemonic = vault.loadMnemonic()
+            key.fill(0)
+            if (mnemonic == null) return false
+            val derived = HdWallet.mnemonicToPrivateKey(mnemonic, active.index)
+            if (Evm.addressOf(derived) != active.address) {
+                derived.fill(0)
+                return false
+            }
+            sessionKey = derived
+        } else {
+            sessionKey = key
+        }
         mutableUnlocked.value = true
         return true
     }
 
     fun lock() {
-        unlockedKey?.fill(0)
-        unlockedKey = null
+        sessionKey?.fill(0)
+        sessionKey = null
         mutableUnlocked.value = false
         drainPending(WalletException(-32000, "Wallet was locked"))
     }
 
     fun removeWallet() {
-        unlockedKey?.fill(0)
-        unlockedKey = null
+        sessionKey?.fill(0)
+        sessionKey = null
         drainPending(WalletException(-32000, "Wallet was removed"))
         vault.delete()
         prefs.edit { clear() }
@@ -363,6 +573,9 @@ class WalletManager(context: Context, private val scope: CoroutineScope) {
         mutableHealth.value = emptyMap()
         mutableTxHistory.value = emptyList()
         mutableHideBalance.value = false
+        mutableAccounts.value = emptyList()
+        mutableActiveAccount.value = null
+        mutableCanDerive.value = false
     }
 
     fun disconnect(host: String) {
@@ -376,10 +589,21 @@ class WalletManager(context: Context, private val scope: CoroutineScope) {
         mutableHosts.value = emptySet()
     }
 
-    private fun storeKey(privateKey: ByteArray): String {
+    private fun storeKey(privateKey: ByteArray, mnemonic: String? = null): String {
         vault.store(privateKey)
-        unlockedKey = privateKey.copyOf()
+        if (mnemonic != null) {
+            vault.storeMnemonic(mnemonic)
+            mutableCanDerive.value = true
+        }
+        sessionKey = privateKey.copyOf()
         privateKey.fill(0)
+        val primary = WalletAccount(index = 0, address = vault.address.orEmpty())
+        mutableAccounts.value = listOf(primary)
+        mutableActiveAccount.value = primary
+        prefs.edit {
+            putString(KEY_ACCOUNTS, json.encodeToString(mutableAccounts.value))
+            putString(KEY_ACTIVE_ACCOUNT, primary.address)
+        }
         mutableCreated.value = true
         mutableUnlocked.value = true
         mutableAddress.value = vault.address
@@ -393,7 +617,14 @@ class WalletManager(context: Context, private val scope: CoroutineScope) {
                 "No EVO wallet yet. Create one in Settings > Wallet, then reload this page.",
             )
         }
-        if (unlockedKey == null) {
+        if (mutableActiveAccount.value?.watchOnly == true) {
+            throw WalletException(
+                -32000,
+                "The active account is watch-only and can't sign. " +
+                    "Switch to a wallet account in Settings > Wallet.",
+            )
+        }
+        if (sessionKey == null) {
             throw WalletException(
                 -32000,
                 "EVO Wallet is locked. Unlock it in Settings > Wallet, then try again.",
@@ -401,13 +632,21 @@ class WalletManager(context: Context, private val scope: CoroutineScope) {
         }
     }
 
-    private fun currentKey(): ByteArray = unlockedKey ?: throw WalletException(
+    private fun currentKey(): ByteArray = sessionKey ?: throw WalletException(
         -32000,
         "EVO Wallet is locked. Unlock it in Settings > Wallet, then try again.",
     )
 
-    private fun currentAddress(): String = mutableAddress.value
-        ?: throw WalletException(-32000, "No EVO wallet yet. Create one in Settings > Wallet.")
+    private fun currentAddress(): String = signingAddress()
+        ?: throw WalletException(
+            -32000,
+            if (mutableActiveAccount.value?.watchOnly == true) {
+                "The active account is watch-only and can't sign. " +
+                    "Switch to a wallet account in Settings > Wallet."
+            } else {
+                "No EVO wallet yet. Create one in Settings > Wallet."
+            },
+        )
 
     // ---- Provider bridge ----------------------------------------------------
 
@@ -455,7 +694,7 @@ class WalletManager(context: Context, private val scope: CoroutineScope) {
             "eth_accounts" -> syncResult(
                 id,
                 buildJsonArray {
-                    val address = mutableAddress.value
+                    val address = signingAddress()
                     if (address != null && host in mutableHosts.value) add(JsonPrimitive(address))
                 },
             )
@@ -602,10 +841,7 @@ class WalletManager(context: Context, private val scope: CoroutineScope) {
                 requireUsableKey()
                 approveHost(action.host)
                 val address = currentAddress()
-                emitEvent(
-                    request.session, "accountsChanged",
-                    buildJsonArray { add(JsonPrimitive(address)) },
-                )
+                broadcastAccountsChanged()
                 replyResult(request.session, request.id, buildJsonArray { add(JsonPrimitive(address)) })
             }
             is WalletAction.SignMessage -> {
@@ -1079,6 +1315,8 @@ class WalletManager(context: Context, private val scope: CoroutineScope) {
         const val KEY_SHOW_TESTNETS = "showTestnets"
         const val KEY_TX_HISTORY = "txHistory"
         const val KEY_HIDE_BALANCE = "hideBalance"
+        const val KEY_ACCOUNTS = "accounts"
+        const val KEY_ACTIVE_ACCOUNT = "activeAccount"
         const val PRICE_CACHE_MS = 120_000L
 
         /** Chain id → CoinGecko coin id for fiat quotes (free public API). */
