@@ -109,12 +109,13 @@ private val InterDisplay by lazy { inter(32f) }
 private fun typography(style: TypographyStyle): EvoType {
     val display = when (style) {
         TypographyStyle.MODERN -> InterDisplay
-        TypographyStyle.EDITORIAL -> FontFamily.Serif
+        TypographyStyle.EDITORIAL, TypographyStyle.EVO -> FontFamily.Serif
         TypographyStyle.SYSTEM -> FontFamily.Default
         TypographyStyle.MONOSPACE -> FontFamily.Monospace
     }
     val body = when (style) {
         TypographyStyle.MODERN, TypographyStyle.EDITORIAL -> InterText
+        TypographyStyle.EVO -> FontFamily.Serif
         TypographyStyle.SYSTEM -> FontFamily.SansSerif
         TypographyStyle.MONOSPACE -> FontFamily.Monospace
     }
@@ -132,7 +133,7 @@ private fun typography(style: TypographyStyle): EvoType {
     )
 }
 
-val LocalEvoColors = staticCompositionLocalOf { EvoPalette.colors(ThemeId.LIQUID_GLASS, AccentColor.SAPPHIRE, false, false) }
+val LocalEvoColors = staticCompositionLocalOf { EvoPalette.colors(ThemeId.SYSTEM, AccentColor.SAPPHIRE, false, false) }
 val LocalEvoType = staticCompositionLocalOf { typography(TypographyStyle.SYSTEM) }
 val LocalEvoMotion = staticCompositionLocalOf { EvoMotion(AnimationIntensity.FULL) }
 val LocalGlass = staticCompositionLocalOf { glassStyle(GlassSettings(), Color.Blue, dark = false, canBlur = true) }

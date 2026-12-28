@@ -33,7 +33,7 @@ fun ContextMenuSheet(source: EngineSession, target: ContextTarget) {
     val settings = settingsState()
     val tabs by vm.tabs.collectAsStateWithLifecycle()
     val page by vm.page.collectAsStateWithLifecycle()
-    val private = source.profile == ProfileKind.PRIVATE
+    val private = source.profile == ProfileKind.Private
     val link = target.linkUrl?.takeIf { it.isNotBlank() }
     val image = target.imageUrl?.takeIf { it.isNotBlank() }
     val main = link ?: image ?: return
@@ -62,6 +62,7 @@ fun ContextMenuSheet(source: EngineSession, target: ContextTarget) {
         if (link != null && web(link)) {
             val opener = tabs.selectedId
             ListRow("Open in new tab", glyph = Glyphs.Plus, onClick = { run { vm.newTab(link, private, openerId = opener) } })
+            ListRow("Open in new tab group", glyph = Glyphs.Grid, onClick = { run { vm.openInNewGroup(link, private, opener) } })
             ListRow("Open in background", glyph = Glyphs.TabSquare, onClick = {
                 run {
                     if (vm.newTab(link, private, select = false, openerId = opener) != null) vm.message = UiMessage("Opened in a new tab")

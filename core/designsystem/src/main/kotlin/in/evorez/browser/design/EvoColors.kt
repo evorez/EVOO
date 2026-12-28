@@ -104,16 +104,15 @@ object EvoPalette {
 
     fun colors(theme: ThemeId, accentColor: AccentColor, systemDark: Boolean, highContrast: Boolean): EvoColors {
         val dark = when (theme) {
-            ThemeId.OBSIDIAN, ThemeId.MIDNIGHT -> true
-            ThemeId.PORCELAIN -> false
-            ThemeId.LIQUID_GLASS, ThemeId.SYSTEM -> systemDark
+            ThemeId.OBSIDIAN -> true
+            ThemeId.LIGHT -> false
+            ThemeId.SYSTEM -> systemDark
         }
         val accent = accent(accentColor, dark)
         val colors = when (theme) {
             ThemeId.OBSIDIAN -> base(true, 0xFF000000, 0xFF111113, 0xFF1B1B1E, 0xFFF2F2F7, 0xFF8E8E93, accent)
-            ThemeId.MIDNIGHT -> base(true, 0xFF0A0F1F, 0xFF121A30, 0xFF1B2540, 0xFFE4E9F7, 0xFF8E9AB9, accent)
-            ThemeId.PORCELAIN -> base(false, 0xFFF6F3EE, 0xFFFFFCF7, 0xFFFFFFFF, 0xFF1D1B17, 0xFF6F6A61, accent)
-            ThemeId.LIQUID_GLASS, ThemeId.SYSTEM ->
+            ThemeId.LIGHT -> base(false, 0xFFF6F3EE, 0xFFFFFCF7, 0xFFFFFFFF, 0xFF1D1B17, 0xFF6F6A61, accent)
+            ThemeId.SYSTEM ->
                 if (dark) base(true, 0xFF000000, 0xFF1C1C1E, 0xFF2C2C2E, 0xFFFFFFFF, 0xFF98989F, accent)
                 else base(false, 0xFFF2F2F7, 0xFFFFFFFF, 0xFFFFFFFF, 0xFF000000, 0xFF6C6C72, accent)
         }

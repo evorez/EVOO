@@ -13,6 +13,7 @@ import `in`.evorez.browser.data.DownloadRepository
 import `in`.evorez.browser.data.HistoryRepository
 import `in`.evorez.browser.data.SettingsStore
 import `in`.evorez.browser.data.SiteSettingsRepository
+import `in`.evorez.browser.data.ProfileDatabases
 import `in`.evorez.browser.data.StatsRepository
 import `in`.evorez.browser.data.db.EvoDatabase
 import `in`.evorez.browser.dns.EncryptedDns
@@ -24,6 +25,12 @@ import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 
 /** Work that outlives any screen; runs on the main thread unless it switches itself. */
 @Qualifier
@@ -41,11 +48,21 @@ object DataModule {
     fun settingsStore(@ApplicationContext context: Context) = SettingsStore(context)
 
     @Provides @Singleton
-    fun database(@ApplicationContext context: Context): EvoDatabase = EvoDatabase.create(context)
+    fun profileDatabases(@ApplicationContext context: Context) = ProfileDatabases(context)
 
-    @Provides @Singleton fun bookmarks(database: EvoDatabase) = BookmarkRepository(database)
-    @Provides @Singleton fun history(database: EvoDatabase) = HistoryRepository(database)
-    @Provides @Singleton fun siteSettings(database: EvoDatabase) = SiteSettingsRepository(database)
+    /** The built-in profile's database, holding downloads, articles and stats. */
+    @Provides @Singleton
+    fun database(databases: ProfileDatabases): EvoDatabase = databases.dbFor("")
+
+    /** The profile being browsed, following the saved settings. */
+    @Provides @Singleton
+    fun activeProfile(appSettings: AppSettings, @ApplicationScope scope: CoroutineScope): StateFlow<String> =
+        appSettings.orNull.filterNotNull().map { it.activeProfileId }.distinctUntilChanged()
+            .stateIn(scope, SharingStarted.Eagerly, "")
+
+    @Provides @Singleton fun bookmarks(databases: ProfileDatabases, activeProfile: StateFlow<String>) = BookmarkRepository(databases, activeProfile)
+    @Provides @Singleton fun history(databases: ProfileDatabases, activeProfile: StateFlow<String>) = HistoryRepository(databases, activeProfile)
+    @Provides @Singleton fun siteSettings(databases: ProfileDatabases, activeProfile: StateFlow<String>) = SiteSettingsRepository(databases, activeProfile)
     @Provides @Singleton fun downloads(database: EvoDatabase) = DownloadRepository(database)
     @Provides @Singleton fun articles(database: EvoDatabase) = ArticleRepository(database)
     @Provides @Singleton fun stats(database: EvoDatabase) = StatsRepository(database)

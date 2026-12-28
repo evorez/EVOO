@@ -3,6 +3,7 @@ package `in`.evorez.browser.ui.browser
 import android.graphics.BitmapFactory
 import android.text.format.DateFormat
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.border
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -24,6 +25,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import android.net.Uri
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -42,6 +48,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLocale
+import kotlinx.coroutines.delay
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -97,7 +104,7 @@ private enum class StartTab(val title: String, val glyph: Glyph) {
     START("Favourites", Glyphs.Star), BOOKMARKS("Bookmarks", Glyphs.Bookmark), READING("Reading list", Glyphs.Reader), HISTORY("History", Glyphs.Clock)
 }
 
-/** [topInset] and [bottomInset] are room for the status bar and a toolbar floating over the page. */
+/** [topInset] and [bottomInset] are room for the status bar and a addressBar floating over the page. */
 @Composable
 fun NewTabPage(onSearch: () -> Unit, topInset: Dp = 0.dp, bottomInset: Dp = 0.dp) {
     val scope = app
@@ -130,7 +137,7 @@ fun NewTabPage(onSearch: () -> Unit, topInset: Dp = 0.dp, bottomInset: Dp = 0.dp
             ) {
                 Column(Modifier.widthIn(max = 600.dp).fillMaxWidth()) {
                     GlassSurface(
-                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
                         cornerRadius = Evo.glass.corner(28.dp), backdrop = backdrop, shadow = 0.4f,
                     ) {
                         SegmentedControl(
@@ -190,7 +197,7 @@ private fun Wallpaper(fileName: String?) {
 /** The titles of the start page are larger than those in lists: they stand on their own. */
 @Composable
 private fun StartHeader(text: String, action: String? = null, onAction: () -> Unit = {}) {
-    Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 18.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 24.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(
             text, style = Evo.type.title.copy(fontWeight = FontWeight.Bold), color = Evo.colors.text,
             modifier = Modifier.weight(1f).padding(vertical = 6.dp).semantics { heading() },
@@ -217,6 +224,7 @@ private fun StartSections(onSearch: () -> Unit, backdrop: Backdrop?, onAdd: () -
         when (section) {
             HomeSection.GREETING -> Greeting(settings.greeting)
             HomeSection.SEARCH -> SearchPill(onSearch, backdrop)
+            HomeSection.YOUTUBE_SEARCH -> YoutubePill(backdrop)
             HomeSection.SHORTCUTS -> {
                 StartHeader("Shortcuts")
                 TileGrid(
@@ -261,7 +269,7 @@ private fun StartSections(onSearch: () -> Unit, backdrop: Backdrop?, onAdd: () -
             "Edit", style = Evo.type.label, color = Evo.colors.text,
             modifier = Modifier.clip(CircleShape).background(LocalCardColor.current ?: Evo.colors.surface)
                 .clickable(role = Role.Button, onClickLabel = "Edit this page") { scope.nav.open(Screen.Settings("home")) }
-                .padding(horizontal = 22.dp, vertical = 11.dp),
+                .padding(horizontal = 24.dp, vertical = 12.dp),
         )
     }
 }
@@ -270,11 +278,11 @@ private fun StartSections(onSearch: () -> Unit, backdrop: Backdrop?, onAdd: () -
 @Composable
 private fun SiteRow(title: String, url: String, detail: String = UrlDisplay.hostLabel(url), onClick: () -> Unit) {
     Row(
-        Modifier.cell(66.dp).fillMaxWidth().clickable(role = Role.Button, onClick = onClick).padding(horizontal = 16.dp, vertical = 11.dp),
+        Modifier.cell(66.dp).fillMaxWidth().clickable(role = Role.Button, onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        SiteBadge(url, title, size = 36.dp)
-        Spacer(Modifier.width(14.dp))
+        SiteBadge(url, title, size = 40.dp)
+        Spacer(Modifier.width(16.dp))
         Column(Modifier.weight(1f)) {
             Text(UrlDisplay.titleOr(title, url), style = Evo.type.body, color = Evo.colors.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(detail, style = Evo.type.caption, color = Evo.colors.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -333,7 +341,20 @@ private fun StartHistory() {
 
 @Composable
 private fun Greeting(custom: String) {
-    val now = remember { Calendar.getInstance() }
+    val context = LocalContext.current
+    val locale = LocalLocale.current.platformLocale
+    // Re-reads the time every minute while Home is open, so the greeting,
+    // date and clock never go stale (previously `now` was remembered once
+    // at first composition and could be hours wrong).
+    var now by remember { mutableStateOf(Calendar.getInstance()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            val cal = Calendar.getInstance()
+            now = cal
+            val millisLeft = (60 - cal.get(Calendar.SECOND)) * 1000L - cal.get(Calendar.MILLISECOND)
+            delay(millisLeft.coerceAtLeast(1_000L))
+        }
+    }
     val greeting = custom.ifBlank {
         when (now.get(Calendar.HOUR_OF_DAY)) {
             in 5..11 -> "Good morning"
@@ -342,10 +363,28 @@ private fun Greeting(custom: String) {
             else -> "Good night"
         }
     }
-    val locale = LocalLocale.current.platformLocale
-    val date = remember(locale) { SimpleDateFormat(DateFormat.getBestDateTimePattern(locale, "EEEEdMMMM"), locale).format(now.time) }
-    Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 14.dp)) {
-        Text(date, style = Evo.type.label, color = Evo.colors.textMuted)
+    val date = remember(locale, now.get(Calendar.YEAR), now.get(Calendar.DAY_OF_YEAR)) {
+        SimpleDateFormat(DateFormat.getBestDateTimePattern(locale, "EEEEdMMMM"), locale).format(now.time)
+    }
+    val is24Hour = DateFormat.is24HourFormat(context)
+    val timeText = remember(now, is24Hour, locale) {
+        SimpleDateFormat(if (is24Hour) "HH:mm" else "h:mm a", locale).format(now.time)
+    }
+    Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 22.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(date, style = Evo.type.label, color = Evo.colors.textMuted)
+            Spacer(Modifier.weight(1f))
+            GlassSurface(cornerRadius = 20.dp, shadow = 0.4f) {
+                Row(
+                    Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    EvoIcon(Glyphs.Clock, null, tint = Evo.colors.textMuted, size = 14.dp)
+                    Spacer(Modifier.width(6.dp))
+                    Text(timeText, style = Evo.type.label, color = Evo.colors.text, maxLines = 1)
+                }
+            }
+        }
         Text(greeting, style = Evo.type.display, color = Evo.colors.text, modifier = Modifier.semantics { heading() })
     }
 }
@@ -353,18 +392,63 @@ private fun Greeting(custom: String) {
 @Composable
 private fun SearchPill(onSearch: () -> Unit, backdrop: Backdrop?) {
     val settings = settingsState()
-    GlassSurface(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), backdrop = backdrop, shadow = 0.6f) {
+    GlassSurface(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 16.dp), backdrop = backdrop, shadow = 0.6f) {
         Row(
             Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "Search", onClick = onSearch)
-                .padding(horizontal = 16.dp, vertical = 13.dp),
+                .padding(horizontal = 18.dp, vertical = 15.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            EvoIcon(Glyphs.Search, null, tint = Evo.colors.textMuted, size = 19.dp)
+            EvoIcon(Glyphs.Search, null, tint = Evo.colors.text.copy(alpha = 0.72f), size = 20.dp)
             Spacer(Modifier.width(10.dp))
             Text(
                 "Search with ${SearchEngines.selected(settings).name}",
                 style = Evo.type.body, color = Evo.colors.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
+        }
+    }
+}
+
+/** The YouTube pill: tap to type, and the search goes straight to YouTube results. */
+@Composable
+private fun YoutubePill(backdrop: Backdrop?) {
+    val scope = app
+    var active by remember { mutableStateOf(false) }
+    var query by remember { mutableStateOf("") }
+    val focus = remember { FocusRequester() }
+    fun submit() {
+        val q = query.trim()
+        if (q.isNotEmpty()) scope.vm.load("https://www.youtube.com/results?search_query=" + Uri.encode(q))
+    }
+    LaunchedEffect(active) { if (active) runCatching { focus.requestFocus() } }
+    GlassSurface(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), backdrop = backdrop, shadow = 0.6f) {
+        if (active) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                EvoIcon(Glyphs.Play, null, tint = Evo.colors.danger, size = 20.dp)
+                EvoTextField(
+                    query, { query = it }, "Search YouTube", Modifier.weight(1f),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = { submit() }),
+                    focusRequester = focus, plain = true,
+                )
+                Text(
+                    "Search", style = Evo.type.label, color = Evo.colors.accent,
+                    modifier = Modifier.clip(CircleShape).clickable(role = Role.Button, onClickLabel = "Search YouTube") { submit() }
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                )
+            }
+        } else {
+            Row(
+                Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "Search YouTube") { active = true }
+                    .padding(horizontal = 18.dp, vertical = 15.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                EvoIcon(Glyphs.Play, null, tint = Evo.colors.danger, size = 20.dp)
+                Spacer(Modifier.width(10.dp))
+                Text("YouTube", style = Evo.type.body, color = Evo.colors.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
         }
     }
 }
@@ -385,17 +469,17 @@ private fun TileGrid(tiles: List<Tile>) {
             Column(
                 Modifier.weight(1f).clip(RoundedCornerShape(Evo.glass.corner(20.dp)))
                     .combinedClickable(role = Role.Button, onClick = tile.onClick, onLongClick = tile.onLongClick)
-                    .padding(vertical = 9.dp, horizontal = 4.dp),
+                    .padding(vertical = 12.dp, horizontal = 4.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 if (tile.glyph != null) {
-                    Box(Modifier.size(TILE).clip(RoundedCornerShape(TILE * 0.26f)).background(LocalCardColor.current ?: Evo.colors.surface), Alignment.Center) {
+                    Box(Modifier.size(TILE).clip(RoundedCornerShape(TILE * 0.32f)).background(LocalCardColor.current ?: Evo.colors.surface).border(1.dp, Evo.colors.outline.copy(alpha = 0.45f), RoundedCornerShape(TILE * 0.32f)), Alignment.Center) {
                         EvoIcon(tile.glyph, null, tint = Evo.colors.accent, size = 26.dp)
                     }
                 } else {
                     SiteBadge(tile.url, tile.title, size = TILE)
                 }
-                Spacer(Modifier.height(7.dp))
+                Spacer(Modifier.height(9.dp))
                 Text(tile.title, style = Evo.type.caption, color = Evo.colors.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
@@ -411,11 +495,11 @@ private fun PrivacySummary(blocked: Long, upgrades: Long, onClick: () -> Unit) {
     GroupedList {
         Row(
             Modifier.cell().fillMaxWidth().clickable(role = Role.Button, onClickLabel = "Open privacy dashboard", onClick = onClick)
-                .padding(horizontal = 16.dp, vertical = 14.dp),
+                .padding(horizontal = 16.dp, vertical = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconTile(Glyphs.ShieldCheck, EvoPalette.Tiles.Blue, size = 40.dp)
-            Spacer(Modifier.width(14.dp))
+            IconTile(Glyphs.ShieldCheck, EvoPalette.Tiles.Blue, size = 44.dp)
+            Spacer(Modifier.width(16.dp))
             Text(
                 buildAnnotatedString {
                     if (blocked == 0L) {

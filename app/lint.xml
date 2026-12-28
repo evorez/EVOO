@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Scoped lint suppressions. Everything not listed here still fails the build
+  (warningsAsErrors = true in build.gradle.kts).
+
+  Icon checks: the launcher artwork is final as-is. The round icons reuse the
+  square art (launchers mask them), and the adaptive-icon XML deliberately sits
+  beside the legacy density PNGs. These are properties of the shipped artwork,
+  not defects to churn on.
+
+  Dependency-currency checks: versions are pinned deliberately and upgraded in
+  release chores, not turned into per-commit failures.
+-->
+<lint>
+    <issue id="IconDuplicates" severity="ignore" />
+    <issue id="IconLauncherShape" severity="ignore" />
+    <issue id="IconXmlAndPng" severity="ignore" />
+    <issue id="GradleDependency" severity="ignore" />
+    <issue id="NewerVersionAvailable" severity="ignore" />
+</lint>

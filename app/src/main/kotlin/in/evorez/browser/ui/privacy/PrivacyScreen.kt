@@ -30,6 +30,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import `in`.evorez.browser.design.Evo
+import `in`.evorez.browser.ui.settings.SwitchRow
+import `in`.evorez.browser.model.ProtectionLevel
 import `in`.evorez.browser.design.EvoPalette
 import `in`.evorez.browser.design.Glyphs
 import `in`.evorez.browser.design.GroupBreak
@@ -63,6 +65,14 @@ fun PrivacyScreen() {
     ScreenScaffold("Privacy", onBack = { scope.nav.back() }) {
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding()) {
             GroupedList {
+                SwitchRow(
+                    "Block ads", toggles.blockAds,
+                    { on ->
+                        val next = toggles.copy(blockAds = on)
+                        scope.container.updateSettings { it.copy(protection = ProtectionLevel.CUSTOM, customProtection = next) }
+                    },
+                    subtitle = if (toggles.blockAds) "Ads and sponsored content are hidden" else "Ads may appear on pages",
+                )
                 Row(Modifier.cell().fillMaxWidth().padding(horizontal = 8.dp, vertical = 16.dp)) {
                     val each = Modifier.weight(1f)
                     Total(stats.sumOf { it.adsBlocked }, "ads blocked", EvoPalette.Tiles.Red, each)

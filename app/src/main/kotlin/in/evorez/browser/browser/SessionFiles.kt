@@ -62,6 +62,12 @@ class SessionFiles(context: Context) {
     fun loadThumbnail(tabId: String): Bitmap? =
         File(thumbnails, safe(tabId)).takeIf { it.isFile }?.let { BitmapFactory.decodeFile(it.path) }
 
+    /** Drops a tab's saved page state and thumbnail (a profile move leaves no copy behind). */
+    fun forgetTab(tabId: String) = writer.execute {
+        File(states, safe(tabId)).delete()
+        File(thumbnails, safe(tabId)).delete()
+    }
+
     fun clear() = writer.execute {
         root.deleteRecursively()
         thumbnails.deleteRecursively()

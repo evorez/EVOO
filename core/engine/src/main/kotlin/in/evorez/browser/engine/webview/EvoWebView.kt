@@ -16,6 +16,11 @@ import kotlin.math.abs
  */
 @SuppressLint("ViewConstructor") // Only ever created in code.
 internal class EvoWebView(context: Context, private val incognito: Boolean) : WebView(context) {
+    init {
+        // Stay visible to the platform autofill, so password managers can fill web logins.
+        importantForAutofill = android.view.View.IMPORTANT_FOR_AUTOFILL_YES
+    }
+
     var scrollListener: ((scrollY: Int, delta: Int) -> Unit)? = null
     var pullListener: ((distance: Float, released: Boolean) -> Unit)? = null
 

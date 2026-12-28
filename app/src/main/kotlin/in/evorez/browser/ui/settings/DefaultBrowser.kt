@@ -35,7 +35,7 @@ internal fun DefaultBrowserRow() {
         resumed++
         onPauseOrDispose {}
     }
-    val isDefault = remember(resumed) { isDefaultBrowser(context) }
+    val isDefault = remember(resumed) { runCatching { isDefaultBrowser(context) }.getOrDefault(false) }
     var asked by remember { mutableLongStateOf(0L) }
 
     fun openDefaultApps() {
@@ -49,9 +49,12 @@ internal fun DefaultBrowserRow() {
         if (result.resultCode != Activity.RESULT_OK && SystemClock.elapsedRealtime() - asked < 800) openDefaultApps()
     }
 
+    // Once EVO is the default browser there is nothing left to choose.
+    if (isDefault) return
+
     ListRow(
         "Default browser",
-        subtitle = if (isDefault) "Links from other apps open in EVO" else "Set EVO to open links from other apps",
+        subtitle = "Set EVO to open links from other apps",
         glyph = Glyphs.Globe,
         tile = Tiles.Sky,
         opensPage = true,

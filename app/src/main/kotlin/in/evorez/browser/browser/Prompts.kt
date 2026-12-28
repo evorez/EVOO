@@ -15,7 +15,7 @@ sealed interface Prompt {
     val session: EngineSession?
 
     /** Asked by a private tab, so only shown while private tabs are on screen. */
-    val fromPrivateTab: Boolean get() = session?.profile == ProfileKind.PRIVATE
+    val fromPrivateTab: Boolean get() = session?.profile == ProfileKind.Private
 
     /** Declines the request, releasing anything the page is waiting on. */
     fun dismiss()

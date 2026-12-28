@@ -1,7 +1,10 @@
 package `in`.evorez.browser.ui.settings
 
+import android.content.Intent
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -9,19 +12,22 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import `in`.evorez.browser.blocker.FilterListCatalog
-import `in`.evorez.browser.blocker.FilterListInfo
+import `in`.evorez.browser.blocker.isSupportedFilterRule
 import `in`.evorez.browser.blocking.BlockerManager
+import `in`.evorez.browser.blocking.RequestDiagnostics
 import `in`.evorez.browser.blocking.ListStatus
 import `in`.evorez.browser.browser.UiMessage
 import `in`.evorez.browser.design.ButtonEmphasis
@@ -39,11 +45,11 @@ import `in`.evorez.browser.design.Glyphs
 import `in`.evorez.browser.design.GroupBreak
 import `in`.evorez.browser.design.ListRow
 import `in`.evorez.browser.design.MenuRow
+import `in`.evorez.browser.ui.formatRelative
 import `in`.evorez.browser.design.SectionHeader
 import `in`.evorez.browser.design.cell
 import `in`.evorez.browser.model.BrowserSettings
 import `in`.evorez.browser.model.ClearableData
-import `in`.evorez.browser.model.CustomFilterList
 import `in`.evorez.browser.model.HttpsMode
 import `in`.evorez.browser.model.PermissionDecision
 import `in`.evorez.browser.model.PrivacyToggles
@@ -57,24 +63,26 @@ import `in`.evorez.browser.ui.Screen
 import `in`.evorez.browser.ui.app
 import `in`.evorez.browser.ui.authenticate
 import `in`.evorez.browser.ui.canAuthenticate
-import `in`.evorez.browser.ui.formatRelative
 import java.util.UUID
 import kotlinx.coroutines.launch
 
 @Composable
 internal fun SearchSettings(settings: BrowserSettings, update: Update) {
     var adding by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf<SearchEngine?>(null) }
     val selected = SearchEngines.selected(settings)
 
     SectionHeader("Search engine")
     SearchEngines.all(settings).forEach { engine ->
         CheckRow(
             engine.name,
+            value = hostOf(engine.searchUrl),
             subtitle = engine.keyword?.let { "Type \"$it\" before a search to use it once" },
             selected = engine.id == selected.id,
             onSelect = { update { it.copy(searchEngineId = engine.id) } },
             actions = {
                 if (!engine.builtIn) {
+                    EvoIconButton(Glyphs.Edit, "Edit ${engine.name}", { editing = engine }, iconSize = 16.dp)
                     EvoIconButton(Glyphs.Trash, "Delete ${engine.name}", {
                         update { it.copy(customSearchEngines = it.customSearchEngines.filterNot { e -> e.id == engine.id }) }
                     }, iconSize = 16.dp)
@@ -87,27 +95,46 @@ internal fun SearchSettings(settings: BrowserSettings, update: Update) {
     SectionHeader("Suggestions")
     SwitchRow(
         "History, bookmarks and open tabs", settings.localSuggestions, { on -> update { it.copy(localSuggestions = on) } },
-        subtitle = "Stays on this device",
+        value = "Stays on this device",
     )
     SwitchRow(
         "Search suggestions", settings.remoteSuggestions, { on -> update { it.copy(remoteSuggestions = on) } },
         subtitle = "Sends what you type to ${selected.name}. Never used in private tabs.",
     )
 
-    if (adding) AddSearchEngine(onDismiss = { adding = false }) { engine ->
-        update { it.copy(customSearchEngines = it.customSearchEngines + engine, searchEngineId = engine.id) }
-        adding = false
+    SectionHeader("Results")
+    SwitchRow(
+        "Open searches in a new tab", settings.searchInNewTab, { on -> update { it.copy(searchInNewTab = on) } },
+    )
+
+    if (adding || editing != null) {
+        key(editing?.id ?: "new") {
+            AddSearchEngine(onDismiss = { adding = false; editing = null }, onAdd = { engine ->
+                update {
+                    it.copy(
+                        customSearchEngines = if (it.customSearchEngines.any { e -> e.id == engine.id }) {
+                            it.customSearchEngines.map { e -> if (e.id == engine.id) engine else e }
+                        } else {
+                            it.customSearchEngines + engine
+                        },
+                        searchEngineId = engine.id,
+                    )
+                }
+                adding = false
+                editing = null
+            }, existing = editing)
+        }
     }
 }
 
 @Composable
-private fun AddSearchEngine(onDismiss: () -> Unit, onAdd: (SearchEngine) -> Unit) {
-    var name by remember { mutableStateOf("") }
-    var url by remember { mutableStateOf("") }
-    var suggest by remember { mutableStateOf("") }
-    var keyword by remember { mutableStateOf("") }
+private fun AddSearchEngine(onDismiss: () -> Unit, onAdd: (SearchEngine) -> Unit, existing: SearchEngine? = null) {
+    var name by remember { mutableStateOf(existing?.name.orEmpty()) }
+    var url by remember { mutableStateOf(existing?.searchUrl.orEmpty()) }
+    var suggest by remember { mutableStateOf(existing?.suggestUrl.orEmpty()) }
+    var keyword by remember { mutableStateOf(existing?.keyword.orEmpty()) }
     var error by remember { mutableStateOf<String?>(null) }
-    EvoDialog("Add search engine", onDismiss, confirmText = "Add", onConfirm = {
+    EvoDialog(if (existing == null) "Add search engine" else "Edit search engine", onDismiss, confirmText = if (existing == null) "Add" else "Save", onConfirm = {
         error = when {
             name.isBlank() -> "Give it a name"
             !SearchEngines.isValidTemplate(url.trim()) -> "The address needs https:// and %s where the search goes"
@@ -118,7 +145,7 @@ private fun AddSearchEngine(onDismiss: () -> Unit, onAdd: (SearchEngine) -> Unit
         if (error == null) {
             onAdd(
                 SearchEngine(
-                    id = "custom-" + UUID.randomUUID(),
+                    id = existing?.id ?: ("custom-" + UUID.randomUUID()),
                     name = name.trim(),
                     searchUrl = url.trim(),
                     suggestUrl = suggest.trim().ifEmpty { null },
@@ -146,20 +173,19 @@ internal fun PrivacySettings(settings: BrowserSettings, update: Update) {
 
     SectionHeader("Protection")
     ChoiceRow(null, ProtectionLevel.entries, settings.protection, { it.label() }) { level -> update { it.copy(protection = level) } }
-    Note(
-        when (settings.protection) {
-            ProtectionLevel.STANDARD -> "Blocks ads and known trackers with good compatibility."
-            ProtectionLevel.BALANCED -> "Also blocks third-party cookies and strips tracking parameters. Recommended."
-            ProtectionLevel.STRICT -> "Also blocks third-party scripts and frames and requires HTTPS. Some sites will break."
-            ProtectionLevel.CUSTOM -> "Choose each protection below."
-        },
+    InfoRow(
+        "Protection levels",
+        "Standard \u2014 blocks ads and known trackers with good compatibility.\n\n" +
+            "Balanced \u2014 also blocks third-party cookies and strips tracking parameters. Recommended.\n\n" +
+            "Strict \u2014 also blocks third-party scripts and frames and requires HTTPS. Some sites will break.\n\n" +
+            "Custom \u2014 choose each protection below.",
     )
     if (settings.protection == ProtectionLevel.CUSTOM) {
         CustomToggles(settings.customProtection) { toggles -> update { it.copy(customProtection = toggles) } }
     } else {
         ListRow(
             "HTTPS",
-            subtitle = describeHttps(ProtectionPolicy.toggles(settings.protection, settings.customProtection).httpsMode),
+            value = ProtectionPolicy.toggles(settings.protection, settings.customProtection).httpsMode.label().replace("Https", "HTTPS"),
         )
     }
     ListRow("Privacy dashboard", glyph = Glyphs.ShieldCheck, tile = Tiles.Blue, opensPage = true, onClick = {
@@ -182,32 +208,26 @@ internal fun PrivacySettings(settings: BrowserSettings, update: Update) {
         }
     }
     // Without a screen lock there is nothing to ask for, so a lock left on doesn't hold.
-    fun lockSubtitle(on: Boolean, normal: String) = when {
-        lockAvailable -> normal
-        on -> "Not protecting anything until you set up a screen lock in Android"
-        else -> "Set up a screen lock in Android first"
-    }
     SwitchRow(
         "Lock EVO", settings.appLock,
         { on -> toggleLock(on, if (on) "Turn on app lock" else "Turn off app lock") { value -> copy(appLock = value) } },
-        subtitle = lockSubtitle(settings.appLock, "Require your fingerprint, face or screen lock"),
+        subtitle = if (lockAvailable) null else if (settings.appLock) "Not protecting anything until you set up a screen lock in Android" else "Set up a screen lock in Android first",
         enabled = lockAvailable || settings.appLock,
     )
     SwitchRow(
         "Lock private tabs", settings.privateTabLock,
         { on -> toggleLock(on, "Private tabs") { value -> copy(privateTabLock = value) } },
-        subtitle = lockSubtitle(settings.privateTabLock, "Ask to unlock when returning to private tabs"),
+        subtitle = if (lockAvailable) null else if (settings.privateTabLock) "Not protecting anything until you set up a screen lock in Android" else "Set up a screen lock in Android first",
         enabled = lockAvailable || settings.privateTabLock,
     )
     SwitchRow(
         "Block screenshots of private tabs", settings.privateScreenshotProtection,
         { on -> update { it.copy(privateScreenshotProtection = on) } },
-        subtitle = "Also hides them in the recent apps screen",
     )
     SwitchRow(
         "Hide private copies from clipboard previews", settings.markPrivateClipboardSensitive,
         { on -> update { it.copy(markPrivateClipboardSensitive = on) } },
-        subtitle = "Android 13 and newer",
+        value = "Android 13 and newer",
     )
 
     SectionHeader("Data")
@@ -218,22 +238,19 @@ internal fun PrivacySettings(settings: BrowserSettings, update: Update) {
             update { it.copy(clearOnExit = if (on) it.clearOnExit + item else it.clearOnExit - item) }
         })
     }
-    Note("Cleared when EVO is opened after being closed, because Android doesn't reliably tell apps when they are being killed.")
+    InfoRow("Clearing when EVO starts fresh", "Cleared when EVO is opened after being closed, because Android doesn't reliably tell apps when they are being killed.")
 
     if (clearing) ClearDataSheet { clearing = false }
-}
 
-private fun describeHttps(mode: HttpsMode) = when (mode) {
-    HttpsMode.OFF -> "Pages load as linked"
-    HttpsMode.HTTPS_FIRST -> "Tries HTTPS first and falls back to HTTP if the site has none"
-    HttpsMode.HTTPS_ONLY -> "HTTPS only: asks before loading anything over HTTP"
+    // Secure DNS sits with the rest of privacy, under its own sections below.
+    DnsSettings(settings, update)
 }
 
 @Composable
 private fun CustomToggles(toggles: PrivacyToggles, onChange: (PrivacyToggles) -> Unit) {
     SwitchRow("Block ads", toggles.blockAds, { onChange(toggles.copy(blockAds = it)) })
     SwitchRow("Block trackers", toggles.blockTrackers, { onChange(toggles.copy(blockTrackers = it)) })
-    SwitchRow("Hide empty ad spaces", toggles.cosmeticFiltering, { onChange(toggles.copy(cosmeticFiltering = it)) }, subtitle = "Cosmetic filtering")
+    SwitchRow("Hide empty ad spaces", toggles.cosmeticFiltering, { onChange(toggles.copy(cosmeticFiltering = it)) }, value = "Cosmetic filtering")
     SwitchRow("Block pop-ups", toggles.blockPopups, { onChange(toggles.copy(blockPopups = it)) })
     SwitchRow("Block third-party cookies", toggles.blockThirdPartyCookies, { onChange(toggles.copy(blockThirdPartyCookies = it)) })
     SwitchRow("Block third-party scripts", toggles.blockThirdPartyScripts, { onChange(toggles.copy(blockThirdPartyScripts = it)) }, subtitle = "Breaks many sites")
@@ -282,20 +299,6 @@ private fun ClearDataSheet(onDismiss: () -> Unit) {
     }
 }
 
-private fun ruleCounts(status: ListStatus): String = "${"%,d".format(status.ruleCount)} rules" +
-    if (status.skippedCount > 0) " (${"%,d".format(status.skippedCount)} unsupported)" else ""
-
-private fun describe(info: FilterListInfo, status: ListStatus?): String = buildString {
-    append(info.description)
-    when {
-        info.url == null -> append(" · built in")
-        status?.error != null -> append(" · ${status.error}")
-        status != null && status.updatedAt > 0 -> append(" · ${ruleCounts(status)} · updated ${formatRelative(status.updatedAt)}")
-        else -> append(" · not downloaded yet")
-    }
-    if (info.url != null) append("\nLicence: ${info.license}")
-}
-
 @Composable
 internal fun BlockingSettings(settings: BrowserSettings, update: Update) {
     val scope = app
@@ -303,130 +306,124 @@ internal fun BlockingSettings(settings: BrowserSettings, update: Update) {
     val status by blocker.status.collectAsStateWithLifecycle()
     val updating by blocker.updating.collectAsStateWithLifecycle()
     val siteMap by scope.container.siteMap.collectAsStateWithLifecycle()
-    var adding by remember { mutableStateOf(false) }
+    val engine by blocker.engine.collectAsStateWithLifecycle()
     var rules by remember(settings.userRules) { mutableStateOf(settings.userRules) }
     var allow by remember { mutableStateOf("") }
+    var showExceptions by remember { mutableStateOf(false) }
 
-    fun setEnabled(id: String, on: Boolean) {
-        scope.container.scope.launch {
-            scope.container.settingsStore.update { it.copy(enabledFilterLists = if (on) it.enabledFilterLists + id else it.enabledFilterLists - id) }
-            if (on) blocker.updateNow()
-        }
-    }
+    // Unified summary (EVO-03): unique enforced rules, not downloaded lines —
+    // a rule count is a coverage fact, never a protection score.
+    val activeRules = engine.activeRuleCount
+    val lastUpdated = status.values.filter { it.updatedAt > 0 }.maxOfOrNull { it.updatedAt } ?: 0L
+    val allowed = (settings.allowlist + siteMap.values.filter { it.blockingEnabled == false }.map { it.host }).sorted()
 
-    SectionHeader("Filter lists")
+    ListRow(
+        "Evo Adblocker",
+        glyph = Glyphs.ShieldCheck,
+        tile = Tiles.Red,
+        value = if (activeRules > 0) "${"%,d".format(activeRules)} rules" else "Preparing rules\u2026",
+    )
+    ListRow(
+        "Protection level",
+        glyph = Glyphs.ShieldCheck,
+        value = settings.protection.label(),
+        opensPage = true,
+        onClick = { scope.nav.open(Screen.Settings("privacy")) },
+    )
+    ListRow(
+        "Last successful update",
+        glyph = Glyphs.Reload,
+        value = if (lastUpdated > 0) formatRelative(lastUpdated) else "Not yet",
+    )
     SwitchRow("Update automatically", settings.autoUpdateFilterLists, { on -> update { it.copy(autoUpdateFilterLists = on) } })
     ListRow(
-        if (updating) "Updating lists…" else "Update now", titleColor = Evo.colors.accent, enabled = !updating,
+        if (updating) "Updating\u2026" else "Update now", titleColor = Evo.colors.accent, enabled = !updating,
         onClick = { blocker.updateNow() },
     )
-    Note("Lists are downloaded from their publishers and checked for changes every few days.")
-    FilterListCatalog.lists.forEach { info ->
-        val on = info.id in settings.enabledFilterLists
-        ListRow(
-            info.name, subtitle = describe(info, status[info.id]), onClick = { setEnabled(info.id, !on) },
-            trailing = { EvoSwitch(on, null, label = info.name) },
-        )
-    }
-
-    SectionHeader("Your lists")
-    settings.customFilterLists.forEach { list ->
-        val on = list.id in settings.enabledFilterLists
-        val state = status[list.id]
-        ListRow(
-            list.name,
-            subtitle = state?.error ?: state?.takeIf { it.updatedAt > 0 }?.let(::ruleCounts) ?: list.url,
-            onClick = { setEnabled(list.id, !on) },
-            trailing = {
-                EvoSwitch(on, null, label = list.name)
-                EvoIconButton(Glyphs.Trash, "Remove ${list.name}", {
-                    update { s -> s.copy(customFilterLists = s.customFilterLists - list, enabledFilterLists = s.enabledFilterLists - list.id) }
-                    blocker.delete(list.id)
-                }, iconSize = 16.dp)
-            },
-        )
-    }
-    ListRow("Add a list by address", titleColor = Evo.colors.accent, onClick = { adding = true })
-
     SectionHeader("Your rules")
     EvoTextField(rules, { rules = it.take(20_000) }, "Your filter rules", Modifier.cell(), singleLine = false, plain = true)
-    Note("One rule per line, in Adblock Plus syntax: ||ads.example.com^ blocks a host, example.com##.banner hides an element.")
-    val engine by blocker.engine.collectAsStateWithLifecycle()
-    val skipped = engine.statsBySource[BlockerManager.USER_RULES]?.unsupported ?: 0
-    if (skipped > 0) {
-        Note(
-            if (skipped == 1) "One saved rule uses syntax EVO doesn't support, so it is ignored."
-            else "$skipped saved rules use syntax EVO doesn't support, so they are ignored.",
-        )
-    }
     Row(Modifier.padding(horizontal = CARD_MARGIN, vertical = 8.dp)) {
         EvoButton("Save rules", {
-            update { it.copy(userRules = rules.trim()) }
-            scope.vm.message = UiMessage("Rules saved")
+            val lines = rules.lines()
+            val kept = lines.filter { line -> line.isBlank() || isSupportedFilterRule(line) }
+            val cleaned = kept.joinToString("\n").trim()
+            rules = cleaned
+            update { it.copy(userRules = cleaned) }
+            val removed = lines.size - kept.size
+            scope.vm.message = UiMessage(if (removed > 0) "Rules saved \u00B7 $removed unsupported removed" else "Rules saved")
         }, Modifier.weight(1f), enabled = rules.trim() != settings.userRules)
     }
 
-    SectionHeader("Allowed sites")
-    val allowed = (settings.allowlist + siteMap.values.filter { it.blockingEnabled == false }.map { it.host }).sorted()
-    allowed.forEach { host ->
-        ListRow(host, glyph = Glyphs.ShieldOff, trailing = {
-            EvoIconButton(Glyphs.Close, "Block on $host again", {
-                update { it.copy(allowlist = it.allowlist - host) }
-                siteMap[host]?.let { site ->
-                    scope.container.scope.launch { scope.container.siteSettings.save(site.copy(blockingEnabled = null)) }
+    ListRow(
+        "Allowed sites",
+        glyph = Glyphs.ShieldOff,
+        value = if (allowed.isEmpty()) null else "${allowed.size}",
+        opensPage = true,
+        onClick = { showExceptions = !showExceptions },
+    )
+    if (showExceptions) {
+        if (allowed.isEmpty()) {
+            Column(Modifier.cell().padding(horizontal = 16.dp, vertical = 10.dp)) {
+                Text("None yet. Use the lock or shield in the address bar to change settings for a site.", style = Evo.type.caption, color = Evo.colors.textMuted)
+            }
+        }
+        allowed.forEach { host ->
+            ListRow(host, glyph = Glyphs.ShieldOff, trailing = {
+                EvoIconButton(Glyphs.Close, "Block on $host again", {
+                    update { it.copy(allowlist = it.allowlist - host) }
+                    siteMap[host]?.let { site ->
+                        scope.container.scope.launch { scope.container.siteSettings.save(site.copy(blockingEnabled = null)) }
+                    }
+                }, iconSize = 16.dp)
+            })
+        }
+        Row(Modifier.cell().padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            EvoTextField(
+                allow, { allow = it }, "example.com", Modifier.weight(1f), plain = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false),
+            )
+            EvoButton("Allow", {
+                val text = allow.trim().lowercase()
+                val host = hostOf(if ("://" in text) text else "https://$text")
+                if (host == null || '.' !in host) {
+                    scope.vm.message = UiMessage("Enter a site like example.com")
+                } else {
+                    update { it.copy(allowlist = it.allowlist + host.removePrefix("www.")) }
+                    allow = ""
                 }
-            }, iconSize = 16.dp)
-        })
-    }
-    Row(Modifier.cell().padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        EvoTextField(
-            allow, { allow = it }, "example.com", Modifier.weight(1f), plain = true,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false),
-        )
-        EvoButton("Allow", {
-            val text = allow.trim().lowercase()
-            val host = hostOf(if ("://" in text) text else "https://$text")
-            if (host == null || '.' !in host) {
-                scope.vm.message = UiMessage("Enter a site like example.com")
-            } else {
-                update { it.copy(allowlist = it.allowlist + host.removePrefix("www.")) }
-                allow = ""
-            }
-        }, emphasis = ButtonEmphasis.PLAIN, enabled = allow.isNotBlank())
-    }
-    Note("Blocking is turned off on these sites.")
-
-    if (adding) AddFilterList(onDismiss = { adding = false }) { name, url ->
-        adding = false
-        val list = CustomFilterList("custom-" + UUID.randomUUID(), name, url)
-        scope.container.scope.launch {
-            scope.container.settingsStore.update {
-                it.copy(customFilterLists = it.customFilterLists + list, enabledFilterLists = it.enabledFilterLists + list.id)
-            }
-            blocker.updateNow()
+            }, emphasis = ButtonEmphasis.PLAIN, enabled = allow.isNotBlank())
         }
     }
-}
 
-@Composable
-private fun AddFilterList(onDismiss: () -> Unit, onAdd: (String, String) -> Unit) {
-    var name by remember { mutableStateOf("") }
-    var url by remember { mutableStateOf("") }
-    var error by remember { mutableStateOf<String?>(null) }
-    EvoDialog("Add filter list", onDismiss, confirmText = "Add", onConfirm = {
-        val address = url.trim()
-        error = when {
-            !address.startsWith("https://") -> "Use an https:// address"
-            hostOf(address) == null -> "That address isn't valid"
-            else -> null
-        }
-        if (error == null) onAdd(name.trim().ifEmpty { hostOf(address).orEmpty() }, address)
-    }) {
-        EvoTextField(name, { name = it }, "Name (optional)")
-        Spacer(Modifier.height(8.dp))
-        EvoTextField(url, { url = it }, "https://…/list.txt", keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false))
-        error?.let { Text(it, style = Evo.type.caption, color = Evo.colors.danger) }
-    }
+    SectionHeader("Diagnostics")
+    val diagnosticsContext = LocalContext.current
+    var diagnosticsOn by remember { mutableStateOf(RequestDiagnostics.enabled) }
+    SwitchRow("Request diagnostics", diagnosticsOn, { on ->
+        diagnosticsOn = on
+        RequestDiagnostics.setEnabled(diagnosticsContext, on)
+        if (on) scope.vm.message = UiMessage("Request log on \u00B7 browse your test sites, then export")
+    })
+    ListRow(
+        "Export request log",
+        onClick = {
+            val file = RequestDiagnostics.exportFile(diagnosticsContext)
+            val uri = FileProvider.getUriForFile(
+                diagnosticsContext, "${diagnosticsContext.packageName}.files", file,
+            )
+            val send = Intent(Intent.ACTION_SEND).setType("text/plain")
+                .putExtra(Intent.EXTRA_STREAM, uri)
+                .putExtra(Intent.EXTRA_SUBJECT, "Evo request log")
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            diagnosticsContext.startActivity(Intent.createChooser(send, "Export request log"))
+        },
+    )
+    ListRow(
+        "Clear request log",
+        onClick = {
+            RequestDiagnostics.clear()
+            scope.vm.message = UiMessage("Request log cleared")
+        },
+    )
 }
 
 @Composable
@@ -442,9 +439,9 @@ internal fun SitePermissionSettings(settings: BrowserSettings, update: Update) {
 
     SectionHeader("Sites with their own settings")
     val sites = siteMap.values.filter { !it.isDefault }.sortedBy { it.host }
-    if (sites.isEmpty()) Note("None yet. Use the lock or shield in the toolbar to change settings for a site.")
+    if (sites.isEmpty()) Note("None yet. Use the lock or shield in the addressBar to change settings for a site.")
     sites.forEach { site ->
-        ListRow(site.host, subtitle = summary(site), opensPage = true, onClick = { editing = site.host })
+        ListRow(site.host, value = summary(site), opensPage = true, onClick = { editing = site.host })
     }
 
     val host = editing
@@ -461,7 +458,7 @@ internal fun SitePermissionSettings(settings: BrowserSettings, update: Update) {
             SiteChoice("Protected media", site.protectedMedia) { save(site.copy(protectedMedia = it)) }
             GroupBreak()
             ListRow("Clear cookies and data", titleColor = Evo.colors.danger, onClick = {
-                scope.container.engine.clearSiteData("https://$host/")
+                scope.container.engine.clearSiteData("https://$host/", scope.vm.profileKindForId(settings.activeProfileId))
                 scope.vm.message = UiMessage("Cleared data for $host")
                 dismiss()
             })

@@ -204,3 +204,10 @@ internal object FilterParser {
         (if (exception) out.allows else out.blocks).add(filter to signature)
     }
 }
+
+/** Whether [line] is a rule EVO can honour exactly; blanks and comments count as fine. */
+fun isSupportedFilterRule(line: String): Boolean {
+    val trimmed = line.trim()
+    if (trimmed.isEmpty() || trimmed.startsWith("!")) return true
+    return FilterParser.parse(sequenceOf(trimmed)).unsupported == 0
+}

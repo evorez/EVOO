@@ -7,6 +7,7 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.os.Build
 import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.LargeTest
 import androidx.test.platform.app.InstrumentationRegistry
@@ -27,33 +28,36 @@ class ScreensTest : BrowserTest() {
         tap("Settings")
         waitForText("About EVO")
         screenshot("12-settings")
+        // Secure DNS lives inside Privacy and security now, so it is no longer
+        // a screen of its own in this list.
         listOf(
-            "Appearance", "Home page", "Gestures and navigation", "Search", "Privacy and security",
-            "Content blocking", "Site permissions", "Secure DNS", "Downloads", "Media",
+            "Appearance", "Home page", "Gestures and navigation", "Search", "Toolbar", "Downloads", "Media",
+            "Privacy and security", "Profiles", "EVO Ad Blocker", "Site permissions",
             "Performance and advanced", "Backup and restore", "About EVO",
         ).forEachIndexed { index, title ->
             tap(title)
             compose.waitForIdle()
             if (index == 0) screenshot("13-appearance")
-            if (title == "Content blocking") screenshot("14-blocking")
-            tapIcon("Back")
+            if (title == "EVO Ad Blocker") screenshot("14-blocking")
+            // System back, not the header button: AnimatedContent composes both
+            // screens during the transition, so two "Back" nodes can exist at once.
+            back()
         }
     }
 
-    /** The licence text and notices travel inside the app. */
+    /** The About page shows the app identity and how to reach the developer. */
     @Test
-    fun aboutShowsTheLicence() {
+    fun aboutShowsTheApp() {
         openMenu()
         tap("Settings")
         tap("About EVO")
-        tap("Apache License 2.0")
-        waitForText("TERMS AND CONDITIONS")
-        waitForText("Barcode4J")
-        screenshot("17-licence")
+        waitForText("EVOREZ")
+        waitForText("Any new ideas?")
+        screenshot("17-about")
     }
 
     @Test
-    fun settingsShowWhetherEvoIsTheDefaultBrowser() {
+    fun settingsHideTheDefaultBrowserOptionOnceDefault() {
         assumeTrue("Browser roles need Android 10", Build.VERSION.SDK_INT >= 29)
         // Android only grants the role to an app that qualifies as a browser. It isn't
         // taken back: revoking a role can stop the app, and the test run with it.
@@ -64,7 +68,10 @@ class ScreensTest : BrowserTest() {
         }
         openMenu()
         tap("Settings")
-        waitForText("Links from other apps open in EVO")
+        // Once EVO is the default, the option itself is gone.
+        waitFor("the default browser option to be gone") {
+            compose.onAllNodesWithText("Default browser").fetchSemanticsNodes().isEmpty()
+        }
         screenshot("16-default-browser")
     }
 
@@ -137,7 +144,16 @@ class ScreensTest : BrowserTest() {
             vm.message = null
             container.updateSettings { it.copy(onboardingDone = false) }
         }
-        waitForText("Get started")
+        try {
+            waitForText("Get started")
+        } catch (e: androidx.compose.ui.test.ComposeTimeoutException) {
+            throw AssertionError(
+                "Welcome never showed. onboardingDone=${container.settings.onboardingDone} " +
+                    "restored=${vm.restored} privateMode=${vm.tabs.value.privateMode} " +
+                    "tabs=${vm.tabs.value.tabs.map { "${it.id}:${it.url}" }}",
+                e,
+            )
+        }
         screenshot("30-welcome")
         tap("Get started")
         waitForText("Choose your look")
@@ -159,7 +175,7 @@ class ScreensTest : BrowserTest() {
             waitFor("the $theme theme") { container.settings.theme == theme }
             screenshot("20-theme-${theme.name.lowercase()}")
         }
-        ui { container.updateSettings { it.copy(theme = ThemeId.LIQUID_GLASS) } }
-        waitFor("the default theme") { container.settings.theme == ThemeId.LIQUID_GLASS }
+        ui { container.updateSettings { it.copy(theme = ThemeId.SYSTEM) } }
+        waitFor("the default theme") { container.settings.theme == ThemeId.SYSTEM }
     }
 }

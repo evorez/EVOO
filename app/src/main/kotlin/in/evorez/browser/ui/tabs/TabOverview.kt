@@ -35,12 +35,14 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -55,6 +57,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
@@ -99,6 +102,8 @@ import `in`.evorez.browser.design.rememberBackdrop
 import `in`.evorez.browser.model.HomeBackdrop
 import `in`.evorez.browser.model.TabOverviewStyle
 import `in`.evorez.browser.navigation.UrlDisplay
+import `in`.evorez.browser.model.ProfileInfo
+import `in`.evorez.browser.tabs.SplitPaneId
 import `in`.evorez.browser.tabs.Tab
 import `in`.evorez.browser.tabs.TabGroup
 import `in`.evorez.browser.tabs.TabsState
@@ -113,6 +118,19 @@ import `in`.evorez.browser.ui.shareText
 import kotlin.math.abs
 import kotlin.math.min
 import kotlin.math.sign
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.zIndex
+import kotlinx.coroutines.launch
+import `in`.evorez.browser.browser.UiMessage
 
 private val GroupColors = listOf(Color(0xFF4F7DF3), Color(0xFF9B6BE8), Color(0xFFE05C6E), Color(0xFF2FAE7A), Color(0xFFD59A2A), Color(0xFF2BA7B8), Color(0xFFE07A3F), Color(0xFF7C8494))
 
@@ -139,8 +157,107 @@ private fun entries(tabs: List<Tab>, state: TabsState): List<Entry> = buildList 
     }
 }
 
+/** Chip key for the Private segment of the profile selector (drop target). */
+private const val PRIVATE_CHIP_KEY = "\u0001private"
+
+/**
+ * Live state of a tab drag in the overview: long-press a tab (LIST/GRID),
+ * drag to reorder, or drop it on a profile chip below to move it there.
+ * Created once per overview and shared by every item's drag modifier.
+ */
+private class TabDragHolder {
+    var draggedId by mutableStateOf<String?>(null)
+    var totalDrag by mutableStateOf(Offset.Zero)
+    var startLocal by mutableStateOf(Offset.Zero)
+    var startRoot by mutableStateOf(Offset.Zero)
+    var startRect by mutableStateOf<Rect?>(null)
+    var hoveredChip by mutableStateOf<String?>(null)
+    /** Screen-space bounds of each profile chip, recorded while composed. */
+    val chipBounds = mutableStateMapOf<String, Rect>()
+}
+
+/**
+ * Long-press drag for one tab item. The caller translates the dragged item
+ * by [TabDragHolder.totalDrag] and supplies screen-space rects of the other
+ * visible tabs plus a reading-order predicate, so LIST (1-D) and GRID (2-D)
+ * share this detector. A long-press released without moving opens the tab
+ * actions instead (callers disable their own long-click while this is on).
+ * Cancelling the gesture never commits a reorder or a profile move.
+ */
 @Composable
-fun TabOverview() {
+private fun Modifier.tabDragOrder(
+    tabId: String,
+    holder: TabDragHolder,
+    enabled: Boolean,
+    rectsProvider: () -> List<Rect>,
+    draggedRectProvider: () -> Rect?,
+    before: (Rect, Offset) -> Boolean,
+    autoScroll: (Offset) -> Unit,
+    onReorder: (targetAmongOthers: Int) -> Unit,
+    onDropChip: (chip: String) -> Unit,
+    onLongPressOnly: () -> Unit,
+): Modifier {
+    val haptics = LocalHapticFeedback.current
+    var itemRoot by remember(tabId) { mutableStateOf(Offset.Zero) }
+    val rectsNow by rememberUpdatedState(rectsProvider)
+    val draggedRectNow by rememberUpdatedState(draggedRectProvider)
+    val beforeNow by rememberUpdatedState(before)
+    val autoScrollNow by rememberUpdatedState(autoScroll)
+    val reorderNow by rememberUpdatedState(onReorder)
+    val dropNow by rememberUpdatedState(onDropChip)
+    val longPressNow by rememberUpdatedState(onLongPressOnly)
+    if (!enabled) return this
+    return this
+        .onGloballyPositioned { itemRoot = it.positionInRoot() }
+        .pointerInput(tabId) {
+            detectDragGesturesAfterLongPress(
+                onDragStart = { local ->
+                    holder.draggedId = tabId
+                    holder.totalDrag = Offset.Zero
+                    holder.startLocal = local
+                    holder.startRoot = itemRoot
+                    holder.startRect = draggedRectNow()
+                    holder.hoveredChip = null
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                },
+                onDrag = { change, amount ->
+                    change.consume()
+                    holder.totalDrag += amount
+                    val pointerRoot = holder.startRoot + holder.startLocal + holder.totalDrag
+                    val chip = holder.chipBounds.entries.firstOrNull { (_, bounds) -> pointerRoot in bounds }?.key
+                    if (chip != holder.hoveredChip) {
+                        holder.hoveredChip = chip
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    }
+                    autoScrollNow(pointerRoot)
+                },
+                onDragEnd = {
+                    val chip = holder.hoveredChip
+                    val total = holder.totalDrag
+                    val start = holder.startRect
+                    holder.draggedId = null
+                    holder.totalDrag = Offset.Zero
+                    holder.hoveredChip = null
+                    when {
+                        chip != null -> dropNow(chip)
+                        total.getDistance() < viewConfiguration.touchSlop -> longPressNow()
+                        start != null -> {
+                            val center = start.center + total
+                            reorderNow(rectsNow().count { beforeNow(it, center) })
+                        }
+                    }
+                },
+                onDragCancel = {
+                    holder.draggedId = null
+                    holder.totalDrag = Offset.Zero
+                    holder.hoveredChip = null
+                },
+            )
+        }
+}
+
+@Composable
+fun TabOverview(forPane: String? = null) {
     val scope = app
     val vm = scope.vm
     val settings = settingsState()
@@ -156,11 +273,58 @@ fun TabOverview() {
     }
 
     fun open(tab: Tab) {
-        vm.select(tab.id)
+        // Picking a tab for a split pane fills that pane; the browser stays split.
+        val pane = forPane?.let { runCatching { SplitPaneId.valueOf(it) }.getOrNull() }
+        if (pane != null && vm.splitState != null) {
+            vm.setSplitTab(pane, tab.id)
+        } else {
+            vm.select(tab.id)
+        }
         scope.nav.back()
     }
 
     fun close(tab: Tab) = vm.closeTab(tab.id)
+
+    // Drag & drop: long-press a tab in LIST/GRID to reorder it, or drop it
+    // on a profile chip below to move it to that profile. Disabled while
+    // picking a tab for a split pane and while the search filter is active
+    // (the visible list is then a filtered subset, so positions mislead).
+    val dragHolder = remember { TabDragHolder() }
+    val dragEnabled = forPane == null && query.isBlank()
+    // Profile switching is disabled while split view is on (and in the pane
+    // tab picker): each pane keeps the profile it was opened with, and no
+    // chip tap can disturb the split panes.
+    val profileLocked = forPane != null || tabs.split != null
+    val listRoot = remember { mutableStateOf(Offset.Zero) }
+    val gridRoot = remember { mutableStateOf(Offset.Zero) }
+
+    /** Commits a drag reorder: [targetAmongOthers] counts the other visible tabs before the drop point. */
+    fun commitReorder(tabId: String, targetAmongOthers: Int) {
+        val tabNow = tabs.tab(tabId) ?: return
+        val current = tabs.visibleTabs.indexOfFirst { it.id == tabId }
+        if (current < 0 || targetAmongOthers == current) return
+        val others = tabs.visibleTabs.filter { it.id != tabId }
+        val mode = tabs.tabsOf(tabNow.isPrivate).filter { it.id != tabId }
+        val next = others.getOrNull(targetAmongOthers)
+        val insertAt = if (next == null) mode.size else mode.indexOfFirst { it.id == next.id }.coerceAtLeast(0)
+        vm.moveTab(tabId, insertAt)
+    }
+
+    /** Commits a drop on a profile chip (or the Private segment). */
+    fun dropOnChip(tabId: String, chip: String) {
+        val tabNow = tabs.tab(tabId) ?: return
+        if (chip == PRIVATE_CHIP_KEY) {
+            // Nothing crosses into or out of Private browsing by dropping:
+            // a private tab gets the standard refusal, a normal tab a clear no.
+            if (tabNow.isPrivate) vm.openInProfile(tabId, "")
+            else vm.message = UiMessage("Tabs can't move into Private browsing")
+            return
+        }
+        val name = settings.profiles.firstOrNull { it.id == chip }?.name
+        if (vm.openInProfile(tabId, chip) && name != null) {
+            vm.message = UiMessage("Moved to $name")
+        }
+    }
 
     fun newTab() {
         vm.newTab(private = tabs.privateMode)
@@ -179,9 +343,12 @@ fun TabOverview() {
             }
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 if (visible.isEmpty()) {
+                    val activeProfileName = settings.profiles.firstOrNull { it.id == tabs.activeProfileId }?.name
                     EmptyState(
                         if (tabs.privateMode) Glyphs.Private else Glyphs.TabSquare,
-                        if (query.isNotBlank()) "No matching tabs" else if (tabs.privateMode) "No private tabs" else "No tabs",
+                        if (query.isNotBlank()) "No matching tabs"
+                        else if (tabs.privateMode) "No private tabs"
+                        else if (activeProfileName != null) "No tabs in $activeProfileName" else "No tabs",
                         if (query.isNotBlank()) "Try another search." else if (tabs.privateMode) "What you do in private tabs isn't kept." else "Open one with the plus button.",
                         Modifier.align(Alignment.Center).padding(bottom = below),
                     )
@@ -192,45 +359,174 @@ fun TabOverview() {
                             val selectedIndex = list.indexOfFirst { it is Entry.Item && it.tab.id == tabs.selectedId }
                             val grid = rememberLazyGridState(initialFirstVisibleItemIndex = (selectedIndex - 2).coerceAtLeast(0))
                             LazyVerticalGrid(
+                                modifier = Modifier.onGloballyPositioned { gridRoot.value = it.positionInRoot() },
                                 columns = GridCells.Adaptive(160.dp),
                                 state = grid,
                                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = below),
                                 horizontalArrangement = Arrangement.spacedBy(16.dp),
                                 verticalArrangement = Arrangement.spacedBy(18.dp),
                             ) {
+                                // The list overload, not size-plus-index into a captured list:
+                                // a tab added from this very screen (the + below) changes the
+                                // list while the grid is still composed on its way out, and
+                                // count, keys and spans must all come from one snapshot.
                                 items(
-                                    list.size,
-                                    key = { i -> list[i].let { if (it is Entry.Header) "g" + it.group.id else (it as Entry.Item).tab.id } },
-                                    span = { i -> if (list[i] is Entry.Header) GridItemSpan(maxLineSpan) else GridItemSpan(1) },
-                                ) { i ->
-                                    when (val entry = list[i]) {
+                                    list,
+                                    key = { entry -> if (entry is Entry.Header) "g" + entry.group.id else (entry as Entry.Item).tab.id },
+                                    span = { entry -> if (entry is Entry.Header) GridItemSpan(maxLineSpan) else GridItemSpan(1) },
+                                ) { entry ->
+                                    when (entry) {
                                         is Entry.Header -> GroupHeader(entry) { editingGroup = entry.group }
-                                        is Entry.Item -> TabCard(
-                                            entry.tab, entry.tab.id == tabs.selectedId, vm.thumbnails[entry.tab.id],
-                                            groupColor(tabs, entry.tab),
-                                            onOpen = { open(entry.tab) }, onClose = { close(entry.tab) },
-                                            onActions = { actionsFor = entry.tab.id },
-                                            modifier = Modifier.animateItem(),
-                                        )
+                                        is Entry.Item -> {
+                                            val dragging = dragHolder.draggedId == entry.tab.id
+                                            TabCard(
+                                                entry.tab, entry.tab.id == tabs.selectedId, vm.thumbnails[entry.tab.id],
+                                                groupColor(tabs, entry.tab),
+                                                onOpen = { open(entry.tab) }, onClose = { close(entry.tab) },
+                                                onActions = { actionsFor = entry.tab.id },
+                                                swipeEnabled = !dragging,
+                                                actionsOnLongClick = !dragEnabled,
+                                                swipeVertically = false,
+                                                modifier = Modifier.animateItem()
+                                                    .zIndex(if (dragging) 1f else 0f)
+                                                    .graphicsLayer {
+                                                        if (dragging) {
+                                                            translationX = dragHolder.totalDrag.x
+                                                            translationY = dragHolder.totalDrag.y
+                                                            scaleX = 1.03f
+                                                            scaleY = 1.03f
+                                                        }
+                                                    }
+                                                    .tabDragOrder(
+                                                        tabId = entry.tab.id,
+                                                        holder = dragHolder,
+                                                        enabled = dragEnabled,
+                                                        rectsProvider = {
+                                                            val ids = visible.mapTo(HashSet()) { it.id }
+                                                            val root = gridRoot.value
+                                                            grid.layoutInfo.visibleItemsInfo
+                                                                .filter { it.key in ids && it.key != entry.tab.id }
+                                                                .map {
+                                                                    Rect(
+                                                                        Offset(root.x + it.offset.x, root.y + it.offset.y),
+                                                                        Size(it.size.width.toFloat(), it.size.height.toFloat()),
+                                                                    )
+                                                                }
+                                                        },
+                                                        draggedRectProvider = {
+                                                            val root = gridRoot.value
+                                                            grid.layoutInfo.visibleItemsInfo.firstOrNull { it.key == entry.tab.id }?.let {
+                                                                Rect(
+                                                                    Offset(root.x + it.offset.x, root.y + it.offset.y),
+                                                                    Size(it.size.width.toFloat(), it.size.height.toFloat()),
+                                                                )
+                                                            }
+                                                        },
+                                                        before = { r, c ->
+                                                            r.center.y < c.y - r.height / 2f ||
+                                                                (abs(r.center.y - c.y) <= r.height / 2f && r.center.x < c.x)
+                                                        },
+                                                        autoScroll = { pointer ->
+                                                            val info = grid.layoutInfo
+                                                            val top = gridRoot.value.y + info.viewportStartOffset
+                                                            val bottom = gridRoot.value.y + info.viewportEndOffset
+                                                            when {
+                                                                pointer.y < top + 90f -> scope.container.scope.launch {
+                                                                    val first = grid.layoutInfo.visibleItemsInfo.firstOrNull()?.index ?: return@launch
+                                                                    if (first > 0) grid.scrollToItem(first - 1)
+                                                                }
+                                                                pointer.y > bottom - 90f -> scope.container.scope.launch {
+                                                                    val items = grid.layoutInfo
+                                                                    val last = items.visibleItemsInfo.lastOrNull()?.index ?: return@launch
+                                                                    if (last < items.totalItemsCount - 1) grid.scrollToItem(last + 1)
+                                                                }
+                                                            }
+                                                        },
+                                                        onReorder = { commitReorder(entry.tab.id, it) },
+                                                        onDropChip = { dropOnChip(entry.tab.id, it) },
+                                                        onLongPressOnly = { actionsFor = entry.tab.id },
+                                                    ),
+                                            )
+                                        }
                                     }
                                 }
                             }
                         }
                         TabOverviewStyle.LIST -> {
                             val state = rememberLazyListState()
-                            LazyColumn(state = state, contentPadding = PaddingValues(top = 8.dp, bottom = below)) {
-                                items(list.size, key = { i -> list[i].let { if (it is Entry.Header) "g" + it.group.id else (it as Entry.Item).tab.id } }) { i ->
-                                    when (val entry = list[i]) {
+                            LazyColumn(
+                                modifier = Modifier.onGloballyPositioned { listRoot.value = it.positionInRoot() },
+                                state = state, contentPadding = PaddingValues(top = 8.dp, bottom = below),
+                            ) {
+                                itemsIndexed(list, key = { _, entry -> if (entry is Entry.Header) "g" + entry.group.id else (entry as Entry.Item).tab.id }) { i, entry ->
+                                    when (entry) {
                                         is Entry.Header -> GroupHeader(entry, Modifier.padding(horizontal = 16.dp).padding(top = 8.dp)) { editingGroup = entry.group }
-                                        is Entry.Item -> TabRow(
-                                            // A header starts another card.
-                                            first = i == 0 || list[i - 1] is Entry.Header,
-                                            last = i == list.lastIndex || list[i + 1] is Entry.Header,
-                                            entry.tab, entry.tab.id == tabs.selectedId, groupColor(tabs, entry.tab),
-                                            onOpen = { open(entry.tab) }, onClose = { close(entry.tab) },
-                                            onActions = { actionsFor = entry.tab.id },
-                                            modifier = Modifier.animateItem(),
-                                        )
+                                        is Entry.Item -> {
+                                            val dragging = dragHolder.draggedId == entry.tab.id
+                                            TabRow(
+                                                // A header starts another card.
+                                                first = i == 0 || list[i - 1] is Entry.Header,
+                                                last = i == list.lastIndex || list[i + 1] is Entry.Header,
+                                                entry.tab, entry.tab.id == tabs.selectedId, groupColor(tabs, entry.tab),
+                                                onOpen = { open(entry.tab) }, onClose = { close(entry.tab) },
+                                                onActions = { actionsFor = entry.tab.id },
+                                                swipeEnabled = !dragging,
+                                                actionsOnLongClick = !dragEnabled,
+                                                modifier = Modifier.animateItem()
+                                                    .zIndex(if (dragging) 1f else 0f)
+                                                    .graphicsLayer {
+                                                        if (dragging) {
+                                                            translationX = dragHolder.totalDrag.x
+                                                            translationY = dragHolder.totalDrag.y
+                                                            scaleX = 1.03f
+                                                            scaleY = 1.03f
+                                                        }
+                                                    }
+                                                    .tabDragOrder(
+                                                        tabId = entry.tab.id,
+                                                        holder = dragHolder,
+                                                        enabled = dragEnabled,
+                                                        rectsProvider = {
+                                                            val ids = visible.mapTo(HashSet()) { it.id }
+                                                            val root = listRoot.value
+                                                            state.layoutInfo.visibleItemsInfo
+                                                                .filter { it.key in ids && it.key != entry.tab.id }
+                                                                .map {
+                                                                    Rect(
+                                                                        Offset(root.x, root.y + it.offset),
+                                                                        Size(1f, it.size.toFloat()),
+                                                                    )
+                                                                }
+                                                        },
+                                                        draggedRectProvider = {
+                                                            val root = listRoot.value
+                                                            state.layoutInfo.visibleItemsInfo.firstOrNull { it.key == entry.tab.id }?.let {
+                                                                Rect(Offset(root.x, root.y + it.offset), Size(1f, it.size.toFloat()))
+                                                            }
+                                                        },
+                                                        before = { r, c -> r.center.y < c.y },
+                                                        autoScroll = { pointer ->
+                                                            val info = state.layoutInfo
+                                                            val top = listRoot.value.y + info.viewportStartOffset
+                                                            val bottom = listRoot.value.y + info.viewportEndOffset
+                                                            when {
+                                                                pointer.y < top + 90f -> scope.container.scope.launch {
+                                                                    val first = state.layoutInfo.visibleItemsInfo.firstOrNull()?.index ?: return@launch
+                                                                    if (first > 0) state.scrollToItem(first - 1)
+                                                                }
+                                                                pointer.y > bottom - 90f -> scope.container.scope.launch {
+                                                                    val items = state.layoutInfo
+                                                                    val last = items.visibleItemsInfo.lastOrNull()?.index ?: return@launch
+                                                                    if (last < items.totalItemsCount - 1) state.scrollToItem(last + 1)
+                                                                }
+                                                            }
+                                                        },
+                                                        onReorder = { commitReorder(entry.tab.id, it) },
+                                                        onDropChip = { dropOnChip(entry.tab.id, it) },
+                                                        onLongPressOnly = { actionsFor = entry.tab.id },
+                                                    ),
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -272,13 +568,38 @@ fun TabOverview() {
                 EvoIconButton(Glyphs.Plus, if (tabs.privateMode) "New private tab" else "New tab", ::newTab, size = BAR_HEIGHT)
             }
             GlassSurface(Modifier.weight(1f), cornerRadius = Evo.glass.corner(28.dp), backdrop = background, minFill = BAR_FILL) {
-                val count = tabs.normalTabs.size
-                SegmentedControl(
-                    listOf(true to "Private", false to if (count == 1) "1 tab" else "$count tabs"),
-                    tabs.privateMode, vm::setPrivateMode, Modifier.padding(4.dp), height = BAR_HEIGHT - 8.dp,
-                    // White on glass over white pages would not show which one is chosen.
-                    track = Color.Transparent, pane = Evo.colors.fill,
-                )
+                if (profileLocked) {
+                    Box(
+                        Modifier.height(BAR_HEIGHT - 8.dp).fillMaxWidth().padding(horizontal = 12.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            if (tabs.privateMode) "Private"
+                            else if (vm.profilesSupported) settings.profiles.firstOrNull { it.id == tabs.activeProfileId }?.name ?: "Personal"
+                            else if (tabs.normalTabs.size == 1) "1 tab" else "${tabs.normalTabs.size} tabs",
+                            style = Evo.type.body,
+                            color = if (tabs.privateMode) Evo.colors.privateAccent else Evo.colors.textMuted,
+                            maxLines = 1,
+                        )
+                    }
+                } else if (vm.profilesSupported) {
+                    ProfileSelectorBar(
+                        profiles = settings.profiles,
+                        tabs = tabs,
+                        onPrivate = { vm.setPrivateMode(true) },
+                        onProfile = { vm.switchProfile(it) },
+                        highlightedChip = dragHolder.hoveredChip,
+                        onChipBounds = { key, bounds -> dragHolder.chipBounds[key] = bounds },
+                    )
+                } else {
+                    val count = tabs.normalTabs.size
+                    SegmentedControl(
+                        listOf(true to "Private", false to if (count == 1) "1 tab" else "$count tabs"),
+                        tabs.privateMode, vm::setPrivateMode, Modifier.padding(4.dp), height = BAR_HEIGHT - 8.dp,
+                        // White on glass over white pages would not show which one is chosen.
+                        track = Color.Transparent, pane = Evo.colors.fill,
+                    )
+                }
             }
             GlassSurface(cornerRadius = Evo.glass.corner(28.dp), backdrop = background, minFill = BAR_FILL) {
                 Box(
@@ -299,6 +620,89 @@ fun TabOverview() {
     editingGroup?.let { group -> GroupDialog(group) { editingGroup = null } }
 }
 
+/** The tab overview's profile selector: Private first, then every profile by
+ * its real name with its live tab count, scrolling sideways when they overflow.
+ * Counts come from the tab list itself, so renames/deletes in Profiles are
+ * reflected immediately; tabs shown are always [TabsState.visibleTabs], which
+ * is already filtered to the active profile — no other profile's page or
+ * thumbnail can appear here. */
+@Composable
+private fun ProfileSelectorBar(
+    profiles: List<ProfileInfo>,
+    tabs: TabsState,
+    onPrivate: () -> Unit,
+    onProfile: (String) -> Unit,
+    highlightedChip: String? = null,
+    onChipBounds: (String, Rect) -> Unit = { _, _ -> },
+) {
+    Row(
+        Modifier.height(BAR_HEIGHT).horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        ProfileSelectorChip(
+            label = "Private",
+            selected = tabs.privateMode,
+            accentText = Evo.colors.privateAccent,
+            onClick = onPrivate,
+            highlighted = highlightedChip == PRIVATE_CHIP_KEY,
+            chipKey = PRIVATE_CHIP_KEY,
+            onChipBounds = onChipBounds,
+        )
+        profiles.forEach { profile ->
+            val count = tabs.tabs.count { !it.isPrivate && it.profileId == profile.id }
+            ProfileSelectorChip(
+                label = "${profile.name} \u00B7 $count",
+                selected = !tabs.privateMode && tabs.activeProfileId == profile.id,
+                accentText = Evo.colors.text,
+                onClick = { onProfile(profile.id) },
+                highlighted = highlightedChip == profile.id,
+                chipKey = profile.id,
+                onChipBounds = onChipBounds,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ProfileSelectorChip(
+    label: String,
+    selected: Boolean,
+    accentText: Color,
+    onClick: () -> Unit,
+    highlighted: Boolean = false,
+    chipKey: String? = null,
+    onChipBounds: (String, Rect) -> Unit = { _, _ -> },
+) {
+    Box(
+        Modifier.height(BAR_HEIGHT - 8.dp).clip(CircleShape)
+            .background(
+                when {
+                    highlighted -> Evo.colors.accent.copy(alpha = 0.3f)
+                    selected -> Evo.colors.fill
+                    else -> Color.Transparent
+                },
+            )
+            .then(if (chipKey != null) Modifier.onGloballyPositioned { onChipBounds(chipKey, it.boundsInRoot()) } else Modifier)
+            .graphicsLayer {
+                val scale = if (highlighted) 1.08f else 1f
+                scaleX = scale
+                scaleY = scale
+            }
+            .clickable(role = Role.Button, onClickLabel = label, onClick = onClick)
+            .semantics { this.selected = selected }
+            .padding(horizontal = 14.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            label,
+            style = Evo.type.label,
+            color = if (selected) accentText else Evo.colors.textMuted,
+            maxLines = 1,
+        )
+    }
+}
+
 private fun groupColor(state: TabsState, tab: Tab): Color? =
     state.groups.firstOrNull { it.id == tab.groupId }?.let { GroupColors[it.colorIndex.mod(GroupColors.size)] }
 
@@ -317,7 +721,7 @@ private fun GroupHeader(entry: Entry.Header, modifier: Modifier = Modifier, onEd
 
 /** Swipe a card sideways (or up, in the carousel) to close it. */
 @Composable
-private fun Swipeable(vertical: Boolean, onClose: () -> Unit, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+private fun Swipeable(vertical: Boolean, onClose: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, content: @Composable () -> Unit) {
     var offset by remember { mutableFloatStateOf(0f) }
     var size by remember { mutableIntStateOf(1) }
     val motion = Evo.motion
@@ -333,6 +737,7 @@ private fun Swipeable(vertical: Boolean, onClose: () -> Unit, modifier: Modifier
             .draggable(
                 state,
                 if (vertical) Orientation.Vertical else Orientation.Horizontal,
+                enabled = enabled,
                 onDragStopped = { velocity ->
                     // Far enough, or flung the same way (not back towards the start).
                     val (far, fling) = with(density) {
@@ -368,18 +773,22 @@ private fun TabCard(
     onActions: () -> Unit,
     modifier: Modifier = Modifier,
     swipeVertically: Boolean = false,
+    swipeEnabled: Boolean = true,
+    actionsOnLongClick: Boolean = true,
 ) {
     val title = UrlDisplay.titleOr(tab.title, tab.url)
     val newTab = UrlDisplay.isNewTab(tab.url)
     val shape = RoundedCornerShape(Evo.glass.corner(24.dp))
     val colors = Evo.colors
     val ring = if (selected) (if (tab.isPrivate) colors.privateAccent else colors.accent) else groupColor
-    Swipeable(swipeVertically, onClose, modifier) {
+    Swipeable(swipeVertically, onClose, modifier, enabled = swipeEnabled) {
         Column(
             Modifier
                 .combinedClickable(
                     interactionSource = null, indication = null,
-                    role = Role.Button, onClick = onOpen, onLongClick = onActions, onLongClickLabel = "Tab actions",
+                    role = Role.Button, onClick = onOpen,
+                    onLongClick = if (actionsOnLongClick) onActions else null,
+                    onLongClickLabel = if (actionsOnLongClick) "Tab actions" else null,
                 )
                 .semantics {
                     this.selected = selected
@@ -445,9 +854,11 @@ private fun TabRow(
     onClose: () -> Unit,
     onActions: () -> Unit,
     modifier: Modifier = Modifier,
+    swipeEnabled: Boolean = true,
+    actionsOnLongClick: Boolean = true,
 ) {
     val title = UrlDisplay.titleOr(tab.title, tab.url)
-    Swipeable(false, onClose, modifier) {
+    Swipeable(false, onClose, modifier, enabled = swipeEnabled) {
         GroupedItem(if (first) 0 else 1, if (last) (if (first) 1 else 2) else 3, separatorInset = LEADING_INSET) {
             ListRow(
                 title,
@@ -458,7 +869,7 @@ private fun TabRow(
                     if (UrlDisplay.isNewTab(tab.url)) AppMark(LEADING_SIZE) else SiteBadge(tab.url, title, size = LEADING_SIZE)
                 },
                 onClick = onOpen,
-                onLongClick = onActions,
+                onLongClick = if (actionsOnLongClick) onActions else null,
                 trailing = {
                     if (tab.pinned) EvoIcon(Glyphs.Pin, "Pinned", tint = Evo.colors.accent, size = 14.dp)
                     if (groupColor != null) {
@@ -479,7 +890,9 @@ private fun TabActions(state: TabsState, id: String, onDismiss: () -> Unit) {
     val tab = state.tab(id) ?: return
     val context = scope.activity
     var naming by remember { mutableStateOf(false) }
+    var pickingProfile by remember { mutableStateOf(false) }
     val mode = state.tabsOf(tab.isPrivate)
+    val profiles = settingsState().profiles
     val index = mode.indexOfFirst { it.id == id }
     val web = !UrlDisplay.isNewTab(tab.url)
     if (naming) {
@@ -487,6 +900,19 @@ private fun TabActions(state: TabsState, id: String, onDismiss: () -> Unit) {
             vm.createGroup(name, id)
             onDismiss()
         }
+        return
+    }
+    if (pickingProfile) {
+        MoveToProfileSheet(
+            tab = tab,
+            profiles = profiles,
+            onDismiss = onDismiss,
+            onPick = { profile ->
+                val moved = vm.openInProfile(id, profile.id)
+                onDismiss()
+                if (moved) scope.nav.back()
+            },
+        )
         return
     }
     EvoSheet(UrlDisplay.titleOr(tab.title, tab.url), onDismiss) { dismiss ->
@@ -511,6 +937,37 @@ private fun TabActions(state: TabsState, id: String, onDismiss: () -> Unit) {
             }
             ListRow("Add to new group", glyph = Glyphs.Grid, onClick = { naming = true })
             if (tab.groupId != null) ListRow("Remove from group", glyph = Glyphs.Close, onClick = { run { vm.setGroup(id, null) } })
+        }
+        if (vm.profilesSupported) {
+            val split = vm.splitState
+            val inPane = split?.paneOf(id)
+            if (split == null && !tab.isPrivate) {
+                ListRow("Open in split view", glyph = Glyphs.SplitSide, onClick = {
+                    run {
+                        vm.enterSplit(id, vm.splitPrefersSideBySide())
+                        scope.nav.back()
+                    }
+                })
+            }
+            if (split != null && inPane != null) {
+                ListRow("Send to other pane", glyph = Glyphs.SwapPanes, onClick = {
+                    run {
+                        vm.swapPanes()
+                        scope.nav.back()
+                    }
+                })
+            }
+        }
+        if (!tab.isPrivate && vm.profilesSupported) {
+            val current = profiles.firstOrNull { it.id == tab.profileId }
+                ?: profiles.firstOrNull { it.id.isEmpty() }
+            ListRow(
+                "Move to Profile",
+                glyph = Glyphs.Layers,
+                subtitle = current?.name,
+                value = "›",
+                onClick = { pickingProfile = true },
+            )
         }
         if (web) {
             GroupBreak(12.dp)
@@ -654,5 +1111,108 @@ private fun NameDialog(title: String, initial: String, onDismiss: () -> Unit, on
         onConfirm = { if (name.isNotBlank()) onSave(name.trim()) },
     ) {
         EvoTextField(name, { name = it }, "Group name")
+    }
+}
+
+private val MOVE_AVATAR_COLORS: List<Color> = listOf(
+    Color(0xFF7C6CF0), Color(0xFF30D158), Color(0xFFFF9F0A), Color(0xFF64D2FF),
+    Color(0xFFFF375F), Color(0xFFBF5AF2), Color(0xFF40C8E0), Color(0xFFFFD60A),
+)
+
+/** A profile's avatar tint, stable for its id+name (same recipe as the switchers). */
+private fun moveProfileColor(profile: ProfileInfo): Color {
+    val seed = (profile.id.ifEmpty { "personal" } + profile.name).hashCode()
+    return MOVE_AVATAR_COLORS[(seed and 0x7fffffff) % MOVE_AVATAR_COLORS.size]
+}
+
+/**
+ * The compact Liquid Glass profile switcher for moving a tab: the destination
+ * profiles with avatars and names, a checkmark on the tab's current profile.
+ * Picking one recreates the tab there with that profile's own cookies and
+ * storage — nothing (no cookies, no sign-in) is carried across.
+ */
+@Composable
+private fun MoveToProfileSheet(
+    tab: Tab,
+    profiles: List<ProfileInfo>,
+    onDismiss: () -> Unit,
+    onPick: (ProfileInfo) -> Unit,
+) {
+    val colors = Evo.colors
+    EvoSheet(UrlDisplay.titleOr(tab.title, tab.url), onDismiss) { dismiss ->
+        Column(
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+                .padding(horizontal = 12.dp, vertical = 4.dp),
+        ) {
+            Row(
+                Modifier.fillMaxWidth()
+                    .clickable(role = Role.Button, onClickLabel = "Back") { dismiss() }
+                    .semantics(mergeDescendants = true) { contentDescription = "Back to tab actions" }
+                    .padding(horizontal = 10.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                EvoIcon(Glyphs.Back, null, tint = colors.accent, size = 18.dp)
+                Spacer(Modifier.width(10.dp))
+                Text(
+                    "Move to Profile",
+                    style = Evo.type.headline,
+                    color = colors.text,
+                    maxLines = 1,
+                )
+            }
+            profiles.forEach { profile ->
+                val current = profile.id == tab.profileId
+                Row(
+                    Modifier.fillMaxWidth()
+                        .clickable(
+                            enabled = !current,
+                            role = Role.Button,
+                            onClickLabel = if (current) "${profile.name}, current profile" else "Move to ${profile.name}",
+                        ) { onPick(profile) }
+                        .semantics(mergeDescendants = true) {
+                            contentDescription = if (current) "${profile.name}, current profile"
+                                else "Move this tab to ${profile.name}"
+                        }
+                        .alpha(if (current) 0.55f else 1f)
+                        .padding(horizontal = 10.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        Modifier.size(40.dp).clip(CircleShape).background(moveProfileColor(profile)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            profile.name.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "?",
+                            style = Evo.type.body.copy(fontWeight = FontWeight.SemiBold),
+                            color = Color.White,
+                        )
+                    }
+                    Spacer(Modifier.width(14.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            profile.name,
+                            style = Evo.type.body,
+                            color = colors.text,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            if (current) "Current profile" else "Opens fresh here — sign-in not carried",
+                            style = Evo.type.caption,
+                            color = colors.textMuted,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    if (current) EvoIcon(Glyphs.Check, null, tint = colors.accent, size = 18.dp)
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "The tab keeps its page and title; its history here stays behind.",
+                style = Evo.type.caption,
+                color = colors.textMuted,
+                modifier = Modifier.padding(horizontal = 10.dp),
+            )
+            Spacer(Modifier.height(14.dp))
+        }
     }
 }

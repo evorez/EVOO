@@ -7,6 +7,9 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import `in`.evorez.browser.model.BrowserSettings
+import `in`.evorez.browser.model.PillPosition
+import `in`.evorez.browser.model.NEW_TOOLBAR_SHORTCUTS
+import `in`.evorez.browser.model.ToolbarShortcut
 import java.io.IOException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
@@ -22,6 +25,9 @@ class SettingsStore(context: Context) {
     private val store = context.applicationContext.settingsDataStore
     private val key = stringPreferencesKey("settings_json")
 
+    /** Where an unreadable saved document is preserved before being overwritten (EVO-11). */
+    private val backupKey = stringPreferencesKey("settings_json_corrupt_backup")
+
     val settings: Flow<BrowserSettings> = store.data
         .catch { if (it is IOException) emit(androidx.datastore.preferences.core.emptyPreferences()) else throw it }
         .map { decode(it[key]) }
@@ -31,7 +37,15 @@ class SettingsStore(context: Context) {
 
     suspend fun update(transform: (BrowserSettings) -> BrowserSettings) {
         store.edit { preferences ->
-            val updated = transform(decode(preferences[key]))
+            // EVO-11: never silently destroy an unreadable saved document.
+            // Preserve it once under the backup key before this save
+            // overwrites it, so corrupt settings stay recoverable instead
+            // of vanishing into defaults without a trace.
+            val raw = preferences[key]
+            if (raw != null && preferences[backupKey] == null && decodeOrNull(raw) == null) {
+                preferences[backupKey] = raw
+            }
+            val updated = transform(decode(raw))
             preferences[key] = json.encodeToString(BrowserSettings.serializer(), updated)
         }
     }
@@ -44,7 +58,51 @@ class SettingsStore(context: Context) {
             encodeDefaults = true
         }
 
-        fun decode(text: String?): BrowserSettings =
-            text?.let { runCatching { json.decodeFromString(BrowserSettings.serializer(), it) }.getOrNull() } ?: BrowserSettings()
+        fun decode(text: String?): BrowserSettings = decodeOrNull(text) ?: BrowserSettings()
+
+        /**
+         * The migrated settings in [text], or null when nothing is saved or
+         * the saved document cannot be read. Keeping the two apart lets the
+         * store preserve a corrupt document instead of overwriting it (EVO-11).
+         */
+        fun decodeOrNull(text: String?): BrowserSettings? {
+            if (text == null) return null
+            val decoded = runCatching { json.decodeFromString(BrowserSettings.serializer(), text) }.getOrNull()
+                ?: return null
+            // Enabled filter lists are kept as saved: the catalog lists live in the
+            // blocker module, which this store cannot see, and filtering here would
+            // strip them on every read (toggles in Settings flipped straight back
+            // off). Ids of retired lists are harmless — compiling and downloading
+            // only ever look up catalog and custom lists.
+            val cleaned = decoded
+            // Installs saved before the fuller Toolbar menu never chose its new entries;
+            // show them once, keeping the choices they already made. Persisted on next save.
+            var result = cleaned
+            if (!result.toolbarShortcutsV2) {
+                result = result.copy(
+                    toolbarShortcuts = result.toolbarShortcuts + NEW_TOOLBAR_SHORTCUTS,
+                    toolbarShortcutsV2 = true,
+                )
+            }
+            if (!result.toolbarShortcutsV3) {
+                result = result.copy(
+                    toolbarShortcuts = result.toolbarShortcuts + ToolbarShortcut.FULLSCREEN,
+                    toolbarShortcutsV3 = true,
+                )
+            }
+            // EVO-09: free address-bar positioning is gone; dock installs
+            // saved with the bar floating mid-screen at the bottom. The
+            // normalized value persists on the next save.
+            result.savedAddressBar?.takeIf { it.position == PillPosition.FREE }?.let { saved ->
+                result = result.copy(savedAddressBar = saved.copy(position = PillPosition.BOTTOM))
+            }
+            if (!result.toolbarShortcutsV4) {
+                result = result.copy(
+                    toolbarShortcuts = result.toolbarShortcuts + ToolbarShortcut.SPLIT_VIEW,
+                    toolbarShortcutsV4 = true,
+                )
+            }
+            return result
+        }
     }
 }

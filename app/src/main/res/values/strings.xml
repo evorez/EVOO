@@ -1,4 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">EVO Browser</string>
+    <string name="app_name">Evo</string>
+    <string name="widget_name">EVO</string>
+    <string name="widget_description">Search with EVO and open new or private tabs</string>
+    <string name="widget_search_hint">Search EVO</string>
+    <string name="widget_new_tab">New tab</string>
+    <string name="widget_private">Private tab</string>
+    <string name="widget_open_evo">Open EVO</string>
 </resources>

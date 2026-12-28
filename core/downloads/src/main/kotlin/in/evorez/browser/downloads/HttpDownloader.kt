@@ -24,6 +24,9 @@ data class TransferRequest(
 
 data class ResponseInfo(val totalBytes: Long, val mimeType: String?, val validator: String?, val resumedFrom: Long)
 
+/** Total size and validator, when the server answers Range requests with a 206. */
+data class RangeProbe(val totalBytes: Long, val validator: String?)
+
 sealed interface TransferResult {
     data class Completed(val bytes: Long) : TransferResult
     data class Cancelled(val bytes: Long) : TransferResult
@@ -49,7 +52,7 @@ class HttpDownloader(
         var connection: HttpURLConnection? = null
         return try {
             val resumeFrom = if (request.validator != null) sink.existingLength() else 0L
-            val opened = connect(request, resumeFrom)
+            val opened = connect(request, if (resumeFrom > 0) "bytes=$resumeFrom-" else null, request.validator.takeIf { resumeFrom > 0 })
             connection = opened
             val code = opened.responseCode
             val contentRange = opened.getHeaderField("Content-Range")
@@ -98,7 +101,83 @@ class HttpDownloader(
         }
     }
 
-    private fun connect(request: TransferRequest, resumeFrom: Long): HttpURLConnection {
+    /**
+     * The total size and validator when the server honours Range requests with a
+     * 206 response, else null — chunked downloading then falls back to one stream.
+     */
+    fun probeRanges(request: TransferRequest): RangeProbe? {
+        var connection: HttpURLConnection? = null
+        return try {
+            val opened = connect(request, "bytes=0-0", null)
+            connection = opened
+            if (opened.responseCode != HttpURLConnection.HTTP_PARTIAL) return null
+            val total = opened.getHeaderField("Content-Range")?.substringAfterLast('/')?.toLongOrNull() ?: -1L
+            if (total <= 0) return null
+            val validator = opened.getHeaderField("ETag")?.takeUnless { it.startsWith("W/") } ?: opened.getHeaderField("Last-Modified")
+            RangeProbe(total, validator)
+        } catch (e: IOException) {
+            null
+        } catch (e: SecurityException) {
+            null
+        } finally {
+            connection?.disconnect()
+        }
+    }
+
+    /**
+     * Downloads one byte range into [sink] (its own part file), resuming within the
+     * range from whatever the sink already holds. [onProgress] reports the chunk's
+     * total stored bytes, including bytes from an earlier attempt.
+     */
+    fun downloadRange(
+        request: TransferRequest,
+        sink: DownloadSink,
+        start: Long,
+        endInclusive: Long,
+        isCancelled: () -> Boolean,
+        onProgress: (bytesInChunk: Long) -> Unit = {},
+    ): TransferResult {
+        val chunkSize = endInclusive - start + 1
+        var received = sink.existingLength().coerceIn(0L, chunkSize)
+        if (received == chunkSize) return TransferResult.Completed(received)
+        var connection: HttpURLConnection? = null
+        return try {
+            val opened = connect(request, "bytes=${start + received}-$endInclusive", request.validator)
+            connection = opened
+            if (opened.responseCode != HttpURLConnection.HTTP_PARTIAL) {
+                return TransferResult.Failed("Server returned HTTP ${opened.responseCode}", received)
+            }
+            val rangeStart = opened.getHeaderField("Content-Range")?.substringAfter("bytes ", "")?.substringBefore('-')?.toLongOrNull()
+            if (rangeStart != start + received) {
+                return TransferResult.Failed("The server answered at the wrong position", received)
+            }
+            onProgress(received)
+            opened.inputStream.use { input ->
+                sink.open(received > 0).use { output ->
+                    val buffer = ByteArray(64 * 1024)
+                    while (true) {
+                        if (isCancelled()) return TransferResult.Cancelled(received)
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        output.write(buffer, 0, count)
+                        received += count
+                        onProgress(received)
+                    }
+                    output.flush()
+                }
+            }
+            if (received < chunkSize) TransferResult.Failed("The connection ended early", received)
+            else TransferResult.Completed(received)
+        } catch (e: IOException) {
+            if (isCancelled()) TransferResult.Cancelled(received) else TransferResult.Failed(e.message ?: "Network error", received)
+        } catch (e: SecurityException) {
+            TransferResult.Failed(e.message ?: "Not permitted", received)
+        } finally {
+            connection?.disconnect()
+        }
+    }
+
+    private fun connect(request: TransferRequest, range: String?, ifRange: String?): HttpURLConnection {
         var url = URL(request.url)
         repeat(MAX_REDIRECTS) {
             if (url.protocol != "http" && url.protocol != "https") throw IOException("Unsupported link type: ${url.protocol}")
@@ -110,9 +189,9 @@ class HttpDownloader(
             connection.setRequestProperty("Accept-Encoding", "identity")
             request.referrer?.let { connection.setRequestProperty("Referer", originAwareReferrer(it, url)) }
             cookies(url.toString())?.let { connection.setRequestProperty("Cookie", it) }
-            if (resumeFrom > 0) {
-                connection.setRequestProperty("Range", "bytes=$resumeFrom-")
-                connection.setRequestProperty("If-Range", request.validator)
+            if (range != null) {
+                connection.setRequestProperty("Range", range)
+                ifRange?.let { connection.setRequestProperty("If-Range", it) }
             }
             val code = connection.responseCode
             if (code !in REDIRECTS) return connection

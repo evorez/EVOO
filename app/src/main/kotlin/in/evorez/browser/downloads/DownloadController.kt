@@ -10,6 +10,7 @@ import android.os.Build
 import android.util.Base64
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
+import androidx.core.net.toUri
 import dagger.Lazy
 import dagger.hilt.android.qualifiers.ApplicationContext
 import `in`.evorez.browser.EvoApplication
@@ -24,15 +25,21 @@ import `in`.evorez.browser.engine.ProfileKind
 import `in`.evorez.browser.engine.webview.WebViewEngine
 import `in`.evorez.browser.model.DownloadRecord
 import `in`.evorez.browser.model.DownloadStatus
+import java.io.File
+import java.io.FileInputStream
 import java.io.IOException
 import java.net.URLDecoder
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -43,7 +50,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 
 data class Transfer(val bytes: Long, val total: Long, val bytesPerSecond: Long)
 
@@ -63,12 +69,20 @@ class DownloadController @Inject constructor(
     private enum class Stop { PAUSE, CANCEL }
 
     private val executor = Executors.newFixedThreadPool(3)
+    private val chunkExecutor = Executors.newFixedThreadPool(8)
+    /** Part-file locations by chunk index, for one record each; in-memory only. */
+    private val chunkParts = ConcurrentHashMap<String, ConcurrentHashMap<Int, String>>()
 
     /** Writes the first record of each transfer, so queued downloads are listed immediately. */
     private val recordWriter = Executors.newSingleThreadExecutor()
+    /** Serialized record writes: ordered like the old blocking saves, but never blocking a worker. */
+    private val writerDispatcher = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
+    private val writerScope = CoroutineScope(SupervisorJob() + writerDispatcher)
     private val stops = ConcurrentHashMap<String, AtomicReference<Stop?>>()
     private val privateRecords = MutableStateFlow<List<DownloadRecord>>(emptyList())
     private val privateIds: MutableSet<String> = ConcurrentHashMap.newKeySet()
+    /** Ids the user removed; a late progress persist must not resurrect them. */
+    private val removedIds: MutableSet<String> = ConcurrentHashMap.newKeySet()
     private val sessionEnded: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
     private val mutableProgress = MutableStateFlow<Map<String, Transfer>>(emptyMap())
@@ -142,7 +156,8 @@ class DownloadController @Inject constructor(
                 )
             }.getOrElse { record.copy(status = DownloadStatus.FAILED, error = it.message) }
             persist(result)
-            if (result.status == DownloadStatus.COMPLETED) notifyDone(result) else mutableMessages.tryEmit("Could not save $fileName")
+            // Failures show in the island's failed state; the toast is gone.
+            if (result.status == DownloadStatus.COMPLETED) notifyDone(result)
         }
     }
 
@@ -181,12 +196,20 @@ class DownloadController @Inject constructor(
     }
 
     fun remove(record: DownloadRecord, deleteFile: Boolean) {
+        removedIds.add(record.id)
         stops[record.id]?.set(Stop.CANCEL)
         executor.execute {
             if (deleteFile) record.targetUri?.let { DownloadTargets.existing(context, it, record.fileName)?.delete() }
+            deleteParts(record)
+            chunkParts.remove(record.id)
             if (privateIds.remove(record.id)) privateRecords.update { list -> list.filterNot { it.id == record.id } }
-            else runBlocking { repository.delete(record.id) }
+            else writerScope.launch { repository.delete(record.id) }
         }
+    }
+
+    /** Removes several records at once (clear-all and delete-selected in Downloads). */
+    fun removeAll(records: List<DownloadRecord>, deleteFile: Boolean) {
+        records.forEach { remove(it, deleteFile) }
     }
 
     /**
@@ -199,9 +222,6 @@ class DownloadController @Inject constructor(
     }
 
     fun isPrivate(record: DownloadRecord) = record.id in privateIds
-
-    /** A private tab's file name isn't announced: it may finish long after that tab was left. */
-    private fun announcedName(record: DownloadRecord) = if (isPrivate(record)) "a private file" else record.fileName
 
     fun openIntent(record: DownloadRecord): Intent? {
         val location = record.targetUri ?: return null
@@ -224,7 +244,7 @@ class DownloadController @Inject constructor(
         stops[initial.id] = stop
         mutableActive.value = stops.size
         // Cookie access for the private profile has to be obtained on the main thread.
-        val cookies = engine.get().cookieSource(if (initial.id in privateIds) ProfileKind.PRIVATE else ProfileKind.NORMAL)
+        val cookies = engine.get().cookieSource(if (initial.id in privateIds) ProfileKind.Private else ProfileKind.Normal)
         DownloadService.start(context)
         recordWriter.execute {
             persist(initial.copy(status = DownloadStatus.QUEUED, error = null))
@@ -246,6 +266,18 @@ class DownloadController @Inject constructor(
             persist(initial.copy(status = if (stop.get() == Stop.CANCEL) DownloadStatus.CANCELLED else DownloadStatus.PAUSED))
             return
         }
+        if (settings.value.fastDownloads && initial.url.startsWith("http")) {
+            val request = TransferRequest(initial.url, initial.userAgent, initial.referrer, initial.validator)
+            val probe = runCatching { HttpDownloader(cookies = cookies, opener = dns::open).probeRanges(request) }.getOrNull()
+            if (probe != null && probe.totalBytes >= CHUNK_MIN_BYTES) {
+                transferChunked(initial, stop, cookies, probe)
+                return
+            }
+        }
+        transferStream(initial, stop, cookies)
+    }
+
+    private fun transferStream(initial: DownloadRecord, stop: AtomicReference<Stop?>, cookies: (String) -> String?) {
         var record = initial
         val target = try {
             record.targetUri?.let { DownloadTargets.existing(context, it, record.fileName) }
@@ -302,21 +334,173 @@ class DownloadController @Inject constructor(
         }
     }
 
+    /**
+     * 2X mode: the file is split into [CHUNKS] byte ranges fetched in parallel into
+     * part files beside the pre-created destination, then merged into it. Pausing
+     * keeps the parts for a same-session resume; cancelling deletes them.
+     */
+    private fun transferChunked(
+        initial: DownloadRecord,
+        stop: AtomicReference<Stop?>,
+        cookies: (String) -> String?,
+        probe: RangeProbe,
+    ) {
+        var record = initial
+        val total = probe.totalBytes
+        // The file changed since the parts were fetched: start over clean.
+        if (record.validator != null && probe.validator != null && record.validator != probe.validator) {
+            deleteParts(record)
+            chunkParts.remove(record.id)
+            record.targetUri?.let { runCatching { DownloadTargets.existing(context, it, record.fileName)?.delete() } }
+            record = record.copy(targetUri = null, validator = null, receivedBytes = 0)
+        }
+        val finalTarget = try {
+            record.targetUri?.let { DownloadTargets.existing(context, it, record.fileName) }
+                ?: DownloadTargets.create(context, settings.value.downloadTreeUri, record.fileName, record.mimeType)
+        } catch (e: IOException) {
+            fail(record, e.message ?: "Cannot create the file")
+            return
+        } catch (e: SecurityException) {
+            fail(record, "Permission to write the file was lost")
+            return
+        }
+        if (finalTarget == null) {
+            fail(record, "Cannot create the file")
+            return
+        }
+        record = record.copy(
+            targetUri = finalTarget.location,
+            fileName = finalTarget.name,
+            validator = probe.validator ?: record.validator,
+            totalBytes = total,
+            status = DownloadStatus.RUNNING,
+            error = null,
+        )
+        persist(record)
+
+        val chunkSize = (total + CHUNKS - 1) / CHUNKS
+        val current = Array(CHUNKS) { AtomicLong(0) }
+        val failure = AtomicReference<String?>(null)
+        val latch = CountDownLatch(CHUNKS)
+        val meter = SpeedMeter()
+        val progressLock = Any()
+        var lastShown = 0L
+        var lastSaved = 0L
+        fun aggregate(): Long = current.sumOf { it.get() }
+
+        for (index in 0 until CHUNKS) {
+            val start = index * chunkSize
+            val end = minOf(start + chunkSize, total) - 1
+            if (start > end) {
+                latch.countDown()
+                continue
+            }
+            chunkExecutor.execute {
+                try {
+                    val knownLocation = chunkParts[record.id]?.get(index)
+                    val part = knownLocation?.let { DownloadTargets.existing(context, it, partName(record.fileName, index)) }
+                        ?: DownloadTargets.create(context, settings.value.downloadTreeUri, partName(record.fileName, index), record.mimeType)
+                            .also { created ->
+                                chunkParts.computeIfAbsent(record.id) { ConcurrentHashMap() }[index] = created.location
+                            }
+                    current[index].set(part.existingLength().coerceIn(0, end - start + 1))
+                    val request = TransferRequest(record.url, record.userAgent, record.referrer, probe.validator)
+                    val result = HttpDownloader(cookies = cookies, opener = dns::open).downloadRange(
+                        request, part, start, end,
+                        isCancelled = { stop.get() != null || failure.get() != null },
+                        onProgress = { bytes ->
+                            current[index].set(bytes)
+                            val now = System.currentTimeMillis()
+                            synchronized(progressLock) {
+                                if (now - lastShown >= 400) {
+                                    lastShown = now
+                                    val received = aggregate()
+                                    val speed = meter.sample(now, received)
+                                    mutableProgress.update { it + (record.id to Transfer(received, total, speed)) }
+                                }
+                                if (now - lastSaved >= 3_000) {
+                                    lastSaved = now
+                                    persist(record.copy(receivedBytes = aggregate()))
+                                }
+                            }
+                        },
+                    )
+                    if (result is TransferResult.Failed) failure.compareAndSet(null, result.reason)
+                } catch (e: Exception) {
+                    failure.compareAndSet(null, e.message ?: "Network error")
+                } finally {
+                    latch.countDown()
+                }
+            }
+        }
+        latch.await()
+        val received = aggregate()
+        val failureError = failure.get()
+        when {
+            stop.get() == Stop.CANCEL -> {
+                deleteParts(record)
+                chunkParts.remove(record.id)
+                runCatching { finalTarget.delete() }
+                persist(record.copy(status = DownloadStatus.CANCELLED, targetUri = null, receivedBytes = 0))
+            }
+            failureError != null -> fail(record.copy(receivedBytes = received), failureError)
+            stop.get() == Stop.PAUSE -> persist(record.copy(status = DownloadStatus.PAUSED, receivedBytes = received))
+            else -> {
+                try {
+                    mergeParts(record, finalTarget)
+                    deleteParts(record)
+                    chunkParts.remove(record.id)
+                    val done = record.copy(status = DownloadStatus.COMPLETED, receivedBytes = total, totalBytes = total)
+                    persist(done)
+                    notifyDone(done)
+                } catch (e: Exception) {
+                    fail(record.copy(receivedBytes = received), e.message ?: "Could not finish the file")
+                }
+            }
+        }
+    }
+
+    private fun partName(fileName: String, index: Int): String = "$fileName.part$index"
+
+    private fun mergeParts(record: DownloadRecord, target: DownloadTarget) {
+        val parts = chunkParts[record.id]
+        target.open(false).use { output ->
+            for (index in 0 until CHUNKS) {
+                val location = parts?.get(index) ?: continue
+                val uri = location.toUri()
+                val input = if (uri.scheme == "file") FileInputStream(File(requireNotNull(uri.path)))
+                else context.contentResolver.openInputStream(uri) ?: throw IOException("Cannot read a part file")
+                input.use { it.copyTo(output) }
+            }
+        }
+        target.finish()
+    }
+
+    private fun deleteParts(record: DownloadRecord) {
+        chunkParts[record.id]?.values?.forEach { location ->
+            runCatching { DownloadTargets.existing(context, location, record.fileName)?.delete() }
+        }
+    }
+
     private fun fail(record: DownloadRecord, reason: String) {
+        // The island carries the failure (record.error); no toast duplicate.
         persist(record.copy(status = DownloadStatus.FAILED, error = reason))
-        mutableMessages.tryEmit("${announcedName(record)}: $reason")
     }
 
     private fun persist(record: DownloadRecord) {
+        if (record.id in removedIds) return
         if (record.id in privateIds) {
             privateRecords.update { list -> listOf(record) + list.filterNot { it.id == record.id } }
         } else {
-            runBlocking { repository.save(record) }
+            writerScope.launch {
+                if (record.id !in removedIds) repository.save(record)
+            }
         }
     }
 
     private fun notifyDone(record: DownloadRecord) {
-        mutableMessages.tryEmit("Downloaded ${announcedName(record)}")
+        // Completion shows in the island; the system notification still covers
+        // downloads that finish while EVO is in the background.
         val manager = context.getSystemService(NotificationManager::class.java)
         val open = Intent(context, MainActivity::class.java).setAction(MainActivity.ACTION_SHOW_DOWNLOADS)
         val pending = PendingIntent.getActivity(context, record.id.hashCode(), open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
@@ -342,4 +526,9 @@ class DownloadController @Inject constructor(
         if (header.endsWith(";base64", ignoreCase = true)) Base64.decode(body, Base64.DEFAULT)
         else URLDecoder.decode(body.replace("+", "%2B"), "ISO-8859-1").toByteArray(Charsets.ISO_8859_1)
     }.getOrNull()
+
+    private companion object {
+        const val CHUNKS = 4
+        const val CHUNK_MIN_BYTES = 4L * 1024 * 1024
+    }
 }

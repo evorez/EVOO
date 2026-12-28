@@ -248,7 +248,7 @@ fun ListRow(
             )
             .alpha(if (enabled) 1f else 0.4f)
             .defaultMinSize(minHeight = 52.dp)
-            .padding(horizontal = ROW_PADDING, vertical = 10.dp),
+            .padding(horizontal = ROW_PADDING, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (leading != null) {
@@ -287,6 +287,7 @@ fun CheckRow(
     onSelect: () -> Unit,
     modifier: Modifier = Modifier,
     subtitle: String? = null,
+    value: String? = null,
     enabled: Boolean = true,
     glyph: Glyph? = null,
     actions: @Composable (RowScope.() -> Unit)? = null,
@@ -298,6 +299,7 @@ fun CheckRow(
             role = Role.RadioButton
         },
         subtitle = subtitle,
+        value = value,
         glyph = glyph,
         enabled = enabled,
         onClick = onSelect,
@@ -622,6 +624,8 @@ fun ScreenScaffold(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
     actions: @Composable (RowScope.() -> Unit)? = null,
+    /** Extra buttons beside Back, at the start of the header (e.g. a search toggle). */
+    leadingActions: @Composable (RowScope.() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val state = remember { TitleState() }
@@ -648,7 +652,10 @@ fun ScreenScaffold(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            BarButton(Glyphs.Back, "Back", onBack, Modifier.align(Alignment.CenterStart))
+            Row(Modifier.align(Alignment.CenterStart), verticalAlignment = Alignment.CenterVertically) {
+                BarButton(Glyphs.Back, "Back", onBack)
+                if (leadingActions != null) leadingActions()
+            }
             if (actions != null) {
                 Row(
                     Modifier.align(Alignment.CenterEnd).barPiece().defaultMinSize(minHeight = 44.dp),

@@ -48,15 +48,15 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-/** What a finger on the toolbar does, continuously while it moves and when it lifts. */
-interface ToolbarSwipe {
+/** What a finger on the addressBar does, continuously while it moves and when it lifts. */
+interface AddressBarSwipe {
     /** [x] and [y] are the total displacement since the drag began, in pixels. */
     fun onDrag(x: Float, y: Float)
     fun onRelease(x: Float, y: Float, velocityX: Float, velocityY: Float)
     fun onCancel()
 }
 
-/** A panel that dragging away from the toolbar's edge pulls open. */
+/** A panel that dragging away from the addressBar's edge pulls open. */
 internal interface PanelDrag {
     /** [fraction] of the way open, from 0 to 1. */
     fun drag(fraction: Float)
@@ -69,12 +69,12 @@ internal interface PanelDrag {
 internal class SwipeConfig(
     val tabsState: () -> TabsState,
     val swipeTabs: Boolean,
-    /** Swiping away from the toolbar's edge leads to all tabs. */
+    /** Swiping away from the addressBar's edge leads to all tabs. */
     val swipeUp: Boolean,
-    /** Swiping towards the edge tucks the toolbar away. */
+    /** Swiping towards the edge tucks the addressBar away. */
     val swipeDown: Boolean,
     val haptics: Boolean,
-    /** -1 with the toolbar at the bottom, so away from its edge is up; 1 with it at the top. */
+    /** -1 with the addressBar at the bottom, so away from its edge is up; 1 with it at the top. */
     val awayFromEdge: Int,
     /** Above 1 needs shorter swipes. */
     val sensitivity: Float,
@@ -86,9 +86,9 @@ internal class SwipeConfig(
 )
 
 /**
- * Finger-tracked tab switching: the page follows the toolbar swipe with the neighbouring
+ * Finger-tracked tab switching: the page follows the addressBar swipe with the neighbouring
  * tab's preview beside it, and a release settles with a velocity-aware spring. Dragging
- * away from the toolbar's edge opens the page panel, or lifts the page towards the tab
+ * away from the addressBar's edge opens the page panel, or lifts the page towards the tab
  * overview.
  */
 @Stable
@@ -96,7 +96,7 @@ internal class TabSwipe(
     private val scope: CoroutineScope,
     private val density: Density,
     private val haptic: HapticFeedback,
-) : ToolbarSwipe {
+) : AddressBarSwipe {
     lateinit var config: SwipeConfig
     var motion by mutableStateOf<EvoMotion?>(null)
 
@@ -208,7 +208,8 @@ internal class TabSwipe(
     private fun neighbourFor(x: Float): Tab? = if (x == 0f) null else config.tabsState().neighbour(if (x < 0) 1 else -1)
 
     private fun settleHorizontal(target: Float, velocity: Float) {
-        val spec = motion?.spatial(0.5f) ?: return
+        val currentMotion = motion ?: return
+        val spec = currentMotion.spatial(0.5f)
         settling?.cancel()
         val direction = if (target == 0f) null else if (target < 0) 1 else -1
         pending = direction
@@ -225,7 +226,7 @@ internal class TabSwipe(
             if (handoff != null) {
                 // The new page needs a frame or two before it can replace its preview.
                 delay(120)
-                animate(1f, 0f, animationSpec = motion!!.effects()) { value, _ -> handoffAlpha = value }
+                animate(1f, 0f, animationSpec = currentMotion.effects()) { value, _ -> handoffAlpha = value }
                 handoff = null
             }
         }

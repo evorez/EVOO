@@ -15,7 +15,7 @@ class CustomAccentTest {
 
     @Test
     fun aLegibleColourIsUsedAsItIs() {
-        assertEquals(Color(0xFF2560D8), themed(ThemeId.PORCELAIN, Color(0xFF2560D8)).accent)
+        assertEquals(Color(0xFF2560D8), themed(ThemeId.LIGHT, Color(0xFF2560D8)).accent)
         assertEquals(Color(0xFF82AAFF), themed(ThemeId.OBSIDIAN, Color(0xFF82AAFF)).accent)
     }
 

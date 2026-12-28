@@ -6,7 +6,6 @@ import android.app.Application
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
-import android.os.Handler
 import android.os.Looper
 import android.util.Base64
 import android.view.View
@@ -22,9 +21,13 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import `in`.evorez.browser.AppContainer
 import `in`.evorez.browser.blocker.BlockCategory
+import `in`.evorez.browser.blocker.ResourceTypes
+import `in`.evorez.browser.blocker.RequestTypes
 import `in`.evorez.browser.blocking.Cosmetics
 import `in`.evorez.browser.blocking.PageContext
+import `in`.evorez.browser.blocking.RequestDiagnostics
 import `in`.evorez.browser.blocking.RequestFilter
+import `in`.evorez.browser.privacy.PublicSuffixList
 import `in`.evorez.browser.dns.EncryptedDns
 import `in`.evorez.browser.downloads.DangerousFiles
 import `in`.evorez.browser.downloads.FileNames
@@ -42,6 +45,7 @@ import `in`.evorez.browser.engine.PageErrorKind
 import `in`.evorez.browser.engine.PageState
 import `in`.evorez.browser.engine.PermissionPrompt
 import `in`.evorez.browser.engine.ProfileKind
+import `in`.evorez.browser.model.ProfileInfo
 import `in`.evorez.browser.engine.ResourceRequest
 import `in`.evorez.browser.engine.SessionConfig
 import `in`.evorez.browser.engine.SessionDelegate
@@ -53,6 +57,7 @@ import `in`.evorez.browser.model.HttpsMode
 import `in`.evorez.browser.model.MAX_TABS
 import `in`.evorez.browser.model.PermissionDecision
 import `in`.evorez.browser.model.SiteSettings
+import `in`.evorez.browser.model.ThemeId
 import `in`.evorez.browser.model.UserAgentProfile
 import `in`.evorez.browser.model.hostOf
 import `in`.evorez.browser.navigation.ExternalSchemes
@@ -69,11 +74,19 @@ import `in`.evorez.browser.privacy.TrackingParams
 import `in`.evorez.browser.privacy.UpgradeTracker
 import `in`.evorez.browser.reader.ArticleExtractor
 import `in`.evorez.browser.tabs.LiveSession
+import `in`.evorez.browser.tabs.SplitOrientation
+import `in`.evorez.browser.tabs.SplitPaneId
+import `in`.evorez.browser.tabs.SplitPolicy
+import `in`.evorez.browser.tabs.SplitState
 import `in`.evorez.browser.tabs.SuspensionPolicy
 import `in`.evorez.browser.tabs.Tab
 import `in`.evorez.browser.tabs.TabGroup
 import `in`.evorez.browser.tabs.TabReducer
+import `in`.evorez.browser.tabs.ProfileTabs
 import `in`.evorez.browser.tabs.TabsState
+import `in`.evorez.browser.wallet.WalletManager
+import `in`.evorez.browser.wallet.WalletProviderScript
+import `in`.evorez.browser.wallet.walletSuffixForTab
 import java.time.LocalDate
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
@@ -124,12 +137,73 @@ class BrowserViewModel @Inject constructor(
     private val container: AppContainer,
 ) : AndroidViewModel(application), SessionDelegate {
     val engine = container.engine
+    private val walletContext: Application = application
+    // ---- Per-profile wallets (Phase 13 isolation) ----
+    // Each browser profile gets its own WalletManager and storage partition:
+    // vault file, prefs (hosts, accounts, tokens, history, settings) and the
+    // pending-request list are all partition-scoped. Normal keeps the legacy
+    // partition (suffix ""), so pre-isolation wallets are preserved in place
+    // and never assigned to a named profile. Private tabs get no wallet.
+    private val walletsBySuffix = mutableMapOf<String, WalletManager>()
+
+    private fun walletForSuffix(suffix: String): WalletManager =
+        synchronized(walletsBySuffix) {
+            walletsBySuffix.getOrPut(suffix) {
+                WalletManager(walletContext, container.scope, suffix)
+            }
+        }
+
+    fun walletForTab(tab: Tab): WalletManager? =
+        walletSuffixForTab(tab.profileId, tab.isPrivate, profilesSupported)
+            ?.let { walletForSuffix(it) }
+
+    /**
+     * The built-in EVM wallet (Brave-style) of the currently selected tab's
+     * profile: keys stay on-device, sites only ever ask. Settings and the
+     * approval sheet read this, so they always act on the profile the user
+     * is browsing in. Null when that profile has no wallet — private tabs,
+     * or named profiles on engines without profile stores (fail closed:
+     * never another profile's vault).
+     */
+    val wallet: WalletManager?
+        get() {
+            val selected = mutableTabs.value.selected
+            val suffix = if (selected != null) {
+                walletSuffixForTab(selected.profileId, selected.isPrivate, profilesSupported)
+            } else {
+                walletSuffixForTab(activeProfileId(), isPrivate = false, profilesSupported)
+            }
+            return suffix?.let { walletForSuffix(it) }
+        }
+
+    /** Why the active profile has no wallet (Settings copy); null when it has one. */
+    fun walletUnavailableMessage(): String? {
+        val selected = mutableTabs.value.selected
+        val profileId = selected?.profileId ?: activeProfileId()
+        val isPrivate = selected?.isPrivate ?: false
+        return when {
+            walletSuffixForTab(profileId, isPrivate, profilesSupported) != null -> null
+            isPrivate -> "Private tabs never get a wallet. " +
+                "Switch to a regular tab to use Evo Wallet."
+            else -> "This device's browser engine doesn't support separate profile " +
+                "stores, so EVO won't share another profile's wallet here. " +
+                "Switch to the main profile to use its wallet."
+        }
+    }
+
+    private fun invalidateWalletSession(session: EngineSession) {
+        val managers = synchronized(walletsBySuffix) { walletsBySuffix.values.toList() }
+        managers.forEach { it.invalidateSession(session) }
+    }
     private val files = SessionFiles(application)
     private val omnibox = Omnibox()
     private val filter = RequestFilter({ container.blocker.engine.value })
+
+    init {
+        RequestDiagnostics.init(getApplication())
+    }
     private val cosmetics = Cosmetics()
     private val upgrades = UpgradeTracker()
-    private val handler = Handler(Looper.getMainLooper())
 
     private val mutableTabs = MutableStateFlow(TabsState())
     val tabs: StateFlow<TabsState> = mutableTabs.asStateFlow()
@@ -144,6 +218,30 @@ class BrowserViewModel @Inject constructor(
 
     private val mutableSession = MutableStateFlow<EngineSession?>(null)
     val session: StateFlow<EngineSession?> = mutableSession.asStateFlow()
+
+    /** The session of the split browser's inactive pane, hosted beside the active one. */
+    private val mutableSecondarySession = MutableStateFlow<EngineSession?>(null)
+    val secondarySession: StateFlow<EngineSession?> = mutableSecondarySession.asStateFlow()
+
+    /**
+     * Both split-pane sessions as ONE value. Publishing the primary and the
+     * secondary through two flows let a recomposition run while both panes
+     * still pointed at the same session (activate sets the primary first),
+     * so one WebView was hosted by two panes at once — the split browser
+     * could freeze or crash when a pane (e.g. its profile chip) was tapped.
+     * The split UI reads only this pair, which is published complete.
+     */
+    private val mutableSplitSessions = MutableStateFlow<Pair<EngineSession?, EngineSession?>>(null to null)
+    val splitSessions: StateFlow<Pair<EngineSession?, EngineSession?>> = mutableSplitSessions.asStateFlow()
+
+    private fun publishSplitSessions() {
+        mutableSplitSessions.value = mutableSession.value to mutableSecondarySession.value
+    }
+
+    /** The two split panes, or null while the browser is single-pane. */
+    val split: StateFlow<SplitState?> = mutableTabs
+        .map { it.split }.distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
     val page: StateFlow<PageState> = mutableSession.flatMapLatest { it?.state ?: flowOf(PageState()) }
         .stateIn(viewModelScope, SharingStarted.Eagerly, PageState())
 
@@ -151,26 +249,39 @@ class BrowserViewModel @Inject constructor(
     val blockedTick = MutableStateFlow(0)
 
     val thumbnails = mutableStateMapOf<String, Bitmap>()
+    private var lastThumbnailAt = 0L
     val prompts = mutableStateListOf<Prompt>()
     var message by mutableStateOf<UiMessage?>(null)
+
     var fullscreen by mutableStateOf<Fullscreen?>(null)
         private set
 
-    /** How far the toolbar has tucked away: 0 is fully shown, 1 the reading state. */
+    /** How far the addressBar has tucked away: 0 is fully shown, 1 the reading state. */
     var toolbarCollapse by mutableFloatStateOf(0f)
         private set
 
     /** Whether [toolbarCollapse] is following the finger, rather than a state to animate to. */
     var toolbarTracking by mutableStateOf(false)
         private set
-    private val collapsedState = derivedStateOf { toolbarCollapse >= 0.5f }
+
+    /**
+     * Bumps on every reveal-direction scroll (the page scrolling back up),
+     * even when the bar is already fully shown and [toolbarCollapse] cannot
+     * move. Fullscreen mode watches this to lock a tapped-open bar open.
+     */
+    var toolbarRevealTick by mutableStateOf(0)
+        private set
+    private val collapsedState = derivedStateOf { GesturePolicy.settlesCollapsed(toolbarCollapse) }
     var toolbarCollapsed: Boolean
         get() = collapsedState.value
         set(value) = settleToolbar(value)
     private var settleJob: Job? = null
 
-    /** The toolbar has shrunk to a dot, and stays one until it is opened again. */
+    /** The addressBar has shrunk to a dot, and stays one until it is opened again. */
     var toolbarMinimized by mutableStateOf(false)
+
+    /** The home-screen widget asked for the search editor; consumed by the browser screen. */
+    var searchFocusRequested by mutableStateOf(false)
 
     /** What pages are asked to draw at, set by the activity from the display it is on. */
     var frameRate: Float? = null
@@ -202,6 +313,51 @@ class BrowserViewModel @Inject constructor(
     private val httpsFallbacks = HashMap<String, String>()
     private val httpAllowedHosts = HashSet<String>()
     private val popupOpeners = HashMap<EngineSession, String>()
+
+    private val navigationPolicy by lazy {
+        NavigationPolicy<EngineSession>(
+            pages = pages,
+            ownErrors = ownErrors,
+            httpAllowedHosts = httpAllowedHosts,
+            popupOpeners = popupOpeners,
+            tabIds = tabIds,
+            tabFor = ::tabFor,
+            prepare = ::prepare,
+            policyFor = ::policyFor,
+            configFor = ::configFor,
+            load = ::load,
+            stopSession = { it.stop() },
+            configureSession = { session, config -> session.configure(config) },
+            openExternal = ::askExternal,
+            announce = { message = UiMessage(it) },
+            matchPopup = { url, opener ->
+                val matched = container.blocker.engine.value.matchPopup(url, opener)
+                if (RequestDiagnostics.enabled) {
+                    val popupHost = hostOf(url)
+                    val openerHost = opener?.let { hostOf(it) }
+                    RequestDiagnostics.record(
+                        transport = "popup",
+                        decision = if (matched != null) "BLOCK" else "ALLOW",
+                        reason = if (matched != null) "POPUP_MATCHED" else "NO_MATCH",
+                        category = matched?.category?.name,
+                        types = ResourceTypes.POPUP,
+                        thirdParty = popupHost != null && openerHost != null &&
+                            PublicSuffixList.bundled.isThirdParty(popupHost, openerHost),
+                        topHost = openerHost,
+                        url = url,
+                    )
+                }
+                matched != null
+            },
+            countAdBlocked = { count(it, BlockCategory.ADS) },
+            closeTabLater = { id ->
+                viewModelScope.launch(Dispatchers.Main) {
+                    closeTab(id, announce = false)
+                    message = UiMessage("Popup blocked")
+                }
+            },
+        )
+    }
     private val uncommittedPopups = HashSet<EngineSession>()
     private val dialogCounts = HashMap<EngineSession, Int>()
     private val suppressedDialogs = HashSet<EngineSession>()
@@ -222,6 +378,32 @@ class BrowserViewModel @Inject constructor(
     init {
         engine.serviceWorkerInterceptor = ::interceptServiceWorker
         viewModelScope.launch { container.settingsOrNull.filterNotNull().drop(1).collect { reconfigureAll() } }
+        // A profile switch made anywhere (settings, reset) re-points the visible tabs.
+        // While split is showing the panes own the selection, though: pane
+        // switches update both stores themselves, and re-selecting the target
+        // profile's latest tab here (it belongs to no pane) would make the
+        // syncSplitWithSelection backstop tear the split down. The settings
+        // flow can also deliver inline, mid-pane-switch, so this guard must
+        // not depend on ordering.
+        viewModelScope.launch {
+            container.settingsOrNull.filterNotNull().map { it.activeProfileId }.distinctUntilChanged().drop(1).collect {
+                val valid = activeProfileId()
+                if (mutableTabs.value.activeProfileId != valid) {
+                    mutableTabs.update { state ->
+                        state.copy(
+                            activeProfileId = valid,
+                            selectedNormalId = if (splitState != null) {
+                                state.selectedNormalId
+                            } else {
+                                state.tabsOf(false)
+                                    .filter { tab -> tab.profileId == valid }.lastOrNull()?.id
+                            },
+                        )
+                    }
+                    activate()
+                }
+            }
+        }
         viewModelScope.launch { container.siteMap.drop(1).collect { reconfigureAll() } }
         viewModelScope.launch { container.blocker.engine.drop(1).collect { sessions.values.forEach(::installCosmetics) } }
         viewModelScope.launch { mutableTabs.debounce(700).collect(::saveSession) }
@@ -274,10 +456,24 @@ class BrowserViewModel @Inject constructor(
         started = true
         viewModelScope.launch {
             val current = container.settingsStore.current()
+            // Profiles deleted last run, while the engine still held them, go now.
+            if (current.pendingProfileDeletes.isNotEmpty()) {
+                val cleared = current.pendingProfileDeletes.filter { engine.deleteProfileStore(it) }
+                if (cleared.isNotEmpty()) {
+                    container.updateSettings { it.copy(pendingProfileDeletes = it.pendingProfileDeletes - cleared.toSet()) }
+                }
+            }
             if (freshTask && current.clearOnExit.isNotEmpty()) clearData(current.clearOnExit)
             val saved = if (current.restoreTabs) withContext(Dispatchers.IO) { files.load() } else null
             if (!current.restoreTabs) files.clear()
             var state = saved ?: TabsState()
+            val restoredProfile = current.activeProfileId.takeIf { id -> current.profiles.any { it.id == id } } ?: ""
+            state = state.copy(activeProfileId = restoredProfile)
+            if (state.tabsOf(false).none { it.id == state.selectedNormalId }) {
+                state = state.copy(
+                    selectedNormalId = state.tabsOf(false).filter { it.profileId == restoredProfile }.lastOrNull()?.id,
+                )
+            }
             if (ClearableData.HISTORY in current.clearOnExit && freshTask) state = TabReducer.clearRecentlyClosed(state)
             if (state.normalTabs.isEmpty()) state = TabReducer.open(state, newTabModel(NEW_TAB_URL, private = false))
             mutableTabs.value = state
@@ -306,14 +502,19 @@ class BrowserViewModel @Inject constructor(
         // Recreation from recents re-delivers the original intent; do not open it twice.
         if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
         val input = when (intent.action) {
-            Intent.ACTION_VIEW -> intent.data?.toString()?.takeIf { it.startsWith("http://", true) || it.startsWith("https://", true) }
-            Intent.ACTION_SEND -> intent.getStringExtra(Intent.EXTRA_TEXT)?.let { text -> URL_IN_TEXT.find(text)?.value ?: text }
-            Intent.ACTION_WEB_SEARCH -> intent.getStringExtra("query")?.let { "? $it" }
+            Intent.ACTION_VIEW -> IntentInputs.fromView(intent.data?.toString())
+            Intent.ACTION_SEND -> IntentInputs.fromSend(intent.getStringExtra(Intent.EXTRA_TEXT))
+            Intent.ACTION_WEB_SEARCH -> IntentInputs.fromSearch(intent.getStringExtra("query"))
             else -> null
-        }?.take(8_000) ?: return
+        } ?: return
         val result = omnibox.classify(input, SearchEngines.all(settings), SearchEngines.selected(settings))
-        if (result is OmniboxResult.Navigate || result is OmniboxResult.Search) {
-            openExternalUrl(result.url)
+        when (result) {
+            is OmniboxResult.Search -> openExternalUrl(result.url)
+            is OmniboxResult.Navigate ->
+                if (result.url.startsWith("http://", true) || result.url.startsWith("https://", true) || result.url == "about:blank") {
+                    openExternalUrl(result.url)
+                }
+            else -> Unit
         }
     }
 
@@ -346,7 +547,7 @@ class BrowserViewModel @Inject constructor(
             if (playing && !playingInBackground) session.sendMediaCommand("pause")
             session.setActive(playing && playingInBackground)
         }
-        engine.flush()
+        viewModelScope.launch(Dispatchers.IO) { engine.flush() }
         viewModelScope.launch { flushStats() }
     }
 
@@ -355,13 +556,17 @@ class BrowserViewModel @Inject constructor(
     }
 
     fun onTrimMemory() {
-        sessions.keys.filter { it != mutableTabs.value.selectedId }
+        val protectedIds = splitTabIds()
+        sessions.keys.filter { it != mutableTabs.value.selectedId && it !in protectedIds }
             .filter { sessions[it]?.state?.value?.media?.playing != true }
             .forEach { release(it, keepState = true) }
     }
 
     override fun onCleared() {
-        sessions.values.toList().forEach { it.destroy() }
+        sessions.values.toList().forEach {
+            invalidateWalletSession(it)
+            it.destroy()
+        }
         sessions.clear()
         engine.serviceWorkerInterceptor = null
     }
@@ -372,7 +577,338 @@ class BrowserViewModel @Inject constructor(
 
     private fun newTabModel(url: String, private: Boolean, openerId: String? = null): Tab {
         val now = System.currentTimeMillis()
-        return Tab(newId(), url, isPrivate = private, openerId = openerId, createdAt = now, lastActiveAt = now)
+        return Tab(
+            newId(), url, isPrivate = private, openerId = openerId, createdAt = now, lastActiveAt = now,
+            profileId = activeProfileId(),
+        )
+    }
+
+    // ---- Profiles ----
+
+    /** Profiles need the engine's multi-profile support; without it they stay hidden. */
+    val profilesSupported: Boolean get() = engine.capabilities.privateProfiles
+
+    /** The profile being browsed, or the built-in one when the stored id is unknown. */
+    fun activeProfileId(): String {
+        val current = settings
+        return current.activeProfileId.takeIf { id -> current.profiles.any { it.id == id } } ?: ""
+    }
+
+    fun switchProfile(id: String) {
+        if (!profilesSupported) return
+        val target = settings.profiles.firstOrNull { it.id == id }?.id ?: return
+        if (target == activeProfileId() && !mutableTabs.value.privateMode) return
+        if (splitState != null) {
+            // Profile switching is disabled while split view is on: each
+            // pane keeps the profile it was opened with. Routing a global
+            // switch into a pane crashed the split browser, so refuse here
+            // as a backstop for every remaining caller.
+            message = UiMessage("Close split view to switch profiles")
+            return
+        }
+        captureThumbnail()
+        container.updateSettings { it.copy(activeProfileId = target) }
+        mutableTabs.update { ProfileTabs.switchTo(it, target) }
+        activate()
+    }
+
+    /** Registers a fresh profile; its engine store is created on first use. */
+    fun createProfile(name: String): String? {
+        if (!profilesSupported) return null
+        val clean = cleanProfileName(name)
+        if (clean.isEmpty()) return null
+        val id = "evo-" + newId()
+        container.updateSettings { it.copy(profiles = it.profiles + ProfileInfo(id, clean)) }
+        return id
+    }
+
+    fun renameProfile(id: String, name: String) {
+        if (id.isEmpty()) return
+        val clean = cleanProfileName(name)
+        if (clean.isEmpty()) return
+        container.updateSettings { current ->
+            current.copy(profiles = current.profiles.map { if (it.id == id) it.copy(name = clean) else it })
+        }
+    }
+
+    /**
+     * Deletes a profile for good: its tabs and sessions go first (the engine refuses a
+     * profile with living WebViews), then its database files, then the engine profile.
+     * When the engine cannot delete yet (the profile was loaded this run), the store name
+     * is remembered and retried on the next start.
+     */
+    fun deleteProfile(id: String) {
+        if (id.isEmpty() || !profilesSupported) return
+        if (settings.profiles.none { it.id == id }) return
+        if (activeProfileId() == id) switchProfile("")
+        captureThumbnail()
+        mutableTabs.value.tabs.filter { it.profileId == id && !it.isPrivate }
+            .forEach { release(it.id, keepState = false) }
+        mutableTabs.update { ProfileTabs.removed(it, id) }
+        container.profileDatabases.deleteFiles(id)
+        val gone = engine.deleteProfileStore(id)
+        container.updateSettings { current ->
+            current.copy(
+                profiles = current.profiles.filterNot { it.id == id },
+                activeProfileId = if (current.activeProfileId == id) "" else current.activeProfileId,
+                pendingProfileDeletes = if (gone) current.pendingProfileDeletes - id else (current.pendingProfileDeletes + id).distinct(),
+            )
+        }
+        releaseOrphans()
+        activate()
+    }
+
+    fun profileKindForId(profileId: String): ProfileKind =
+        profileKindForTab(profileId, isPrivate = false, profilesSupported = profilesSupported)
+
+    private fun profileKindFor(tab: Tab): ProfileKind =
+        profileKindForTab(tab.profileId, tab.isPrivate, profilesSupported)
+
+    /** The kind of the tab on screen, for engine calls scoped to its profile. */
+    fun currentProfileKind(): ProfileKind =
+        mutableTabs.value.selected?.let { profileKindFor(it) } ?: profileKindForId(activeProfileId())
+
+    // ---- Split browser ----
+    //
+    // Two panes show two tabs at once. The active pane always mirrors into
+    // TabsState.selected, so everything that drives the selected tab (address
+    // bar, back/forward, site sheet, privacy, wallet) works unchanged; the
+    // other pane is hosted in [secondarySession]. A pane's profile is its tab's
+    // profile, so cookies and storage stay isolated by the engine's stores —
+    // never by sharing one. Split needs MULTI_PROFILE for same-profile panes
+    // too: two sessions from one store are fine, but profile panes are not
+    // faked on devices without it.
+
+    val splitState: SplitState? get() = mutableTabs.value.split
+
+    /** Tabs shown in a pane: sessions the suspension policy must never take away. */
+    private fun splitTabIds(): Set<String> =
+        splitState?.let { setOf(it.firstTabId, it.secondTabId) } ?: emptySet()
+
+    /** Enters split with the current tab in the first pane and [secondTabId] in the second. */
+    fun enterSplit(secondTabId: String, preferSideBySide: Boolean) {
+        if (!profilesSupported) {
+            message = UiMessage("Split view needs a newer Android System WebView")
+            return
+        }
+        val state = mutableTabs.value
+        val first = state.selected ?: return
+        val second = state.tab(secondTabId) ?: return
+        if (second.id == first.id) return
+        mutableTabs.update {
+            it.copy(
+                split = SplitState(
+                    firstTabId = first.id,
+                    secondTabId = second.id,
+                    orientation = if (preferSideBySide) SplitOrientation.SIDE_BY_SIDE else SplitOrientation.STACKED,
+                ),
+            )
+        }
+        activate()
+        ensureSecondarySession()
+        // The tab picked from the overview becomes the active pane.
+        if (mutableTabs.value.selectedId == first.id) activatePaneTab(second.id)
+    }
+
+    /** Side by side on a landscape window, stacked on a portrait one. */
+    fun splitPrefersSideBySide(): Boolean =
+        getApplication<Application>().resources.displayMetrics.let { it.widthPixels >= it.heightPixels }
+
+    /** Opens [url] (or a fresh tab) in the second pane, beside whatever is showing. */
+    fun openInSplit(url: String, preferSideBySide: Boolean) {
+        val id = newSplitTab(url, mutableTabs.value.selected ?: return)
+        enterSplit(id, preferSideBySide)
+    }
+
+    /** Creates a tab for a pane of [like], in that tab's profile and mode. */
+    private fun newSplitTab(url: String, like: Tab): String {
+        val target = if (UrlDisplay.isNewTab(url)) NEW_TAB_URL else prepare(url)
+        val tab = newTabModel(target, like.isPrivate).copy(profileId = like.profileId)
+        mutableTabs.update { TabReducer.open(it, tab, select = false) }
+        return tab.id
+    }
+
+    /** Leaves split; [keepTabId] (the other pane's tab) becomes the selection. */
+    fun exitSplit(keepTabId: String? = null) {
+        val state = mutableTabs.value
+        val split = state.split ?: return
+        val keep = keepTabId?.let { state.tab(it) } ?: state.tab(split.activeTabId) ?: return
+        captureThumbnail()
+        mutableTabs.update { it.copy(split = null) }
+        if (keep.isPrivate != mutableTabs.value.privateMode) {
+            mutableTabs.update { TabReducer.setMode(it, keep.isPrivate) }
+        }
+        if (!keep.isPrivate && keep.profileId != activeProfileId()) {
+            container.updateSettings { it.copy(activeProfileId = keep.profileId) }
+            mutableTabs.update { it.copy(activeProfileId = keep.profileId) }
+        }
+        if (mutableTabs.value.selectedId != keep.id) select(keep.id) else activate()
+    }
+
+    /** Makes [pane] the active one: its tab becomes the selected one. */
+    fun setActivePane(pane: SplitPaneId) {
+        val split = splitState ?: return
+        if (split.activePane == pane) return
+        activatePaneTab(split.tabId(pane))
+    }
+
+    /** Shows [tabId] in [pane], switching the pane's profile and mode with it. */
+    fun setSplitTab(pane: SplitPaneId, tabId: String) {
+        val split = splitState ?: return
+        val tab = mutableTabs.value.tab(tabId) ?: return
+        if (tab.id == split.tabId(split.other(pane))) return
+        if (split.activePane == pane) {
+            if (tab.profileId != activeProfileId() && !tab.isPrivate) {
+                container.updateSettings { it.copy(activeProfileId = tab.profileId) }
+                mutableTabs.update { it.copy(activeProfileId = tab.profileId) }
+            }
+            if (tab.isPrivate != mutableTabs.value.privateMode) {
+                mutableTabs.update { TabReducer.setMode(it, tab.isPrivate) }
+            }
+            // The pane must own the tab before it becomes the selection:
+            // activate()'s backstop (syncSplitWithSelection) ends any split
+            // whose selected tab sits in no pane, so selecting first would
+            // tear the split down instead of just changing this pane.
+            mutableTabs.update { it.copy(split = it.split?.withTab(pane, tab.id)) }
+            select(tab.id)
+        } else {
+            mutableTabs.update { it.copy(split = it.split?.withTab(pane, tab.id)) }
+            ensureSecondarySession()
+        }
+    }
+
+    /** Browses [pane] in [profileId]: its latest tab there, or a fresh one. */
+    fun setSplitProfile(pane: SplitPaneId, profileId: String) {
+        // Tapping a profile must never take the split browser down: any
+        // failure is reported and both panes keep browsing as they were.
+        try {
+            setSplitProfileNow(pane, profileId)
+        } catch (t: Throwable) {
+            message = UiMessage("Couldn't change this pane's profile")
+        }
+    }
+
+    private fun setSplitProfileNow(pane: SplitPaneId, profileId: String) {
+        val split = splitState ?: return
+        if (!profilesSupported || settings.profiles.none { it.id == profileId }) return
+        val paneTab = mutableTabs.value.tab(split.tabId(pane))
+        if (paneTab != null && paneTab.profileId == profileId && !paneTab.isPrivate) return
+        setActivePane(pane)
+        if (splitState?.activePane != pane) return
+        val latest = mutableTabs.value.tabs.lastOrNull { !it.isPrivate && it.profileId == profileId }
+        if (latest != null) {
+            setSplitTab(pane, latest.id)
+        } else {
+            val like = mutableTabs.value.tab(split.tabId(pane)) ?: return
+            setSplitTab(pane, newSplitTab(NEW_TAB_URL, like.copy(isPrivate = false, profileId = profileId)))
+        }
+    }
+
+    /** A fresh tab in [pane], in that pane's profile and mode. */
+    fun newTabInPane(pane: SplitPaneId) {
+        val split = splitState ?: return
+        val like = mutableTabs.value.tab(split.tabId(pane)) ?: return
+        setSplitTab(pane, newSplitTab(NEW_TAB_URL, like))
+    }
+
+    fun swapPanes() {
+        val split = splitState ?: return
+        mutableTabs.update { it.copy(split = it.split?.swapped()) }
+        activate()
+        ensureSecondarySession()
+    }
+
+    fun setSplitOrientation(orientation: SplitOrientation) {
+        mutableTabs.update { it.copy(split = it.split?.copy(orientation = orientation)) }
+    }
+
+    fun setSplitRatio(ratio: Float) {
+        val split = splitState ?: return
+        val snapped = SplitPolicy.snapped(ratio)
+        if (snapped == split.ratio) return
+        mutableTabs.update { it.copy(split = it.split?.copy(ratio = snapped)) }
+    }
+
+    fun setPaneMaximized(pane: SplitPaneId?) {
+        mutableTabs.update { it.copy(split = it.split?.copy(maximizedPane = pane)) }
+    }
+
+    /** Points the selection machinery at [tabId]'s pane, then selects it. */
+    private fun activatePaneTab(tabId: String) {
+        val tab = mutableTabs.value.tab(tabId) ?: return
+        if (!tab.isPrivate && tab.profileId != activeProfileId()) {
+            container.updateSettings { it.copy(activeProfileId = tab.profileId) }
+            mutableTabs.update { it.copy(activeProfileId = tab.profileId) }
+        }
+        if (tab.isPrivate != mutableTabs.value.privateMode) {
+            mutableTabs.update { TabReducer.setMode(it, tab.isPrivate) }
+        }
+        select(tab.id)
+    }
+
+    private var syncingSplit = false
+
+    /**
+     * Keeps the split honest after a selection change. Normal flows update the
+     * panes explicitly ([setSplitTab], [newTabInPane]); this is the backstop:
+     * selecting the other pane's tab makes it active, selecting any other tab
+     * (or a pane tab vanishing) ends the split rather than dragging a
+     * background tab into a pane.
+     */
+    private fun syncSplitWithSelection() {
+        if (syncingSplit) return
+        val split = splitState ?: return
+        val state = mutableTabs.value
+        val selectedId = state.selectedId
+        val pane = split.paneOf(selectedId ?: "")
+        val panesAlive = state.tabs.any { it.id == split.firstTabId } &&
+            state.tabs.any { it.id == split.secondTabId }
+        if (pane == null || !panesAlive) {
+            // End the split; the selection stays where the user put it.
+            syncingSplit = true
+            try {
+                mutableTabs.update { if (it.split == split) it.copy(split = null) else it }
+            } finally {
+                syncingSplit = false
+            }
+            return
+        }
+        if (pane != split.activePane) {
+            mutableTabs.update { if (it.split == split) it.copy(split = split.copy(activePane = pane)) else it }
+        }
+    }
+
+    /** Creates (or finds) the inactive pane's session without selecting its tab. */
+    private fun ensureSecondarySession() {
+        val split = splitState
+        if (split == null) {
+            mutableSecondarySession.value = null
+            publishSplitSessions()
+            return
+        }
+        val tab = mutableTabs.value.tab(split.inactiveTabId)
+        if (tab == null || (UrlDisplay.isNewTab(tab.url) && tab.id !in savedStates)) {
+            mutableSecondarySession.value = sessions[tab?.id]
+            publishSplitSessions()
+            return
+        }
+        val existing = sessions[tab.id]
+        if (existing != null) {
+            mutableSecondarySession.value = existing
+            publishSplitSessions()
+            return
+        }
+        mutableSecondarySession.value = createSessionFor(tab)
+        suspendExcess()
+        // Publish after suspension so the pair never points at a released session.
+        publishSplitSessions()
+    }
+
+    /** Drops a pane whose tab vanished, keeping the other one selected. */
+    private fun leaveSplitForClosed(closedId: String) {
+        val split = splitState ?: return
+        val pane = split.paneOf(closedId) ?: return
+        exitSplit(keepTabId = split.tabId(split.other(pane)))
     }
 
     fun newTab(url: String = NEW_TAB_URL, private: Boolean = mutableTabs.value.privateMode, select: Boolean = true, openerId: String? = null): String? {
@@ -415,6 +951,8 @@ class BrowserViewModel @Inject constructor(
 
     fun closeTab(id: String, announce: Boolean = true) {
         val tab = mutableTabs.value.tab(id) ?: return
+        // Closing a pane's tab ends split; the other pane stays open.
+        leaveSplitForClosed(id)
         release(id, keepState = true)
         applyClose { TabReducer.close(it, id, System.currentTimeMillis()) }
         // Undo restores only the latest close, so an earlier offer no longer applies.
@@ -423,7 +961,13 @@ class BrowserViewModel @Inject constructor(
 
     fun closeOthers(id: String) {
         val keep = mutableTabs.value.tab(id) ?: return
-        val others = mutableTabs.value.tabsOf(keep.isPrivate).filter { it.id != id && !it.pinned }
+        if (splitState?.contains(id) == true) {
+            exitSplit(keepTabId = id)
+        } else if (splitState != null) {
+            mutableTabs.update { it.copy(split = null) }
+        }
+        val others = mutableTabs.value.tabsOf(keep.isPrivate)
+            .filter { (keep.isPrivate || it.profileId == keep.profileId) && it.id != id && !it.pinned }
         if (others.isEmpty()) return
         others.forEach { release(it.id, keepState = true) }
         applyClose { TabReducer.closeOthers(it, id, System.currentTimeMillis()) }
@@ -431,7 +975,9 @@ class BrowserViewModel @Inject constructor(
     }
 
     fun closeAll(private: Boolean) {
-        val closing = mutableTabs.value.tabsOf(private).filter { private || !it.pinned }
+        if (splitState != null) exitSplit()
+        val closing = mutableTabs.value.tabsOf(private)
+            .filter { (private || it.profileId == activeProfileId()) && (private || !it.pinned) }
         if (closing.isEmpty()) return
         closing.forEach { release(it.id, keepState = true) }
         applyClose { TabReducer.closeAll(it, private, System.currentTimeMillis()) }
@@ -474,6 +1020,117 @@ class BrowserViewModel @Inject constructor(
         activate()
     }
 
+    /**
+     * Moves a tab to another profile: a fresh copy opens there (its own cookies
+     * and storage, so sign-ins start clean), and only once that copy's session
+     * exists is the original closed. Private tabs never move — they have no
+     * profile to move to, and their data must not cross into one. Returns false
+     * (leaving everything as it was) when the destination cannot be created.
+     */
+    fun openInProfile(id: String, profileId: String): Boolean {
+        val tab = mutableTabs.value.tab(id) ?: return false
+        // Every refusal explains itself: a silent no-op reads as "broken".
+        if (tab.isPrivate) {
+            message = UiMessage("Private tabs can't move between profiles")
+            return false
+        }
+        if (!profilesSupported) {
+            message = UiMessage("Profiles need a newer Android System WebView")
+            return false
+        }
+        val destination = settings.profiles.firstOrNull { it.id == profileId }
+        if (destination == null) {
+            message = UiMessage("Couldn't move this tab")
+            return false
+        }
+        if (tab.profileId == profileId) return false
+        captureThumbnail()
+        val copyId = newId()
+        val sourceProfileId = tab.profileId
+        // The whole move is failure-proof (EVO-12): the destination session is
+        // proven before the original is touched, and any failure after that
+        // rolls the copy back — the original tab, its session and its profile
+        // survive exactly as they were, and nothing here may crash browsing.
+        try {
+            mutableTabs.update { TabReducer.duplicate(it, id, copyId, System.currentTimeMillis()) }
+            mutableTabs.update { state ->
+                state.copy(
+                    tabs = state.tabs.map {
+                        if (it.id == copyId) it.copy(profileId = profileId, groupId = null, openerId = null) else it
+                    },
+                )
+            }
+            val copy = mutableTabs.value.tab(copyId) ?: return false
+            if (needsSession(copy) && createSessionFor(copy) == null) {
+                rollbackMove(id, copyId, sourceProfileId)
+                message = UiMessage("Couldn't move this tab to ${destination.name}")
+                return false
+            }
+
+            // If the original is showing in a pane, the copy takes its place there
+            // so the split survives the move, now browsing in the destination profile.
+            splitState?.paneOf(id)?.let { pane ->
+                mutableTabs.update { it.copy(split = it.split?.withTab(pane, copyId)) }
+            }
+
+            // The copy is live in the destination profile; only now close the original.
+            closeTab(id, announce = false)
+            savedStates.remove(id)
+            files.forgetTab(id)
+            if (mutableTabs.value.activeProfileId != profileId) {
+                container.updateSettings { it.copy(activeProfileId = profileId) }
+                mutableTabs.update { it.copy(activeProfileId = profileId) }
+            }
+            select(copyId)
+            message = UiMessage("Moved to ${destination.name}")
+            return true
+        } catch (t: Throwable) {
+            val originalThere = mutableTabs.value.tab(id) != null
+            val copyThere = mutableTabs.value.tab(copyId) != null
+            if (originalThere && copyThere) {
+                runCatching { rollbackMove(id, copyId, sourceProfileId) }
+                message = UiMessage("Couldn't move this tab to ${destination.name}")
+            } else if (copyThere) {
+                // The original already closed; the proven copy is live — land on it.
+                runCatching { select(copyId) }
+                message = UiMessage("Moved to ${destination.name}")
+                return true
+            } else {
+                message = UiMessage("Couldn't move this tab to ${destination.name}")
+            }
+            return false
+        }
+    }
+
+    /** Undoes a failed move: drops the copy and puts selection and profile back on the original. */
+    private fun rollbackMove(id: String, copyId: String, sourceProfileId: String) {
+        release(copyId, keepState = false)
+        mutableTabs.update { state ->
+            state.copy(
+                tabs = state.tabs.filter { it.id != copyId },
+                selectedNormalId = if (state.selectedNormalId == copyId) id else state.selectedNormalId,
+            )
+        }
+        if (mutableTabs.value.selectedId == copyId || mutableTabs.value.activeProfileId != sourceProfileId) {
+            if (mutableTabs.value.activeProfileId != sourceProfileId) {
+                container.updateSettings { it.copy(activeProfileId = sourceProfileId) }
+                mutableTabs.update { it.copy(activeProfileId = sourceProfileId) }
+            }
+            select(id)
+        } else {
+            activate()
+        }
+    }
+
+    /** Opens [url] in a new tab grouped together with its opener under a fresh group. */
+    fun openInNewGroup(url: String, private: Boolean, openerId: String?) {
+        val tabId = newTab(url, private = private, openerId = openerId) ?: return
+        val opener = openerId ?: return
+        createGroup(hostOf(url) ?: "New group", opener)
+        val groupId = mutableTabs.value.tab(opener)?.groupId ?: return
+        setGroup(tabId, groupId)
+    }
+
     fun setPinned(id: String, pinned: Boolean) = mutableTabs.update { TabReducer.setPinned(it, id, pinned) }
 
     fun moveTab(id: String, toIndex: Int) = mutableTabs.update { TabReducer.move(it, id, toIndex) }
@@ -489,7 +1146,10 @@ class BrowserViewModel @Inject constructor(
     fun recolorGroup(groupId: String, colorIndex: Int) = mutableTabs.update { TabReducer.recolorGroup(it, groupId, colorIndex) }
     fun ungroup(groupId: String) = mutableTabs.update { TabReducer.ungroup(it, groupId) }
 
-    fun clearRecentlyClosed() = mutableTabs.update { TabReducer.clearRecentlyClosed(it) }
+    fun clearRecentlyClosed() {
+        mutableTabs.update { TabReducer.clearRecentlyClosed(it) }
+        releaseOrphans()
+    }
 
     fun captureThumbnail() {
         val tab = mutableTabs.value.selected ?: return
@@ -498,9 +1158,13 @@ class BrowserViewModel @Inject constructor(
             thumbnails.remove(tab.id)
             return
         }
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now - lastThumbnailAt < 300) return
+        lastThumbnailAt = now
         val bitmap = session.captureThumbnail(360) ?: return
         thumbnails[tab.id] = bitmap
-        if (!tab.isPrivate && settings.restoreTabs) files.saveThumbnail(tab.id, bitmap)
+        // A thumbnail write must never crash browsing.
+        if (!tab.isPrivate && settings.restoreTabs) runCatching { files.saveThumbnail(tab.id, bitmap) }
     }
 
     // ---- Sessions ----
@@ -520,6 +1184,8 @@ class BrowserViewModel @Inject constructor(
         }
         next?.setActive(true)
         mutableSession.value = next
+        syncSplitWithSelection()
+        ensureSecondarySession()
         if (previous !== next) {
             toolbarCollapsed = false
             pullDistance = 0f
@@ -534,12 +1200,15 @@ class BrowserViewModel @Inject constructor(
     private fun createSessionFor(tab: Tab): EngineSession? {
         if (tab.isPrivate && !engine.capabilities.privateProfiles) return null
         val policy = policyFor(tab.url)
-        val profile = if (tab.isPrivate) ProfileKind.PRIVATE else ProfileKind.NORMAL
-        val created = engine.createSession(hostContext, profile, configFor(tab, policy), this)
+        val profile = profileKindFor(tab)
+        val created = runCatching { engine.createSession(hostContext, profile, configFor(tab, policy), this) }
+            .onFailure { message = UiMessage("WebView isn't available on this device") }
+            .getOrNull() ?: return null
         sessions[tab.id] = created
         tabIds[created] = tab.id
         pages[created] = PageContext(policy).also { it.pending = tab.url }
         installCosmetics(created)
+        installWallet(created, tab)
         val state = savedStates.remove(tab.id)?.takeIf { it.first == tab.url }?.second
             ?: if (tab.isPrivate) null else files.loadState(tab.id, tab.url)
         val restoredState = state != null && created.restoreState(state)
@@ -551,10 +1220,14 @@ class BrowserViewModel @Inject constructor(
         val session = sessions.remove(tabId) ?: return
         if (keepState) {
             val tab = mutableTabs.value.tab(tabId)
-            if (tab != null) session.saveState()?.let { savedStates[tabId] = tab.url to it }
+            // A state save that fails loses only the saved scroll/form state,
+            // never the tab operations (close, move) driving through here.
+            if (tab != null) runCatching { session.saveState() }
+                .getOrNull()?.let { savedStates[tabId] = tab.url to it }
         }
+        invalidateWalletSession(session)
         forget(session)
-        session.destroy()
+        runCatching { session.destroy() }
     }
 
     private fun forget(session: EngineSession) {
@@ -575,19 +1248,26 @@ class BrowserViewModel @Inject constructor(
     }
 
     private fun releaseOrphans() {
-        val live = mutableTabs.value.tabs.mapTo(HashSet()) { it.id }
+        val state = mutableTabs.value
+        val live = state.tabs.mapTo(HashSet()) { it.id }
         sessions.keys.filter { it !in live }.forEach { release(it, keepState = false) }
         leftAt.keys.retainAll(live)
+        // Per-tab caches (saved page state, thumbnails, load markers, errors) live only
+        // while their tab is open or still reopenable/undoable; the reducer trims the
+        // history stacks over time, and whatever it drops is freed here.
+        val kept = live +
+            state.recentlyClosed.mapTo(HashSet()) { it.tab.id } +
+            state.undoStack.mapTo(HashSet()) { it.tab.id }
+        savedStates.keys.retainAll(kept)
+        thumbnails.keys.retainAll(kept)
+        fromHome.keys.retainAll(kept)
+        ownErrors.keys.retainAll(kept)
     }
 
-    private fun liveSessions(): List<LiveSession> {
-        val state = mutableTabs.value
-        return sessions.mapNotNull { (id, session) ->
-            val tab = state.tab(id) ?: return@mapNotNull null
-            val seen = maxOf(tab.lastActiveAt, leftAt[id] ?: 0)
-            LiveSession(id, seen, id == state.selectedId, session.state.value.media.playing, tab.pinned)
-        }
-    }
+    private fun liveSessions(): List<LiveSession> =
+        SuspensionPolicy.liveSessions(mutableTabs.value, sessions.keys, leftAt, { id ->
+            sessions[id]?.state?.value?.media?.playing == true
+        }, splitTabIds())
 
     private fun suspendExcess() {
         SuspensionPolicy.toSuspend(liveSessions(), SuspensionPolicy.maxLiveSessions(settings.performance))
@@ -661,10 +1341,31 @@ class BrowserViewModel @Inject constructor(
         session.setDocumentStartScript("cosmetics", script)
     }
 
+    /**
+     * Puts the EVM provider (window.ethereum) into the page before its scripts run,
+     * like Brave Wallet and the MetaMask extension do. Private tabs get no wallet.
+     */
+    private fun installWallet(session: EngineSession, tab: Tab) {
+        // Fail closed: profiles without their own wallet partition (private
+        // tabs; named profiles on engines without profile stores) never get
+        // the bridge or provider script — never another profile's wallet.
+        val manager = walletForTab(tab) ?: return
+        session.setScriptBridge("EVO_WALLET") { raw -> manager.onBridgeRequest(session, raw) }
+        session.setDocumentStartScript(
+            "wallet",
+            if (engine.capabilities.documentStartScripts) WalletProviderScript.script(walletContext) else null,
+        )
+    }
+
+    /** Engines without document-start scripts get the provider as soon as the page commits. */
+    private fun applyWalletScript(session: EngineSession) {
+        if (session.profile is ProfileKind.Private) return
+        if (!engine.capabilities.documentStartScripts) session.evaluate(WalletProviderScript.script(walletContext))
+    }
+
     private fun applyCosmetics(session: EngineSession, url: String) {
         val page = pages[session] ?: return
-        if (!page.policy.javaScript || !url.startsWith("http")) return
-        val enabled = page.policy.blockingEnabled && page.policy.toggles.cosmeticFiltering
+        val enabled = cosmeticEnabled(page.policy, url) ?: return
         session.evaluate(
             cosmetics.pageScript(container.blocker.engine.value, url, enabled, engine.capabilities.documentStartScripts),
         )
@@ -678,7 +1379,7 @@ class BrowserViewModel @Inject constructor(
             null -> Unit
             is OmniboxResult.External -> askExternal(result.url, mutableSession.value)
             is OmniboxResult.Internal -> if (UrlDisplay.isNewTab(result.url)) goHome()
-            else -> load(result.url)
+            else -> if (result is OmniboxResult.Search && settings.searchInNewTab) newTab(result.url) else load(result.url)
         }
     }
 
@@ -734,38 +1435,54 @@ class BrowserViewModel @Inject constructor(
     val canGoBackInTab: Boolean
         get() {
             val tab = mutableTabs.value.selected ?: return false
-            return page.value.canGoBack || (fromHome[tab.id] == true && !UrlDisplay.isNewTab(tab.url))
+            return BackPolicy.canGoBackInTab(
+                pageCanGoBack = page.value.canGoBack,
+                fromHome = fromHome[tab.id] == true,
+                currentIsNewTab = UrlDisplay.isNewTab(tab.url),
+            )
         }
 
     /** Handles Back inside the browser. Returns false to let Android leave the app. */
     fun goBack(): Boolean {
         val tab = mutableTabs.value.selected ?: return false
         val current = mutableSession.value
-        if (current != null && revealPreviousPage(tab, current)) return true
-        if (current != null && current.state.value.canGoBack) {
-            ownErrors.remove(tab.id)
-            current.goBack()
-            return true
-        }
-        if (fromHome[tab.id] == true && !UrlDisplay.isNewTab(tab.url)) {
-            release(tab.id, keepState = false)
-            fromHome.remove(tab.id)
-            ownErrors.remove(tab.id)
-            mutableTabs.update { TabReducer.update(it, tab.id, url = NEW_TAB_URL, title = "") }
-            activate()
-            return true
-        }
-        if (fromOutside[tab.id] == true) {
-            closeTab(tab.id, announce = false)
-            return false
-        }
+        // Revealing runs first: dismissing an error overlay is its side effect.
+        val revealed = current != null && revealPreviousPage(tab, current)
         val opener = tab.openerId?.let { mutableTabs.value.tab(it) }
-        if (opener != null) {
-            closeTab(tab.id, announce = false)
-            select(opener.id)
-            return true
+        return when (BackPolicy.decide(
+            revealedPrevious = revealed,
+            hasSession = current != null,
+            sessionCanGoBack = current?.state?.value?.canGoBack == true,
+            fromHome = fromHome[tab.id] == true,
+            currentIsNewTab = UrlDisplay.isNewTab(tab.url),
+            fromOutside = fromOutside[tab.id] == true,
+            hasOpener = opener != null,
+        )) {
+            BackAction.RevealPrevious -> true
+            BackAction.SessionBack -> {
+                ownErrors.remove(tab.id)
+                current?.goBack()
+                true
+            }
+            BackAction.GoHome -> {
+                release(tab.id, keepState = false)
+                fromHome.remove(tab.id)
+                ownErrors.remove(tab.id)
+                mutableTabs.update { TabReducer.update(it, tab.id, url = NEW_TAB_URL, title = "") }
+                activate()
+                true
+            }
+            BackAction.CloseAndLeave -> {
+                closeTab(tab.id, announce = false)
+                false
+            }
+            BackAction.CloseToOpener -> {
+                closeTab(tab.id, announce = false)
+                opener?.id?.let { select(it) }
+                true
+            }
+            BackAction.FallThrough -> false
         }
-        return false
     }
 
     /** An error shown over a page that is still loaded only needs to be dismissed. */
@@ -773,8 +1490,12 @@ class BrowserViewModel @Inject constructor(
         val own = ownErrors[tab.id]
         val shown = current.state.value.url
         // HTTPS-only blocked a link before it loaded, so the page it was on is still there.
-        val blockedLink = own?.kind == PageErrorKind.HTTPS_ONLY && current.state.value.error == null &&
-            shown.isNotEmpty() && shown.substringAfter("://") != own.url.substringAfter("://")
+        val blockedLink = BackPolicy.isBlockedLink(
+            kind = own?.kind,
+            shownUrl = shown,
+            blockedUrl = own?.url,
+            shownHasError = current.state.value.error != null,
+        )
         if (!blockedLink && !current.dismissError()) return false
         ownErrors.remove(tab.id)
         mutableTabs.update { TabReducer.update(it, tab.id, url = current.state.value.url) }
@@ -822,6 +1543,33 @@ class BrowserViewModel @Inject constructor(
         current.reload()
     }
 
+    /**
+     * Darkens web pages and the browser's own glass alike, and remembers it everywhere.
+     * Where the WebView can darken algorithmically that does the work, reached through the
+     * settings like the Darken-websites switch; older WebViews get inverted colours on the
+     * current page instead, removed again when switched off.
+     */
+    fun setDarkMode(on: Boolean) = setTheme(if (on) ThemeId.OBSIDIAN else ThemeId.LIGHT, systemDark = false)
+
+    /** Sets the look and the websites' darkening together; [systemDark] resolves the System theme. */
+    fun setTheme(theme: ThemeId, systemDark: Boolean) {
+        val dark = when (theme) {
+            ThemeId.OBSIDIAN -> true
+            ThemeId.LIGHT -> false
+            ThemeId.SYSTEM -> systemDark
+        }
+        container.updateSettings { it.copy(theme = theme, websiteDarkMode = dark) }
+        if (!engine.capabilities.algorithmicDarkening) {
+            mutableSession.value?.evaluate(
+                if (dark) {
+                    "document.documentElement.style.filter = 'invert(1) hue-rotate(180deg)'"
+                } else {
+                    "document.documentElement.style.filter = ''"
+                },
+            )
+        }
+    }
+
     // ---- Page features ----
 
     fun blockedOnPage(): Int = mutableSession.value?.let { pages[it]?.blocked } ?: 0
@@ -866,6 +1614,7 @@ class BrowserViewModel @Inject constructor(
             cache = ClearableData.CACHE in what,
             storage = ClearableData.SITE_STORAGE in what,
             context = hostContext,
+            profile = profileKindForId(activeProfileId()),
         )
         if (ClearableData.PERMISSIONS in what) {
             container.siteMap.value.values.forEach { site ->
@@ -881,7 +1630,7 @@ class BrowserViewModel @Inject constructor(
     fun requestDownload(session: EngineSession?, request: DownloadRequest) {
         val fileName = FileNames.resolve(request.url, request.contentDisposition, request.mimeType)
         val dangerous = DangerousFiles.isDangerous(fileName, request.mimeType)
-        val private = session?.profile == ProfileKind.PRIVATE
+        val private = session?.profile == ProfileKind.Private
         // Only blob: files need their page to read them; other downloads must outlive the tab.
         val source = session.takeIf { request.url.startsWith("blob:") }
         if (!settings.confirmDownloads && !dangerous) {
@@ -919,7 +1668,7 @@ class BrowserViewModel @Inject constructor(
         }
         bridge?.ensureNotificationPermission()
         container.downloads.enqueue(request, fileName, private)
-        message = UiMessage("Downloading $fileName")
+        // No toast: progress lives in the download island (DownloadIsland).
     }
 
     /** blob: URLs only exist inside the page, so the page reads them and hands the bytes back. */
@@ -977,33 +1726,24 @@ class BrowserViewModel @Inject constructor(
 
     fun answerPermission(prompt: Prompt.Permission, allow: Boolean, remember: Boolean) {
         prompts.remove(prompt)
-        if (remember && prompt.session.profile == ProfileKind.NORMAL) {
+        if (remember && prompt.session.profile != ProfileKind.Private) {
             val decision = if (allow) PermissionDecision.ALLOW else PermissionDecision.BLOCK
             updateSite(prompt.host) { site ->
-                prompt.asking.fold(site) { current, permission ->
-                    when (permission) {
-                        WebPermission.CAMERA -> current.copy(camera = decision)
-                        WebPermission.MICROPHONE -> current.copy(microphone = decision)
-                        WebPermission.LOCATION -> current.copy(location = decision)
-                        WebPermission.PROTECTED_MEDIA -> current.copy(protectedMedia = decision)
-                    }
-                }
+                prompt.asking.fold(site) { current, permission -> current.withPermission(permission, decision) }
             }
         }
-        val allowed = prompt.request.permissions.filter { decisionFor(prompt.host, it) == PermissionDecision.ALLOW }
-        val grant = if (allow) (allowed + prompt.asking).distinct() else allowed
+        val grant = answerGrant(prompt.request.permissions, prompt.asking, allow) { decisionFor(prompt.host, it) }
         if (grant.isEmpty()) prompt.request.deny() else grantWithSystem(prompt.request, grant)
     }
 
-    private fun decisionFor(host: String, permission: WebPermission): PermissionDecision {
-        val site = container.siteMap.value[host]
-        return when (permission) {
-            WebPermission.CAMERA -> site?.camera ?: settings.cameraDefault
-            WebPermission.MICROPHONE -> site?.microphone ?: settings.microphoneDefault
-            WebPermission.LOCATION -> site?.location ?: settings.locationDefault
-            WebPermission.PROTECTED_MEDIA -> site?.protectedMedia ?: PermissionDecision.ASK
-        }
-    }
+    private fun decisionFor(host: String, permission: WebPermission): PermissionDecision =
+        permissionDecision(
+            container.siteMap.value[host],
+            permission,
+            settings.cameraDefault,
+            settings.microphoneDefault,
+            settings.locationDefault,
+        )
 
     private fun androidPermissions(permission: WebPermission): List<String> = when (permission) {
         WebPermission.CAMERA -> listOf(Manifest.permission.CAMERA)
@@ -1052,7 +1792,9 @@ class BrowserViewModel @Inject constructor(
 
     override fun intercept(session: EngineSession, request: ResourceRequest): InterceptDecision {
         val page = pages[session] ?: return InterceptDecision.Allow
-        val category = filter.decide(page, request) ?: return InterceptDecision.Allow
+        val category = filter.decide(page, request)
+        if (RequestDiagnostics.enabled) logRequestDecision(page, request, category, "webview")
+        if (category == null) return InterceptDecision.Allow
         count(page, category)
         return InterceptDecision.Block
     }
@@ -1068,11 +1810,64 @@ class BrowserViewModel @Inject constructor(
         blockedTick.update { it + 1 }
     }
 
+    /**
+     * Phase-1 diagnostics: explains an already-made decision for the request
+     * log (MATCHED / SITE_ALLOWED / TOGGLE_OFF / NO_MATCH / MAIN_FRAME).
+     * The probe match only re-derives the toggle outcome; it decides nothing.
+     */
+    private fun logRequestDecision(
+        page: PageContext,
+        request: ResourceRequest,
+        category: BlockCategory?,
+        transport: String,
+    ) {
+        val referrer = request.headers.entries.firstOrNull { it.key.equals("Referer", true) }?.value
+        val top = page.topFor(referrer)
+        val topHost = top?.let { hostOf(it) }
+        val types = RequestTypes.infer(request.url, request.headers, request.isMainFrame)
+        val host = hostOf(request.url)
+        val thirdParty = host != null && topHost != null &&
+            PublicSuffixList.bundled.isThirdParty(host, topHost)
+        val decision: String
+        val reason: String
+        val loggedCategory: BlockCategory?
+        when {
+            request.isMainFrame -> {
+                decision = "ALLOW"; reason = "MAIN_FRAME"; loggedCategory = null
+            }
+            !page.policy.blockingEnabled -> {
+                decision = "ALLOW"; reason = "SITE_ALLOWED"; loggedCategory = null
+            }
+            category != null -> {
+                decision = "BLOCK"; reason = "MATCHED"; loggedCategory = category
+            }
+            else -> {
+                val probe = container.blocker.engine.value.match(request.url, referrer ?: top, types)
+                decision = "ALLOW"
+                reason = if (probe != null) "TOGGLE_OFF" else "NO_MATCH"
+                loggedCategory = probe?.category
+            }
+        }
+        RequestDiagnostics.record(
+            transport = transport,
+            decision = decision,
+            reason = reason,
+            category = loggedCategory?.name,
+            types = types,
+            thirdParty = thirdParty,
+            topHost = topHost,
+            url = request.url,
+        )
+    }
+
     private fun interceptServiceWorker(request: ResourceRequest): InterceptDecision {
         val referrer = request.headers.entries.firstOrNull { it.key.equals("Referer", true) }?.value
             ?: return InterceptDecision.Allow
         val page = PageContext(policyFor(referrer)).apply { committed = referrer }
-        val category = filter.decide(page, request.copy(isMainFrame = false)) ?: return InterceptDecision.Allow
+        val swRequest = request.copy(isMainFrame = false)
+        val category = filter.decide(page, swRequest)
+        if (RequestDiagnostics.enabled) logRequestDecision(page, swRequest, category, "serviceworker")
+        if (category == null) return InterceptDecision.Allow
         count(null, category)
         return InterceptDecision.Block
     }
@@ -1086,55 +1881,10 @@ class BrowserViewModel @Inject constructor(
 
     private fun tabFor(session: EngineSession): Tab? = tabIds[session]?.let { mutableTabs.value.tab(it) }
 
-    override fun onNavigationRequest(session: EngineSession, url: String, isMainFrame: Boolean, isRedirect: Boolean, hasGesture: Boolean): Boolean {
-        val tab = tabFor(session) ?: return false
-        when (ExternalSchemes.classify(url, isMainFrame)) {
-            SchemeAction.BLOCK -> {
-                if (isMainFrame) message = UiMessage("Blocked an unsafe link")
-                return true
-            }
-            SchemeAction.EXTERNAL -> {
-                if (hasGesture || (isRedirect && isMainFrame)) askExternal(url, session)
-                return true
-            }
-            SchemeAction.LOAD -> Unit
-        }
-        if (!isMainFrame) return false
-        val page = pages[session] ?: return false
-        if (blockPopupNavigation(session, url)) return true
-        val target = prepare(url)
-        if (target != url) {
-            load(target, tab.id)
-            return true
-        }
-        val policy = policyFor(url)
-        if (policy.toggles.httpsMode == HttpsMode.HTTPS_ONLY && HttpsPolicy.shouldUpgrade(url, HttpsMode.HTTPS_ONLY, httpAllowedHosts)) {
-            // The secure server sent us back to HTTP: refuse instead of looping.
-            ownErrors[tab.id] = PageError(PageErrorKind.HTTPS_ONLY, url)
-            session.stop()
-            return true
-        }
-        page.policy = policy
-        page.pending = url
-        session.configure(configFor(tab, policy))
-        return false
-    }
+    override fun onNavigationRequest(session: EngineSession, url: String, isMainFrame: Boolean, isRedirect: Boolean, hasGesture: Boolean): Boolean =
+        navigationPolicy.onNavigationRequest(session, url, isMainFrame, isRedirect, hasGesture)
 
-    private fun blockPopupNavigation(session: EngineSession, url: String): Boolean {
-        val opener = popupOpeners[session] ?: return false
-        if (url == "about:blank") return false
-        popupOpeners.remove(session)
-        val blocked = policyFor(opener).toggles.blockPopups && container.blocker.engine.value.matchPopup(url, opener) != null
-        if (blocked) {
-            count(pages[session], BlockCategory.ADS)
-            val tabId = tabIds[session]
-            handler.post {
-                if (tabId != null) closeTab(tabId, announce = false)
-                message = UiMessage("Popup blocked")
-            }
-        }
-        return blocked
-    }
+    private fun blockPopupNavigation(session: EngineSession, url: String) = navigationPolicy.blockPopup(session, url)
 
     override fun onPageStarted(session: EngineSession, url: String) {
         val tab = tabFor(session) ?: return
@@ -1163,6 +1913,7 @@ class BrowserViewModel @Inject constructor(
     override fun onPageCommitted(session: EngineSession, url: String) {
         uncommittedPopups.remove(session)
         applyCosmetics(session, url)
+        applyWalletScript(session)
     }
 
     override fun onPageFinished(session: EngineSession, url: String) {
@@ -1178,7 +1929,7 @@ class BrowserViewModel @Inject constructor(
             session.evaluate(ArticleExtractor.probeScript) { result -> readerAvailable[tab.id] = result == "true" }
         }
         if (session === mutableSession.value) {
-            handler.postDelayed({ if (session === mutableSession.value) captureThumbnail() }, 900)
+            viewModelScope.launch { delay(900); if (session === mutableSession.value) captureThumbnail() }
         }
     }
 
@@ -1215,10 +1966,10 @@ class BrowserViewModel @Inject constructor(
         if (hostOf(error.url)?.let(container.dns::failureFor) != null) return false
         if (policyFor(original).toggles.httpsMode == HttpsMode.HTTPS_ONLY) {
             ownErrors[tab.id] = PageError(PageErrorKind.HTTPS_ONLY, original, error.description)
-            handler.post { session.stop() }
+            viewModelScope.launch(Dispatchers.Main) { session.stop() }
         } else {
             hostOf(original)?.let(httpAllowedHosts::add)
-            handler.post {
+            viewModelScope.launch(Dispatchers.Main) {
                 mutableTabs.update { TabReducer.update(it, tab.id, url = original) }
                 session.load(original)
                 message = UiMessage("This site has no working HTTPS; loaded over HTTP")
@@ -1237,14 +1988,17 @@ class BrowserViewModel @Inject constructor(
         val select = !settings.openLinksInBackground && session === mutableSession.value
         if (select) captureThumbnail()
         val tab = newTabModel("", opener.isPrivate, opener.id)
-        val profile = if (opener.isPrivate) ProfileKind.PRIVATE else ProfileKind.NORMAL
-        val created = engine.createSession(hostContext, profile, configFor(tab, policy), this)
+        val profile = profileKindFor(opener)
+        val created = runCatching { engine.createSession(hostContext, profile, configFor(tab, policy), this) }
+            .onFailure { message = UiMessage("WebView isn't available on this device") }
+            .getOrNull() ?: return null
         sessions[tab.id] = created
         tabIds[created] = tab.id
         pages[created] = PageContext(policy)
         popupOpeners[created] = pages[session]?.committed ?: opener.url
         uncommittedPopups.add(created)
         installCosmetics(created)
+        installWallet(created, tab)
         mutableTabs.update { TabReducer.open(it, tab, select) }
         if (select) activate() else message = UiMessage("Opened in a new tab", "Show") { select(tab.id) }
         return created
@@ -1252,7 +2006,7 @@ class BrowserViewModel @Inject constructor(
 
     override fun onCloseWindow(session: EngineSession) {
         val tab = tabFor(session) ?: return
-        handler.post { closeTab(tab.id, announce = false) }
+        viewModelScope.launch(Dispatchers.Main) { closeTab(tab.id, announce = false) }
     }
 
     override fun onFileChooser(session: EngineSession, request: FileChooserRequest): Boolean =
@@ -1278,7 +2032,7 @@ class BrowserViewModel @Inject constructor(
         requestDownload(session, request)
         val id = tabIds[session] ?: return
         // Posted because a session mustn't be destroyed inside its own callback.
-        handler.post { leaveDownload(session, id, request.url) }
+        viewModelScope.launch(Dispatchers.Main) { leaveDownload(session, id, request.url) }
     }
 
     /** A link that turned out to be a download leaves the page it was on, or the new tab page. */
@@ -1359,16 +2113,20 @@ class BrowserViewModel @Inject constructor(
         toolbarCollapse = if (collapsed) 1f else 0f
     }
 
-    /** The toolbar follows the scroll, then settles open or tucked once the page rests. */
+    /**
+     * The addressBar follows the scroll, then settles open or tucked once the page rests.
+     */
     override fun onScroll(session: EngineSession, scrollY: Int, delta: Int) {
-        if (session !== mutableSession.value || !settings.collapseToolbarOnScroll) return
+        if (session !== mutableSession.value) return
+        if (!settings.collapseAddressBarOnScroll) return
         val density = getApplication<Application>().resources.displayMetrics.density
-        if (scrollY <= 40 * density) {
+        if (GesturePolicy.isAtTop(scrollY, density)) {
             if (toolbarCollapse != 0f) settleToolbar(false)
             return
         }
-        if (delta == 0 || (delta < 0 && !settings.toolbar.expandOnScrollUp)) return
-        val distance = COLLAPSE_DISTANCE_DP * density * 100f / settings.motion.gestureSensitivity
+        if (delta < 0) toolbarRevealTick++
+        if (delta == 0 || (delta < 0 && !settings.addressBar.expandOnScrollUp)) return
+        val distance = GesturePolicy.collapseDistancePx(density, settings.motion.gestureSensitivity)
         val next = (toolbarCollapse + delta / distance).coerceIn(0f, 1f)
         if (next != toolbarCollapse) {
             toolbarTracking = true
@@ -1377,7 +2135,7 @@ class BrowserViewModel @Inject constructor(
         settleJob?.cancel()
         settleJob = viewModelScope.launch {
             delay(SETTLE_DELAY_MILLIS)
-            settleToolbar(toolbarCollapse >= 0.5f)
+            settleToolbar(GesturePolicy.settlesCollapsed(toolbarCollapse))
         }
     }
 
@@ -1394,7 +2152,10 @@ class BrowserViewModel @Inject constructor(
 
     /** How far a page is pulled, in pixels, before letting go reloads it. */
     fun pullThreshold(): Float =
-        PULL_THRESHOLD_DP * getApplication<Application>().resources.displayMetrics.density * 100f / settings.motion.gestureSensitivity
+        GesturePolicy.pullThresholdPx(
+            getApplication<Application>().resources.displayMetrics.density,
+            settings.motion.gestureSensitivity,
+        )
 
     override fun onMediaStateChanged(session: EngineSession, media: MediaState) {
         val tab = tabFor(session) ?: return
@@ -1402,11 +2163,8 @@ class BrowserViewModel @Inject constructor(
     }
 
     companion object {
-        private const val PULL_THRESHOLD_DP = 110
         private const val IDLE_CHECK_MILLIS = 30_000L
-        private const val COLLAPSE_DISTANCE_DP = 96
         private const val SETTLE_DELAY_MILLIS = 180L
         private const val MAX_BLOB = 25 * 1024 * 1024
-        private val URL_IN_TEXT = Regex("https?://[^\\s]+")
     }
 }

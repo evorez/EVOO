@@ -6,7 +6,13 @@ import android.net.Uri
 import android.view.View
 import kotlinx.coroutines.flow.StateFlow
 
-enum class ProfileKind { NORMAL, PRIVATE }
+/** Which store a session's WebView belongs to: the shared default, the ephemeral
+ * private store, or a named user profile (its store name). */
+sealed interface ProfileKind {
+    data object Normal : ProfileKind
+    data object Private : ProfileKind
+    data class Named(val storeName: String) : ProfileKind
+}
 
 /** What the underlying engine can genuinely do on this device. */
 data class EngineCapabilities(
@@ -18,6 +24,23 @@ data class EngineCapabilities(
     val enginePackage: String,
     val engineVersion: String,
 )
+
+/**
+ * Google sign-in pages (accounts.google.*, accounts.youtube.com). These run inside
+ * EVO like any page — the default user agent carries no WebView markers and no
+ * X-Requested-With is sent — but the strict-mode third-party script/frame toggles
+ * must never block them, or the sign-in button itself disappears.
+ */
+fun isGoogleSignInUrl(url: String): Boolean =
+    url.startsWith("http", ignoreCase = true) && isGoogleSignInHost(Uri.parse(url).host)
+
+private val GOOGLE_SIGN_IN_HOST = Regex("""^accounts\.google\.[a-z]{2,}(\.[a-z]{2})?$""")
+
+/** Pure host check behind [isGoogleSignInUrl], split out so it is unit-testable without android.net.Uri. */
+fun isGoogleSignInHost(host: String?): Boolean {
+    val normalized = host?.lowercase() ?: return false
+    return normalized == "accounts.youtube.com" || GOOGLE_SIGN_IN_HOST.matches(normalized)
+}
 
 enum class SecurityLevel { NONE, SECURE, INSECURE, DANGEROUS }
 
@@ -55,7 +78,7 @@ data class PageState(
     val canGoForward: Boolean = false,
     val security: SecurityLevel = SecurityLevel.NONE,
     val error: PageError? = null,
-    /** ARGB colour advertised by the page, used for adaptive toolbar tint. */
+    /** ARGB colour advertised by the page, used for adaptive addressBar tint. */
     val themeColor: Int? = null,
     val readerAvailable: Boolean = false,
     val media: MediaState = MediaState(),
@@ -210,6 +233,12 @@ interface EngineSession {
      * Slots are independent. False when this engine can't run scripts that early.
      */
     fun setDocumentStartScript(slot: String, script: String?): Boolean
+
+    /**
+     * Exposes [handler] to pages as window.[name]: a synchronous string-in,
+     * string-out bridge for features pages drive directly (no-op by default).
+     */
+    fun setScriptBridge(name: String, handler: ((String) -> String)?) {}
     fun evaluate(script: String, callback: ((String?) -> Unit)? = null)
 
     fun find(query: String)
@@ -254,13 +283,16 @@ interface BrowserEngine {
     /** Erases cookies, storage and cache belonging to the private profile. */
     fun endPrivateSession()
 
-    fun clearBrowsingData(cookies: Boolean, cache: Boolean, storage: Boolean, context: Context)
+    fun clearBrowsingData(cookies: Boolean, cache: Boolean, storage: Boolean, context: Context, profile: ProfileKind = ProfileKind.Normal)
     fun defaultUserAgent(context: Context): String
 
     /** Reads the Cookie header for a URL from [profile]'s jar. Obtain on the main thread; call anywhere. */
     fun cookieSource(profile: ProfileKind): (String) -> String?
     /** Expires the cookies visible to [url] and deletes its origin's web storage. */
-    fun clearSiteData(url: String)
+    fun clearSiteData(url: String, profile: ProfileKind = ProfileKind.Normal)
+
+    /** Deletes a named profile's stored web data. False while it cannot be deleted yet. */
+    fun deleteProfileStore(name: String): Boolean
 
     /** Loads made by the document go through [intercept]; tapped web links are handed to [onLink]. */
     fun createDocumentView(

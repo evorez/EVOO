@@ -33,7 +33,14 @@ jobs:
         run: |
           set -o pipefail
           ./gradlew --continue --no-configuration-cache \
-            testDebugUnitTest test lintDebug assembleDebug assemblePreview assembleRelease 2>&1 | tee build.log
+            testDebugUnitTest test lintDebug assembleDebug assemblePreview assembleRelease :baselineprofile:assemble \
+            :app:stabilityCheck :app:createDebugUnitTestCoverageReport 2>&1 | tee build.log
+      - name: Verify baseline profile shipped in release APK
+        if: success()
+        run: |
+          apk=$(ls app/build/outputs/apk/release/*.apk | head -1)
+          echo "checking $apk"
+          unzip -l "$apk" | grep -q 'assets/dexopt/baseline.prof' || { echo "::error::assets/dexopt/baseline.prof missing from release APK"; unzip -l "$apk" | grep -i dexopt | sed 's/^/::error::APKENTRY /'; exit 1; }
       - name: Report
         if: always()
         run: python3 .github/scripts/report.py unit build.log
@@ -42,6 +49,26 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: .github/scripts/publish-blob.sh app/build/outputs/apk/preview/*.apk core/data/schemas/*/*.json
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: roborazzi-goldens
+          path: |
+            app/src/test/screenshot/**
+            app/build/outputs/roborazzi/**
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: stability-baseline
+          path: app/stability/**
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: coverage
+          path: app/build/reports/coverage/**
+          if-no-files-found: ignore
       - uses: actions/upload-artifact@v7
         if: always()
         with:
@@ -56,6 +83,55 @@ jobs:
             **/build/reports/**
             **/build/test-results/**
           if-no-files-found: ignore
+
+  sign:
+    name: Signed release APK (secrets)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      SIGNED: ${{ secrets.EVO_KEYSTORE_BASE64 != '' }}
+    steps:
+      - name: Notice when signing secrets are absent
+        if: env.SIGNED != 'true'
+        run: echo "::notice title=Signed APK::Signing secrets not set; skipping signed build."
+      - uses: actions/checkout@v7
+        if: env.SIGNED == 'true'
+      - uses: actions/setup-java@v6
+        if: env.SIGNED == 'true'
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+      - name: Build signed release
+        if: env.SIGNED == 'true'
+        env:
+          KEYSTORE_BASE64: ${{ secrets.EVO_KEYSTORE_BASE64 }}
+          EVO_KEYSTORE_PASSWORD: ${{ secrets.EVO_KEYSTORE_PASSWORD }}
+          EVO_KEY_ALIAS: ${{ secrets.EVO_KEY_ALIAS }}
+          EVO_KEY_PASSWORD: ${{ secrets.EVO_KEY_PASSWORD }}
+        run: |
+          export EVO_KEYSTORE_PATH="$RUNNER_TEMP/release.keystore"
+          base64 -d <<< "$KEYSTORE_BASE64" > "$EVO_KEYSTORE_PATH"
+          ./gradlew --no-configuration-cache assembleRelease
+          rm "$EVO_KEYSTORE_PATH"
+      - name: Verify signature and publish blob
+        if: env.SIGNED == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          apk=$(ls app/build/outputs/apk/release/*.apk | head -1)
+          "$tools/apksigner" verify --print-certs "$apk" | tee certificate.txt
+          fingerprint=$(grep -m1 'certificate SHA-256 digest' certificate.txt | awk '{ print $NF }')
+          echo "::notice title=Signed APK::Certificate SHA-256 $fingerprint"
+          mkdir -p dist && cp "$apk" dist/EVO-signed.apk && cp certificate.txt dist/
+          .github/scripts/publish-blob.sh dist/EVO-signed.apk dist/certificate.txt
+      - uses: actions/upload-artifact@v7
+        if: env.SIGNED == 'true'
+        with:
+          name: signed-apk
+          path: dist/*
+          if-no-files-found: error
 
   instrumented:
     name: Emulator tests (API ${{ matrix.api-level }})
@@ -78,7 +154,9 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
       - name: Build the test APKs
-        run: ./gradlew --no-configuration-cache :app:assembleDebug :app:assembleDebugAndroidTest :app:assemblePreview
+        run: |
+          set -o pipefail
+          ./gradlew --no-configuration-cache :app:assembleDebug :app:assembleDebugAndroidTest :app:assemblePreview 2>&1 | tee build.log
       - name: Run on an emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -89,6 +167,21 @@ jobs:
           disable-animations: true
           emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           script: bash .github/scripts/instrumented.sh ${{ matrix.api-level }}
+      - name: Emulator diagnostics
+        if: always()
+        continue-on-error: true
+        run: |
+          diag=""
+          for d in "$HOME"/.android/avd/*; do [ -d "$d" ] && diag="$diag AVD:$d"; done
+          for log in "$HOME"/.android/avd/*.avd/*.log; do
+            [ -f "$log" ] || continue
+            hits=$(grep -iaE 'error|fatal|failed|panic|abort' "$log" | tail -n 6 | tr '\n\r' '  ' | cut -c1-600)
+            [ -n "$hits" ] && diag="$diag LOG($log): $hits"
+          done
+          sdk="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-$HOME/Android/Sdk}}"
+          [ -d "$sdk" ] && diag="$diag SDK:$(ls "$sdk" 2>/dev/null | tr '\n' ',')"
+          diag=$(printf %s "$diag" | sed 's/%/%25/g' | cut -c1-900)
+          echo "::error title=emulator diagnostics::$diag"
       - name: Publish welcome recording
         if: matrix.api-level == 36 && success()
         env:

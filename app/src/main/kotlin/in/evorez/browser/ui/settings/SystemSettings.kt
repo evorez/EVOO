@@ -3,16 +3,44 @@ package `in`.evorez.browser.ui.settings
 import android.content.Context
 import android.content.Intent
 import android.net.ConnectivityManager
+import android.annotation.SuppressLint
 import android.net.Uri
 import android.os.Build
+import android.os.PowerManager
 import android.provider.DocumentsContract
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardOptions
@@ -30,6 +58,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -50,8 +79,11 @@ import `in`.evorez.browser.design.EvoButton
 import `in`.evorez.browser.design.EvoDialog
 import `in`.evorez.browser.design.EvoIconButton
 import `in`.evorez.browser.design.EvoPalette.Tiles
-import `in`.evorez.browser.design.EvoSheet
 import `in`.evorez.browser.design.EvoTextField
+import `in`.evorez.browser.R
+import `in`.evorez.browser.design.EvoIcon
+import `in`.evorez.browser.design.EvoSheet
+import `in`.evorez.browser.design.Glyph
 import `in`.evorez.browser.design.Glyphs
 import `in`.evorez.browser.design.GroupBreak
 import `in`.evorez.browser.design.ListRow
@@ -62,6 +94,8 @@ import `in`.evorez.browser.dns.DnsTestResult
 import `in`.evorez.browser.dns.DnsTester
 import `in`.evorez.browser.dns.EncryptedDns
 import `in`.evorez.browser.model.BrowserSettings
+import `in`.evorez.browser.model.FullscreenMode
+import `in`.evorez.browser.model.ToolbarShortcut
 import `in`.evorez.browser.model.DnsProfile
 import `in`.evorez.browser.model.ParsedUrl
 import `in`.evorez.browser.model.PerformancePreset
@@ -69,7 +103,6 @@ import `in`.evorez.browser.model.RefreshRate
 import `in`.evorez.browser.model.UserAgentProfile
 import `in`.evorez.browser.tabs.SessionCodec
 import `in`.evorez.browser.tabs.SuspensionPolicy
-import `in`.evorez.browser.ui.AppMark
 import `in`.evorez.browser.ui.app
 import `in`.evorez.browser.ui.copyText
 import java.text.SimpleDateFormat
@@ -102,6 +135,7 @@ internal fun DnsSettings(settings: BrowserSettings, update: Update) {
     val status = remember(resumed) { privateDns(context) }
     val results = remember { mutableStateMapOf<String, String>() }
     var adding by remember { mutableStateOf(false) }
+    var showRoutingInfo by remember { mutableStateOf(false) }
 
     val dns = app.container.dns
     val routing by dns.state.collectAsStateWithLifecycle()
@@ -118,13 +152,13 @@ internal fun DnsSettings(settings: BrowserSettings, update: Update) {
             else -> "System-managed: Android resolves names, using Private DNS if it is set up."
         },
     )
-    CheckRow("Android's DNS", subtitle = "System-managed", selected = chosen == null, onSelect = {
+    CheckRow("Android's DNS", value = "System-managed", selected = chosen == null, onSelect = {
         update { it.copy(encryptedDnsProfileId = null) }
     })
     profiles.forEach { profile ->
         CheckRow(
             profile.name,
-            subtitle = results[profile.id] ?: if (profile.dohUrl != null) "Applied by EVO over DNS-over-HTTPS" else "Applied by EVO over DNS-over-TLS",
+            value = results[profile.id] ?: if (profile.dohUrl != null) "DoH" else "DoT",
             selected = chosen?.id == profile.id,
             enabled = dns.supported,
             onSelect = { update { it.copy(encryptedDnsProfileId = profile.id) } },
@@ -155,28 +189,38 @@ internal fun DnsSettings(settings: BrowserSettings, update: Update) {
         )
     }
     ListRow("Add a resolver", titleColor = Evo.colors.accent, onClick = { adding = true })
-    Note(
-        "While a resolver is chosen, EVO passes pages through a small proxy on this phone that only this app can use. " +
-            "Pages stay encrypted end to end, but HTTP/3 is not used, and names on your local network still go to Android. " +
-            "Tests look up example.com with the resolver directly, so they show whether this network lets you reach it.",
+    ListRow(
+        "How EVO routes names", opensPage = true,
+        onClick = { showRoutingInfo = true },
     )
+    if (showRoutingInfo) {
+        EvoDialog("How EVO routes names", onDismiss = { showRoutingInfo = false }, confirmText = "Done", onConfirm = { showRoutingInfo = false }) {
+            Text(
+                "While a resolver is chosen, EVO passes pages through a small proxy on this phone that only this app can use. " +
+                    "Pages stay encrypted end to end, but HTTP/3 is not used, and names on your local network still go to Android. " +
+                    "Tests look up example.com with the resolver directly, so they show whether this network lets you reach it.\n\n" +
+                    "Setting Android Private DNS: paste a resolver's hostname under Private DNS in Android's network settings.",
+                style = Evo.type.body, color = Evo.colors.text,
+            )
+        }
+    }
 
     SectionHeader("Android Private DNS (all apps)")
     ListRow(
         "Private DNS on this network",
-        subtitle = when {
-            Build.VERSION.SDK_INT < 28 -> "Android 9 or newer is needed for Private DNS"
+        value = when {
+            Build.VERSION.SDK_INT < 28 -> "Needs Android 9+"
             status.server != null -> {
                 val known = DnsProfiles.forDotHost(status.server, settings.customDnsProfiles)?.name
-                "System-managed: encrypted with ${status.server}" + (known?.let { " ($it)" } ?: "")
+                status.server + (known?.let { " ($it)" } ?: "")
             }
-            status.active -> "System-managed: encrypted because this network's resolver supports it"
-            else -> "System-managed: not encrypted"
+            status.active -> "Encrypted"
+            else -> "Not encrypted"
         },
         glyph = if (status.active) Glyphs.ShieldCheck else Glyphs.Shield,
         tile = if (status.active) Tiles.Green else Tiles.Grey,
     )
-    ListRow("Open Android network settings", subtitle = "Configuration only: paste a resolver's hostname under Private DNS", opensPage = true, onClick = {
+    ListRow("Open Android network settings", opensPage = true, onClick = {
         runCatching { context.startActivity(Intent(Settings.ACTION_WIRELESS_SETTINGS)) }
             .onFailure { vm.message = UiMessage("Open Settings, then Network & internet") }
     })
@@ -235,6 +279,37 @@ private fun folderName(tree: String): String = runCatching {
     DocumentsContract.getTreeDocumentId(tree.toUri()).substringAfter(':').ifEmpty { "Storage root" }
 }.getOrDefault("Chosen folder")
 
+/** The system's direct "allow" dialog excusing EVO from battery limits, so 2X transfers are not throttled in the background. */
+    // Sideloaded builds have no Play review; this fires only from the user's own settings toggle.
+@SuppressLint("BatteryLife")
+private fun requestIgnoreBatteryOptimizations(context: Context) {
+    val power = context.getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return
+    if (power.isIgnoringBatteryOptimizations(context.packageName)) return
+    val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS)
+        .setData("package:${context.packageName}".toUri())
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    runCatching { context.startActivity(intent) }
+}
+
+/** Which shortcuts the Toolbar (the 3-dots menu) shows; turn off anything not wanted. */
+@Composable
+internal fun ToolbarMenuSettings(settings: BrowserSettings, update: Update) {
+    GroupBreak(8.dp)
+    ToolbarShortcut.entries.forEach { shortcut ->
+        SwitchRow(
+            shortcut.title, shortcut in settings.toolbarShortcuts,
+            { on ->
+                update { s ->
+                    s.copy(
+                        toolbarShortcuts = if (on) s.toolbarShortcuts + shortcut else s.toolbarShortcuts - shortcut,
+                    )
+                }
+            },
+        )
+    }
+    InfoRow("Hidden toolbar items", "Hidden items disappear from the Toolbar menu until turned back on here.")
+}
+
 @Composable
 internal fun DownloadSettings(settings: BrowserSettings, update: Update) {
     val context = LocalContext.current
@@ -255,6 +330,13 @@ internal fun DownloadSettings(settings: BrowserSettings, update: Update) {
         "Ask before downloading", settings.confirmDownloads, { on -> update { it.copy(confirmDownloads = on) } },
         subtitle = "Files that can install software or run code always ask",
     )
+    SwitchRow(
+        "2X download speed", settings.fastDownloads,
+        { on ->
+            update { it.copy(fastDownloads = on) }
+            if (on) requestIgnoreBatteryOptimizations(context)
+        },
+    )
     ListRow(
         "Save to",
         value = settings.downloadTreeUri?.let(::folderName) ?: "Downloads folder",
@@ -267,7 +349,7 @@ internal fun DownloadSettings(settings: BrowserSettings, update: Update) {
             update { it.copy(downloadTreeUri = null) }
         })
     }
-    Note("Downloads from private tabs are saved as files but never listed after the private session ends.")
+    InfoRow("Private tab downloads", "Downloads from private tabs are saved as files but never listed after the private session ends.")
 }
 
 @Composable
@@ -276,18 +358,21 @@ internal fun MediaSettings(settings: BrowserSettings, update: Update) {
     GroupBreak(8.dp)
     SwitchRow(
         "Picture-in-picture when leaving", settings.autoPictureInPicture, { on -> update { it.copy(autoPictureInPicture = on) } },
-        subtitle = "Keeps fullscreen video floating when you go home",
     )
     SwitchRow(
         "Play in the background", settings.backgroundPlayback, { on -> update { it.copy(backgroundPlayback = on) } },
-        subtitle = if (capabilities.mediaBridge) "With playback controls in the notification" else "Not supported by this WebView version",
+        value = if (capabilities.mediaBridge) null else "Not supported",
         enabled = capabilities.mediaBridge,
     )
     SwitchRow(
         "Turn wide videos to landscape", settings.landscapeFullscreenVideo,
         { on -> update { it.copy(landscapeFullscreenVideo = on) } },
     )
-    Note("Some sites stop playback when they are in the background, and EVO doesn't work around their rules.")
+    // Fullscreen behaviour lives with media (EVO-04), not the address bar.
+    ChoiceRow("Fullscreen mode", FullscreenMode.entries, settings.fullscreenMode, { it.label() }) { mode ->
+        update { it.copy(fullscreenMode = mode) }
+    }
+    InfoRow("Background playback", "Some sites stop playback when they are in the background, and EVO doesn't work around their rules.")
 }
 
 @Composable
@@ -326,7 +411,7 @@ internal fun AdvancedSettings(settings: BrowserSettings, update: Update) {
             "User agent string", Modifier.cell(), plain = true,
         )
     }
-    Note("A different user agent only changes what sites are told. Rendering is still done by this device's WebView.")
+    InfoRow("User agents", "A different user agent only changes what sites are told. Rendering is still done by this device's WebView.")
 
     SectionHeader("Reset")
     ListRow("Reset all settings", titleColor = Evo.colors.danger, onClick = { resetting = true })
@@ -375,7 +460,11 @@ internal fun BackupSettings(settings: BrowserSettings, update: Update) {
             val saved = withContext(Dispatchers.IO) {
                 val bytes = BackupCodec.write(content, secret.takeIf { it.isNotEmpty() })
                 secret.fill('\u0000')
-                runCatching { context.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(bytes) } }.isSuccess
+                runCatching {
+                    val out = context.contentResolver.openOutputStream(uri, "wt") ?: return@runCatching false
+                    out.use { it.write(bytes) }
+                    true
+                }.getOrDefault(false)
             }
             busy = false
             password = ""
@@ -474,7 +563,7 @@ internal fun BackupSettings(settings: BrowserSettings, update: Update) {
 }
 
 private fun readLimited(context: Context, uri: Uri, limit: Int): ByteArray? = runCatching {
-    context.contentResolver.openInputStream(uri)!!.use { input ->
+    context.contentResolver.openInputStream(uri)?.use { input ->
         val output = java.io.ByteArrayOutputStream()
         val buffer = ByteArray(64 * 1024)
         while (true) {
@@ -512,43 +601,162 @@ private suspend fun restore(
         ?.forEach { vm.newTab(it.url, private = false, select = false) }
 }
 
+private const val EVO_WEBSITE_URL = "https://evorez.in"
+private const val EVO_PRIVACY_URL = "https://evorez.in/evo/privacy"
+private const val EVO_TERMS_URL = "https://evorez.in/evo/terms"
+private const val EVO_TELEGRAM_URL = "https://t.me/evorezlabs"
+
 @Composable
 internal fun AboutSettings(settings: BrowserSettings, update: Update) {
-    val capabilities = app.container.engine.capabilities
-    Column(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        AppMark(84.dp)
-        Spacer(Modifier.height(12.dp))
-        Text("EVO Browser", style = Evo.type.title, color = Evo.colors.text)
-        Text("Browse Evolved.", style = Evo.type.label, color = Evo.colors.textMuted)
-    }
-    ListRow("Version", value = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
-    ListRow("Developer", value = "EVOREZ")
-    ListRow("Web engine", subtitle = "${capabilities.enginePackage}\n${capabilities.engineVersion}")
-    Note("Keep Android System WebView up to date: it carries the engine's security fixes.")
-    GroupBreak(12.dp)
-    ListRow("Privacy", subtitle = "EVO has no accounts, analytics, crash reporting or ads. Your data stays on this device.", glyph = Glyphs.ShieldCheck, tile = Tiles.Blue)
-
-    SectionHeader("Open-source licences")
-    ListRow("Mozilla Readability 0.6.0", subtitle = "Apache License 2.0 · Copyright © 2010 Arc90 Inc")
-    ListRow("Jetpack and Compose, Kotlin, kotlinx libraries", subtitle = "Apache License 2.0")
-    ListRow("ZXing core", subtitle = "Apache License 2.0")
-    ListRow("Public Suffix List", subtitle = "Mozilla Public License 2.0 · publicsuffix.org")
-
-    // The licence asks for a copy of itself and of any notices to travel with the app.
     val context = LocalContext.current
-    var licence by remember { mutableStateOf<Pair<String, String>?>(null) }
-    fun show(title: String, vararg files: String) {
-        licence = title to files.joinToString("\n") { name ->
-            context.assets.open("licenses/$name").bufferedReader().use { it.readText() }
-        }
+    val scope = app
+    // External links (website, Telegram): HTTPS intent with a friendly
+    // retry message on failure — About must never crash (EVO-17).
+    fun openExternal(url: String) {
+        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri())) }
+            .onFailure { scope.vm.message = UiMessage("Couldn't open that link. Check your connection and try again.") }
     }
-    ListRow("Apache License 2.0", subtitle = "Full text and notices", opensPage = true, onClick = { show("Apache License 2.0", "NOTICE.txt", "Apache-2.0.txt") })
-    ListRow("Inter typeface", subtitle = "SIL Open Font License 1.1 · © The Inter Project Authors", opensPage = true, onClick = { show("Inter typeface", "Inter-OFL.txt") })
-    ListRow("Lucide icons", subtitle = "ISC License · parts from Feather, MIT", opensPage = true, onClick = { show("Lucide icons", "Lucide.txt") })
-    Note("Third-party filter lists are downloaded from their publishers under their own licences.")
-    licence?.let { (title, text) ->
-        EvoSheet(title, onDismiss = { licence = null }) {
-            Text(text, Modifier.padding(horizontal = 20.dp), style = Evo.type.caption, color = Evo.colors.text)
+    // The legal documents live on evorez.in: open them in a browser tab first,
+    // with the system browser as fallback; failures degrade to the same message.
+    fun openDocument(url: String) {
+        val openedInApp = runCatching {
+            scope.vm.load(url)
+            scope.nav.home()
+            true
+        }.getOrDefault(false)
+        if (!openedInApp) openExternal(url)
+    }
+    Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp)) {
+        // Unified profile card (EVO-18 correction): the owner's portrait,
+        // name and the app's dynamic version in one centered card. The
+        // portrait asset is res/drawable-nodpi/owner_portrait.jpg.
+        Column(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Evo.colors.surface)
+                .border(1.dp, Evo.colors.separator, RoundedCornerShape(24.dp))
+                .padding(vertical = 28.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Box(
+                Modifier.size(108.dp).border(1.dp, Evo.colors.accent, CircleShape)
+                    .padding(4.dp).clip(CircleShape),
+            ) {
+                Image(
+                    painterResource(R.drawable.owner_portrait),
+                    contentDescription = "Portrait of Evorez",
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop,
+                )
+            }
+            Spacer(Modifier.height(16.dp))
+            Text(
+                "EVOREZ",
+                style = Evo.type.title.copy(fontWeight = FontWeight.Bold),
+                color = Evo.colors.text,
+            )
+            Spacer(Modifier.height(10.dp))
+            Text(
+                "Version ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
+                style = Evo.type.caption,
+                maxLines = 1,
+                softWrap = false,
+                color = Evo.colors.textMuted,
+                modifier = Modifier.clip(RoundedCornerShape(50)).background(Evo.colors.surfaceRaised)
+                    .padding(horizontal = 14.dp, vertical = 6.dp),
+            )
+        }
+        Spacer(Modifier.height(20.dp))
+        // Outside the card, centered: Telegram (left) and Website (right).
+        Row(
+            Modifier.align(Alignment.CenterHorizontally),
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            AboutRoundButton(Glyphs.Send, "Telegram") { openExternal(EVO_TELEGRAM_URL) }
+            AboutRoundButton(Glyphs.Globe, "Website") { openExternal(EVO_WEBSITE_URL) }
+        }
+        Spacer(Modifier.height(24.dp))
+        Row(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Evo.colors.surface)
+                .border(1.dp, Evo.colors.separator, RoundedCornerShape(20.dp))
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            EvoIcon(Glyphs.Lightbulb, null, tint = Evo.colors.accent, size = 20.dp)
+            Text("Any new ideas?", style = Evo.type.body, color = Evo.colors.text, modifier = Modifier.weight(1f).padding(start = 8.dp))
+            Box(
+                Modifier.clip(RoundedCornerShape(50))
+                    .border(1.dp, Evo.colors.accent.copy(alpha = 0.45f), RoundedCornerShape(50))
+                    .heightIn(min = 48.dp)
+                    .clickable(role = Role.Button, onClickLabel = "Message EVOREZ on Telegram") { openExternal(EVO_TELEGRAM_URL) }
+                    .padding(horizontal = 16.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text("DM me", style = Evo.type.label, color = Evo.colors.accent, softWrap = false)
+            }
+        }
+        Spacer(Modifier.height(24.dp))
+        // Legal documents (EVO-17): expandable cards with a short summary and a
+        // button to the full document on evorez.in. No legal text is invented
+        // here beyond these summaries; the documents themselves are canonical.
+        LegalCard(
+            title = "Privacy policy",
+            glyph = Glyphs.ShieldCheck,
+            summary = "EVO has no accounts, analytics or advertising SDKs. Your history, bookmarks, tabs and settings stay on this device, and EVOREZ cannot see or recover them. Private tabs keep no history, cookies or site data after they close.",
+            onOpenDocument = { openDocument(EVO_PRIVACY_URL) },
+        )
+        Spacer(Modifier.height(12.dp))
+        LegalCard(
+            title = "Terms of use",
+            glyph = Glyphs.Reader,
+            summary = "EVO is provided as-is, without warranty of any kind. Websites and their content belong to their respective owners, and you are responsible for how you use EVO. Evo Wallet keys stay encrypted on this device and every signature needs your approval; EVOREZ is not a party to any transaction and cannot reverse one.",
+            onOpenDocument = { openDocument(EVO_TERMS_URL) },
+        )
+    }
+}
+
+@Composable
+private fun AboutRoundButton(glyph: Glyph, label: String, onClick: () -> Unit) {
+    Box(
+        Modifier.size(56.dp).clip(CircleShape).background(Evo.colors.surface)
+            .border(1.dp, Evo.colors.separator, CircleShape)
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) {
+        EvoIcon(glyph, null, tint = Evo.colors.text, size = 24.dp)
+    }
+}
+
+/** A legal document row that unfolds to its summary and the full-document button. */
+@Composable
+private fun LegalCard(title: String, glyph: Glyph, summary: String, onOpenDocument: () -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    val rotation by animateFloatAsState(if (open) 180f else 0f, spring(stiffness = 300f), label = "legalChevron")
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Evo.colors.surface)
+            .border(1.dp, Evo.colors.separator, RoundedCornerShape(20.dp))
+            .animateContentSize(),
+    ) {
+        Row(
+            Modifier.fillMaxWidth()
+                .clickable(role = Role.Button, onClickLabel = if (open) "Collapse $title" else "Expand $title") { open = !open }
+                .semantics { heading() }
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            EvoIcon(glyph, null, tint = Evo.colors.accent, size = 20.dp)
+            Spacer(Modifier.width(10.dp))
+            Text(title, style = Evo.type.body, color = Evo.colors.text, modifier = Modifier.weight(1f))
+            EvoIcon(
+                Glyphs.Down, null, tint = Evo.colors.textMuted.copy(alpha = 0.55f), size = 18.dp,
+                modifier = Modifier.graphicsLayer(rotationZ = rotation),
+            )
+        }
+        if (open) {
+            Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp)) {
+                Text(summary, style = Evo.type.body, color = Evo.colors.textMuted)
+                Spacer(Modifier.height(12.dp))
+                EvoButton("Open full document", onOpenDocument, Modifier.fillMaxWidth(), glyph = Glyphs.Globe)
+            }
         }
     }
 }

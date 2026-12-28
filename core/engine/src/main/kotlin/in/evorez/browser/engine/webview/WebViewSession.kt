@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.MutableContextWrapper
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.net.Uri
 import android.net.http.SslCertificate
 import android.net.http.SslError
 import android.os.Build
@@ -19,6 +20,7 @@ import android.view.ViewGroup
 import android.webkit.GeolocationPermissions
 import android.webkit.HttpAuthHandler
 import android.webkit.JsPromptResult
+import android.webkit.JavascriptInterface
 import android.webkit.JsResult
 import android.webkit.PermissionRequest
 import android.webkit.RenderProcessGoneDetail
@@ -77,7 +79,7 @@ internal class WebViewSession(
     private val engine: WebViewEngine,
     context: Context,
     override val profile: ProfileKind,
-    config: SessionConfig,
+    private val config: SessionConfig,
     override var delegate: SessionDelegate,
 ) : EngineSession {
     private val contextWrapper = MutableContextWrapper(context)
@@ -86,7 +88,7 @@ internal class WebViewSession(
             contextWrapper,
             if (config.darken) android.R.style.Theme_Material_NoActionBar else android.R.style.Theme_Material_Light_NoActionBar,
         ),
-        incognito = profile == ProfileKind.PRIVATE,
+        incognito = profile == ProfileKind.Private,
     )
     private val mutableState = MutableStateFlow(PageState())
     private val mutableFind = MutableStateFlow(FindResult())
@@ -114,8 +116,22 @@ internal class WebViewSession(
     private var destroyed = false
 
     init {
+        try {
+            initSession()
+        } catch (t: Throwable) {
+            // A WebView whose setup threw must not leak its native side.
+            runCatching { webView.destroy() }
+            throw t
+        }
+    }
+
+    private fun initSession() {
         // The profile must be assigned before the WebView is used for anything else.
-        if (profile == ProfileKind.PRIVATE) engine.bindPrivateProfile(webView)
+        when (profile) {
+            ProfileKind.Private -> engine.bindPrivateProfile(webView)
+            is ProfileKind.Named -> engine.bindNamedProfile(webView, profile.storeName)
+            ProfileKind.Normal -> Unit
+        }
         applyStaticSettings()
         configure(config)
         webView.webViewClient = Client()
@@ -149,6 +165,8 @@ internal class WebViewSession(
             javaScriptCanOpenWindowsAutomatically = false
             allowFileAccess = false
             allowContentAccess = false
+            allowFileAccessFromFileURLs = false
+            allowUniversalAccessFromFileURLs = false
             mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
             builtInZoomControls = true
             displayZoomControls = false
@@ -156,6 +174,8 @@ internal class WebViewSession(
             loadWithOverviewMode = true
             mediaPlaybackRequiresUserGesture = true
         }
+        // No edge glow: pull-to-refresh and the collapsing bar do the talking.
+        webView.overScrollMode = View.OVER_SCROLL_NEVER
         if (WebViewFeature.isFeatureSupported(WebViewFeature.REQUESTED_WITH_HEADER_ALLOW_LIST)) {
             // An empty allow list: send X-Requested-With to no origin.
             WebSettingsCompat.setRequestedWithHeaderOriginAllowList(webView.settings, emptySet())
@@ -253,6 +273,19 @@ internal class WebViewSession(
         return true
     }
 
+    @Volatile private var scriptBridgeHandler: ((String) -> String)? = null
+    private val scriptBridge = object {
+        @JavascriptInterface
+        fun post(message: String): String =
+            runCatching { scriptBridgeHandler?.invoke(message) }.getOrNull().orEmpty()
+    }
+
+    override fun setScriptBridge(name: String, handler: ((String) -> String)?) {
+        scriptBridgeHandler = handler
+        if (handler == null) webView.removeJavascriptInterface(name)
+        else webView.addJavascriptInterface(scriptBridge, name)
+    }
+
     override fun evaluate(script: String, callback: ((String?) -> Unit)?) {
         if (destroyed) return
         webView.evaluateJavascript(script, callback?.let { cb -> ValueCallback { cb(it) } })
@@ -275,11 +308,13 @@ internal class WebViewSession(
         mediaReply?.postMessage(command)
     }
 
-    override fun saveState(): ByteArray? {
+    override fun saveState(): ByteArray? = runCatching {
+        // A detached or crashed-renderer WebView may refuse to save; that must never
+        // take down the tab switch that asked (restoreState is guarded the same way).
         val bundle = Bundle()
-        webView.saveState(bundle) ?: return null
+        webView.saveState(bundle) ?: return@runCatching null
         val entries = bundle.keySet().mapNotNull { key -> bundle.getByteArray(key)?.let { key to it } }
-        if (entries.isEmpty()) return null
+        if (entries.isEmpty()) return@runCatching null
         val bytes = ByteArrayOutputStream()
         DataOutputStream(bytes).use { out ->
             out.writeInt(entries.size)
@@ -289,15 +324,19 @@ internal class WebViewSession(
                 out.write(value)
             }
         }
-        return bytes.toByteArray()
-    }
+        bytes.toByteArray()
+    }.getOrNull()
 
     override fun restoreState(state: ByteArray): Boolean = runCatching {
         val bundle = Bundle()
         DataInputStream(ByteArrayInputStream(state)).use { input ->
-            repeat(input.readInt()) {
+            val count = input.readInt()
+            require(count in 0..MAX_STATE_ENTRIES) { "Too many tab-state entries" }
+            repeat(count) {
                 val key = input.readUTF()
-                val value = ByteArray(input.readInt())
+                val size = input.readInt()
+                require(size in 0..MAX_STATE_ENTRY_BYTES) { "Tab-state entry too large" }
+                val value = ByteArray(size)
                 input.readFully(value)
                 bundle.putByteArray(key, value)
             }
@@ -306,6 +345,9 @@ internal class WebViewSession(
     }.getOrDefault(false)
 
     override fun captureThumbnail(maxWidthPx: Int): Bitmap? {
+        // From the tabs screen the page view is out of the window; drawing it then is
+        // not supported everywhere. Its thumbnail was taken when the screen opened.
+        if (!webView.isAttachedToWindow) return null
         val width = webView.width
         val height = webView.height
         if (width <= 0 || height <= 0 || mutableState.value.error != null) return null
@@ -354,7 +396,7 @@ internal class WebViewSession(
         webView.webChromeClient = null
         webView.webViewClient = DetachedClient()
         webView.setDownloadListener(null)
-        if (profile == ProfileKind.PRIVATE) {
+        if (profile == ProfileKind.Private) {
             webView.clearCache(true)
             webView.clearFormData()
             webView.clearHistory()
@@ -376,6 +418,13 @@ internal class WebViewSession(
     }
 
     private fun refreshNavigation() = update { copy(canGoBack = webView.canGoBack(), canGoForward = webView.canGoForward()) }
+
+    private fun originOf(url: String?): String? {
+        val uri = url?.let { runCatching { Uri.parse(it) }.getOrNull() } ?: return null
+        val host = uri.host ?: return null
+        val scheme = uri.scheme?.lowercase() ?: return null
+        return if (uri.port > 0) "$scheme://$host:${uri.port}" else "$scheme://$host"
+    }
 
     private fun securityFor(url: String): SecurityLevel = when {
         url.startsWith("https:", true) -> SecurityLevel.SECURE
@@ -431,7 +480,11 @@ internal class WebViewSession(
 
     private fun installMediaBridge() {
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) return
-        WebViewCompat.addWebMessageListener(webView, Scripts.MEDIA_BRIDGE, setOf("*")) { _, message, _, _, replyProxy ->
+        WebViewCompat.addWebMessageListener(webView, Scripts.MEDIA_BRIDGE, setOf("*")) { _, message, sourceOrigin, isMainFrame, replyProxy ->
+            // Only the committed main frame may drive the media controls; a framed ad must not fake them.
+            if (!isMainFrame) return@addWebMessageListener
+            val origin = originOf(webView.url) ?: return@addWebMessageListener
+            if (originOf(sourceOrigin.toString()) != origin) return@addWebMessageListener
             val data = message.data ?: return@addWebMessageListener
             if (data.length > 2_000) return@addWebMessageListener
             val json = runCatching { JSONObject(data) }.getOrNull() ?: return@addWebMessageListener
@@ -507,7 +560,7 @@ internal class WebViewSession(
             }
             return when (delegate.intercept(this@WebViewSession, info)) {
                 InterceptDecision.Allow -> null
-                InterceptDecision.Block -> WebViewEngine.blockedResponse()
+                InterceptDecision.Block -> WebViewEngine.blockedResponseFor(info)
             }
         }
 
@@ -751,5 +804,8 @@ internal class WebViewSession(
     private companion object {
         /** Android's WebView has no switch for these, so they go out only with pages EVO itself opens. */
         val PRIVACY_HEADERS = mapOf("DNT" to "1", "Sec-GPC" to "1")
+
+        private const val MAX_STATE_ENTRIES = 512
+        private const val MAX_STATE_ENTRY_BYTES = 32 * 1024 * 1024
     }
 }

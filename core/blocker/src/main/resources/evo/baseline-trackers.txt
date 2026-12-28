@@ -1,5 +1,6 @@
 ! Title: EVO Baseline (trackers)
-! Original list maintained by EVOREZ LABS for EVO. License: same as EVO.
+! Original list maintained by EVOREZ LABS for EVO; domain names compiled from public tracker registries.
+! Works offline from the first launch, before downloaded lists arrive. Never applied to a page's own address.
 ||scorecardresearch.com^
 ||quantserve.com^
 ||googletagservices.com^
@@ -42,6 +43,158 @@
 ||branch.io^$third-party
 ||adjust.com^$third-party
 ||appsflyer.com^$third-party
+||connect.facebook.net^
 ||connect.facebook.net^*/fbevents.js
 ||facebook.com/tr?
 ||sc-static.net/scevent.min.js
+! Session recording and product analytics
+||cloudflareinsights.com^
+||fingerprintjs.com^
+||fpjs.io^
+||freshmarketer.com^
+||heapanalytics.com^
+||luckyorange.com^
+||luckyorange.net^
+||posthog.com^
+||quantcast.com^
+||rudderlabs.com^
+||rudderstack.com^
+||sailthru.com^
+||siftscience.com^
+||snowplowanalytics.com^
+||stats.wp.com^
+! Identity syncing and data brokers
+||crwdcntrl.net^
+||id5-sync.com^
+||mathtag.com^
+||onetag-sys.com^
+||permutive.com^
+||pippio.com^
+||uidapi.com^
+||wzrkt.com^
+! A/B testing, email and live-chat trackers (specific hosts only)
+||cdn.optimizely.com^
+||dynamicyield.com^
+||launchdarkly.com^
+||track.hubspot.com^
+||munchkin.marketo.net^
+||click.mailchimp.com^
+||widget.intercom.io^
+||js.driftt.com^
+||sdk.iad-01.braze.com^
+||cdn.braze.com^
+||cdn.onesignal.com^
+||static.klaviyo.com^
+||customer.io^
+! Error and crash reporting
+||bugsnag.com^
+||sentry-cdn.com^
+||app.getsentry.com^
+||js-agent.newrelic.com^
+||browser-intake-datadoghq.com^
+||lr-ingest.com^
+! Social network pixels (the networks' own sites stay reachable)
+||pixel.facebook.com^
+||an.facebook.com^
+||tr.facebook.com^
+||graph.facebook.com^
+||graph.instagram.com^
+||ads.snapchat.com^
+||sc-analytics.appspot.com^
+||ads.linkedin.com^
+||analytics.pointdrive.linkedin.com^
+||ads-api.twitter.com^
+||analytics.x.com^
+||ads.x.com^
+||events.reddit.com^
+||events.redditmedia.com^
+||analytics-sg.tiktok.com^
+||ads.tiktok.com^
+||log.byteoversea.com^
+||mon.byteoversea.com^
+||mcs-va.tiktokv.com^
+||mon.tiktokv.com^
+||ads.pinterest.com^
+||pixel.quora.com^
+||qevents.quora.com^
+||px.srvcs.tumblr.com^
+||ads.vk.com^
+||ad.mail.ru^
+||top-fwz1.mail.ru^
+! Apple ad and metrics hosts (apple.com itself stays reachable)
+||advertising.apple.com^
+||tr.iadsdk.apple.com^
+||iadsdk.apple.com^
+||metrics.icloud.com^
+||metrics.apple.com^
+||metrics.mzstatic.com^
+||api-adservices.apple.com^
+||books-analytics-events.apple.com^
+||notes-analytics-events.apple.com^
+||xp.apple.com^
+! Phone makers' telemetry (their shops and support sites stay reachable)
+||iot-eu-logser.realme.com^
+||iot-logser.realme.com^
+||adsfs.oppomobile.com^
+||click.oneplus.cn^
+||open.oneplus.net^
+||ads.huawei.com^
+||metrics.data.hicloud.com^
+||metrics2.data.hicloud.com^
+||grs.hicloud.com^
+||logservice.hicloud.com^
+||logbak.hicloud.com^
+||api.ad.xiaomi.com^
+||data.mistat.xiaomi.com^
+||data.mistat.india.xiaomi.com^
+||data.mistat.rus.xiaomi.com^
+||globalapi.ad.xiaomi.com^
+||sdkconfig.ad.xiaomi.com^
+||sdkconfig.ad.intl.xiaomi.com^
+||tracking.miui.com^
+||tracking.rus.miui.com^
+||smetrics.samsung.com^
+||samsung-com.112.2o7.net^
+||analytics-api.samsunghealthcn.com^
+||ngfts.lge.com^
+||logs.roku.com^
+||ads.roku.com^
+||ads.vizio.com^
+! Platform telemetry (specific hosts only)
+||vortex.data.microsoft.com^
+||browser.events.data.msn.com^
+||device-metrics-us.amazon.com^
+||device-metrics-us-2.amazon.com^
+||analytics.adobe.io^
+||metrika.yandex.ru^
+||metrics.brightcove.com^
+! Yahoo analytics hosts (mail and landing pages stay reachable)
+||analytics.yahoo.com^
+||geo.yahoo.com^
+||udc.yahoo.com^
+||udcm.yahoo.com^
+||analytics.query.yahoo.com^
+! Consent managers (blocking stops their trackers loading with the page)
+||cdn.cookielaw.org^
+||privacyportal.onetrust.com^
+||geolocation.onetrust.com^
+||consent.cookiebot.com^
+||consentcdn.cookiebot.com^
+||consent.trustarc.com^
+||sdk.privacy-center.org^
+||cdn.privacy-mgmt.com^
+||app.usercentrics.eu^
+||cmp.osano.com^
+||cmp.inmobi.com^
+||fundingchoicesmessages.google.com^
+! More analytics, attribution and reporting hosts
+||c.bing.com^
+||click.googleanalytics.com^
+||tagmanager.google.com^
+||bnc.lt^
+||singular.net^
+||sentry.io^$third-party
+||d.reddit.com^
+||firebase-settings.crashlytics.com^
+||cookiebot.com^$third-party
+||optimizely.com^$third-party

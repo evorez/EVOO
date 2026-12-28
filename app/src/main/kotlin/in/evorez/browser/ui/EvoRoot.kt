@@ -11,6 +11,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
@@ -67,7 +68,9 @@ import `in`.evorez.browser.design.EvoTheme
 import `in`.evorez.browser.design.GlassSurface
 import `in`.evorez.browser.design.Glyphs
 import `in`.evorez.browser.model.BrowserSettings
-import `in`.evorez.browser.model.ToolbarStyle
+import `in`.evorez.browser.model.FullscreenMode
+import `in`.evorez.browser.model.ThemeId
+import `in`.evorez.browser.model.AddressBarStyle
 import `in`.evorez.browser.navigation.UrlDisplay
 import `in`.evorez.browser.ui.browser.BrowserScreen
 import `in`.evorez.browser.ui.browser.nearTop
@@ -84,7 +87,8 @@ import kotlinx.coroutines.delay
 
 sealed interface Screen {
     data object Browser : Screen
-    data object Tabs : Screen
+    /** [forPane] picks a tab for one split pane instead of switching the browser to it. */
+    data class Tabs(val forPane: String? = null) : Screen
     data object Bookmarks : Screen
     data object History : Screen
     data object Downloads : Screen
@@ -97,7 +101,7 @@ sealed interface Screen {
 
 class Navigator {
     val stack = mutableStateListOf<Screen>(Screen.Browser)
-    val current: Screen get() = stack.last()
+    val current: Screen get() = stack.lastOrNull() ?: Screen.Browser
 
     fun open(screen: Screen) {
         if (current != screen) stack.add(screen)
@@ -138,7 +142,7 @@ fun EvoRoot(vm: BrowserViewModel, activity: MainActivity) {
     EvoTheme(settings) {
         CompositionLocalProvider(LocalApp provides scope) {
             val secure = settings.appLock || (tabs.privateMode && settings.privateScreenshotProtection)
-            WindowPolicy(secure)
+            WindowPolicy(secure, settings.fullscreenMode == FullscreenMode.IMMERSIVE && nav.current == Screen.Browser)
             RefreshRatePolicy(settings)
 
             // Arriving through a link, or with pages already open, skips the welcome for good.
@@ -153,18 +157,28 @@ fun EvoRoot(vm: BrowserViewModel, activity: MainActivity) {
                     activity.requestedScreen = null
                 }
             }
+            // With the System theme, websites follow an OS light/dark change as well.
+            val systemDark = isSystemInDarkTheme()
+            LaunchedEffect(settings.theme, systemDark) {
+                if (settings.theme == ThemeId.SYSTEM && settings.websiteDarkMode != systemDark) {
+                    container.updateSettings { it.copy(websiteDarkMode = systemDark) }
+                }
+            }
 
             Box(Modifier.fillMaxSize().background(Evo.colors.background)) {
                 val fullscreen = vm.fullscreen
+                // In picture-in-picture the small window shows the video and nothing else — but
+                // the page and the fullscreen view stay composed and attached underneath it
+                // (the fullscreen frame is opaque). Detaching the page WebView, or moving the
+                // video view to a new parent, makes Chromium pause the video.
+                val pip = activity.inPictureInPicture
                 // Nothing from a private tab may show before it is unlocked.
-                val privateLocked = tabs.privateMode && settings.privateTabLock && !activity.privateUnlocked
+                val privateLocked = !pip && tabs.privateMode && settings.privateTabLock && !activity.privateUnlocked
                 when {
-                    // The small window shows the video and nothing else: no pages, lists or unlock prompts.
-                    activity.inPictureInPicture -> { if (fullscreen != null) FullscreenView() }
-                    settings.appLock && !activity.appUnlocked -> LockScreen("EVO is locked", "Unlock EVO") { activity.appUnlocked = true }
+                    settings.appLock && !activity.appUnlocked && !pip -> LockScreen("EVO is locked", "Unlock EVO") { activity.appUnlocked = true }
                     // Until the session is back, pages that would skip the welcome aren't known.
-                    !settings.onboardingDone && !skipWelcome && !vm.restored && tabs.tabs.isEmpty() -> {}
-                    !settings.onboardingDone && !skipWelcome -> {
+                    !pip && !settings.onboardingDone && !skipWelcome && !vm.restored && tabs.tabs.isEmpty() -> {}
+                    !pip && !settings.onboardingDone && !skipWelcome -> {
                         Welcome()
                         MessageHost(Modifier.align(Alignment.BottomCenter))
                     }
@@ -178,7 +192,7 @@ fun EvoRoot(vm: BrowserViewModel, activity: MainActivity) {
                             },
                             label = "screen",
                         ) { screen ->
-                            val showsTabs = screen == Screen.Browser || screen == Screen.Tabs ||
+                            val showsTabs = screen == Screen.Browser || screen is Screen.Tabs ||
                                 screen is Screen.Reader && screen.savedId == null
                             if (privateLocked && showsTabs) {
                                 val leave = {
@@ -191,7 +205,7 @@ fun EvoRoot(vm: BrowserViewModel, activity: MainActivity) {
                             } else {
                                 when (screen) {
                                     Screen.Browser -> BrowserScreen()
-                                    Screen.Tabs -> TabOverview()
+                                    is Screen.Tabs -> TabOverview(screen.forPane)
                                     Screen.Bookmarks -> BookmarksScreen()
                                     Screen.History -> HistoryScreen()
                                     Screen.Downloads -> DownloadsScreen()
@@ -202,12 +216,13 @@ fun EvoRoot(vm: BrowserViewModel, activity: MainActivity) {
                                 }
                             }
                         }
-                        if (!privateLocked) PromptHost()
+                        if (!privateLocked && !pip) PromptHost()
                         if (fullscreen != null && !privateLocked) {
                             BackHandler { vm.dismissFullscreen() }
                             FullscreenView()
                         }
-                        MessageHost(Modifier.align(Alignment.BottomCenter))
+                        if (!pip) MessageHost(Modifier.align(Alignment.BottomCenter))
+                        DownloadIsland(active = !privateLocked && !pip, modifier = Modifier.align(Alignment.TopCenter))
                     }
                 }
             }
@@ -217,7 +232,7 @@ fun EvoRoot(vm: BrowserViewModel, activity: MainActivity) {
 
 /** Status/navigation bar contrast, screenshot protection and immersive fullscreen video. */
 @Composable
-private fun WindowPolicy(secure: Boolean) {
+private fun WindowPolicy(secure: Boolean, immersive: Boolean = false) {
     val view = LocalView.current
     val activity = app.activity
     val window = activity.window
@@ -232,11 +247,14 @@ private fun WindowPolicy(secure: Boolean) {
         activity.applySystemBars(dark)
         onDispose {}
     }
-    LaunchedEffect(fullscreen) {
+    // A website's own fullscreen video, and the immersive browsing mode, hide the system bars.
+    LaunchedEffect(fullscreen, immersive) {
         val controller = WindowCompat.getInsetsController(window, view)
-        if (fullscreen != null) {
+        if (fullscreen != null || immersive) {
             controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-            controller.hide(WindowInsetsCompat.Type.systemBars())
+            controller.hide(
+                WindowInsetsCompat.Type.statusBars() or WindowInsetsCompat.Type.navigationBars(),
+            )
         } else {
             controller.show(WindowInsetsCompat.Type.systemBars())
         }
@@ -340,13 +358,13 @@ private fun MessageHost(modifier: Modifier = Modifier) {
         }
     }
     val motion = Evo.motion
-    // Clear of a toolbar along the bottom, whatever its size.
-    val toolbar = settingsState().toolbar
-    val rows = if (toolbar.style == ToolbarStyle.EXPANDED && !toolbar.nearTop()) 2 else 1
+    // Clear of a addressBar along the bottom, whatever its size.
+    val addressBar = settingsState().addressBar
+    val rows = if (addressBar.style == AddressBarStyle.EXPANDED && !addressBar.nearTop()) 2 else 1
     AnimatedVisibility(
         message != null,
         modifier = modifier.navigationBarsPadding()
-            .padding(start = 16.dp, end = 16.dp, bottom = (toolbar.height * rows + toolbar.edgeGap + 18).dp),
+            .padding(start = 16.dp, end = 16.dp, bottom = (addressBar.height * rows + addressBar.edgeGap + 18).dp),
         enter = fadeIn(motion.effects()) + slideInVertically(motion.offset()) { it / 2 },
         exit = fadeOut(motion.effects()) + slideOutVertically(motion.offset()) { it / 2 },
     ) {
@@ -356,7 +374,7 @@ private fun MessageHost(modifier: Modifier = Modifier) {
             shown.add(message)
         }
         val value = shown.firstOrNull() as? `in`.evorez.browser.browser.UiMessage ?: return@AnimatedVisibility
-        GlassSurface(Modifier.widthIn(max = 520.dp).semantics { liveRegion = LiveRegionMode.Polite }, cornerRadius = Evo.glass.corner(22.dp), minFill = 0.94f) {
+        GlassSurface(Modifier.widthIn(max = 520.dp).semantics { liveRegion = LiveRegionMode.Polite }, cornerRadius = 999.dp, minFill = 0.94f) {
             Row(Modifier.padding(start = 18.dp, end = if (value.actionLabel != null) 8.dp else 18.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(value.text, style = Evo.type.label, color = Evo.colors.text, modifier = Modifier.weight(1f, fill = false).padding(vertical = 10.dp))
                 val label = value.actionLabel

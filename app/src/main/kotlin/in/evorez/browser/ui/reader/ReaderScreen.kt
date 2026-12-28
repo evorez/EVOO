@@ -117,7 +117,7 @@ fun ReaderScreen(savedId: String?) {
 
     val tabs by vm.tabs.collectAsStateWithLifecycle()
     val privateMode = remember { tabs.privateMode }
-    val profile = if (privateMode && container.engine.capabilities.privateProfiles) ProfileKind.PRIVATE else ProfileKind.NORMAL
+    val profile = if (container.engine.capabilities.privateProfiles) vm.currentProfileKind() else ProfileKind.Normal
 
     LaunchedEffect(savedId) {
         if (savedId != null) {

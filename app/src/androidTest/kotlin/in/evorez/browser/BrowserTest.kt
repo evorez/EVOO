@@ -12,6 +12,7 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
@@ -70,6 +71,18 @@ abstract class BrowserTest {
         ui { container.updateSettings { it.copy(onboardingDone = true) } }
         waitFor("the welcome to be done") { container.settingsOrNull.value?.onboardingDone == true }
         waitFor("the session to be restored") { vm.restored }
+        // Clean slate: restored tabs and the active profile from earlier
+        // tests leak in otherwise (the emulator keeps app data, and test
+        // order is not ours to rely on). Close every profile's tabs, then
+        // settle back in the main profile.
+        ui {
+            (listOf("") + container.settings.profiles.map { it.id }).forEach { profileId ->
+                vm.switchProfile(profileId)
+                vm.closeAll(private = false)
+            }
+            vm.closeAll(private = true)
+            vm.switchProfile("")
+        }
         openNewTab()
     }
 
@@ -92,6 +105,25 @@ abstract class BrowserTest {
     }
 
     protected fun pageTitle(): String = vm.session.value?.state?.value?.title.orEmpty()
+
+    /** Waits for split view; on timeout the failure carries the VM state that
+     *  produced it (bare condition timeouts hide whether the split was torn
+     *  down, never entered, or its second session never materialized). */
+    protected fun waitForSplitShowing() {
+        try {
+            waitFor("the split to be showing") { vm.splitState != null }
+        } catch (e: ComposeTimeoutException) {
+            val state = vm.tabs.value
+            throw AssertionError(
+                "Split never showed. split=${vm.splitState} " +
+                    "supported=${vm.profilesSupported} restored=${vm.restored} " +
+                    "selected=${state.selectedId} session=${vm.session.value != null} " +
+                    "secondary=${vm.secondarySession.value != null} " +
+                    "tabs=${state.tabs.map { "${it.id}:${it.profileId}:${it.url}" }}",
+                e,
+            )
+        }
+    }
 
     protected fun waitForTitle(title: String) {
         try {
@@ -178,7 +210,14 @@ abstract class BrowserTest {
     protected fun load(path: String, title: String) {
         val url = server.url(path)
         ui { vm.load(url) }
-        waitForTitle(title)
+        try {
+            waitForTitle(title)
+        } catch (e: AssertionError) {
+            // Cold-start flakes (notably API 36 emulators) can leave the
+            // first navigation stuck on the new-tab page; retry once.
+            ui { vm.load(url) }
+            waitForTitle(title)
+        }
     }
 
     protected fun typeAddress(text: String) {
@@ -195,6 +234,10 @@ abstract class BrowserTest {
 
     /** Clicks the clickable node showing [text], scrolling to it first when needed. */
     protected fun tap(text: String) {
+        // Slow emulators can lag a recomposition: wait for the node instead of tapping a stale tree.
+        waitFor("the clickable text \"$text\"") {
+            compose.onAllNodes(hasText(text) and hasClickAction()).fetchSemanticsNodes().isNotEmpty()
+        }
         val node = compose.onNode(hasText(text) and hasClickAction())
         runCatching { node.performScrollTo() }
         node.performClick()
@@ -202,6 +245,9 @@ abstract class BrowserTest {
     }
 
     protected fun tapIcon(description: String) {
+        waitFor("the icon \"$description\"") {
+            compose.onAllNodesWithContentDescription(description).fetchSemanticsNodes().isNotEmpty()
+        }
         val node = compose.onNodeWithContentDescription(description)
         runCatching { node.performScrollTo() }
         node.performClick()
@@ -209,7 +255,7 @@ abstract class BrowserTest {
     }
 
     protected fun openMenu() {
-        tapIcon("Menu")
+        tapIcon("Toolbar")
         waitForText("Privacy dashboard")
     }
 

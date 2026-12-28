@@ -5,8 +5,10 @@ import org.junit.Test
 
 class SuspensionPolicyTest {
     private val now = 10_000_000L
-    private fun live(id: String, minutesAgo: Int, selected: Boolean = false, playing: Boolean = false, pinned: Boolean = false) =
-        LiveSession(id, now - minutesAgo * 60_000L, selected, playing, pinned)
+    private fun live(
+        id: String, minutesAgo: Int, selected: Boolean = false, playing: Boolean = false,
+        pinned: Boolean = false, protected: Boolean = false,
+    ) = LiveSession(id, now - minutesAgo * 60_000L, selected, playing, pinned, protected)
 
     @Test
     fun onlyForgottenTabsGiveUpTheirPage() {
@@ -18,7 +20,74 @@ class SuspensionPolicyTest {
     }
 
     @Test
+    fun idleKeepsProtectedTabs() {
+        val tabs = listOf(
+            live("pane", 600, protected = true),
+            live("forgotten", 600),
+        )
+        assertEquals(listOf("forgotten"), SuspensionPolicy.idle(tabs, now, minutes = 5))
+    }
+
+    @Test
+    fun excessComesFromUnprotectedTabsFirst() {
+        val tabs = listOf(
+            live("pane-earliest", 60, protected = true),
+            live("background", 50),
+            live("shown", 1, selected = true),
+        )
+        // Cap of 2 with 3 live: the protected pane stays, the background tab goes.
+        assertEquals(listOf("background"), SuspensionPolicy.toSuspend(tabs, maxLive = 2))
+    }
+
+    @Test
+    fun protectedPanesWinOverTheCap() {
+        val tabs = listOf(
+            live("pane-a", 60, protected = true),
+            live("pane-b", 59, protected = true),
+        )
+        // Two panes alone exceed a cap of 1, but both stay on screen.
+        assertEquals(emptyList<String>(), SuspensionPolicy.toSuspend(tabs, maxLive = 1))
+    }
+
+    @Test
     fun zeroMinutesNeverSuspends() {
         assertEquals(emptyList<String>(), SuspensionPolicy.idle(listOf(live("old", 6_000)), now, minutes = 0))
+    }
+
+    private fun tab(id: String, lastActiveAt: Long = 0, pinned: Boolean = false) =
+        Tab(id = id, url = "https://$id.example", lastActiveAt = lastActiveAt, pinned = pinned)
+
+    @Test
+    fun liveSessionsMergesTabActivityAndDeparture() {
+        val state = TabsState(
+            tabs = listOf(tab("a", lastActiveAt = 100), tab("b", lastActiveAt = 50, pinned = true), tab("c")),
+            selectedNormalId = "a",
+        )
+
+        val live = SuspensionPolicy.liveSessions(
+            state,
+            sessionIds = listOf("a", "b", "gone"),
+            leftAt = mapOf("a" to 300L, "b" to 10L),
+            playingById = { it == "b" },
+        )
+
+        // "gone" has no tab and is skipped; "a" counts from when it was left (300 > 100).
+        assertEquals(listOf("a", "b"), live.map { it.id })
+        assertEquals(300L, live[0].lastActiveAt)
+        assertEquals(true, live[0].selected)
+        assertEquals(false, live[0].playingMedia)
+        assertEquals(50L, live[1].lastActiveAt)
+        assertEquals(true, live[1].playingMedia)
+        assertEquals(true, live[1].pinned)
+    }
+
+    @Test
+    fun liveSessionsOnlyIncludesGivenSessionIds() {
+        val state = TabsState(tabs = listOf(tab("a"), tab("b")))
+
+        val live = SuspensionPolicy.liveSessions(state, listOf("b"), emptyMap(), playingById = { false })
+
+        assertEquals(listOf("b"), live.map { it.id })
+        assertEquals(false, live[0].selected)
     }
 }

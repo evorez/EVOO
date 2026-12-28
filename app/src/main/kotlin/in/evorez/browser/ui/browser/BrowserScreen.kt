@@ -1,23 +1,30 @@
 package `in`.evorez.browser.ui.browser
 
-import android.view.ViewGroup
-import android.widget.FrameLayout
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -27,8 +34,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.windowInsetsTopHeight
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -42,19 +50,33 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.Canvas
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.width
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import `in`.evorez.browser.browser.BrowserViewModel
@@ -63,14 +85,28 @@ import `in`.evorez.browser.design.Evo
 import `in`.evorez.browser.design.GlassSurface
 import `in`.evorez.browser.design.backdropSource
 import `in`.evorez.browser.design.glassSamples
+import `in`.evorez.browser.design.EvoIcon
+import `in`.evorez.browser.design.EvoIconButton
+import `in`.evorez.browser.design.Glyphs
+import `in`.evorez.browser.design.ListRow
+import `in`.evorez.browser.design.EvoSheet
 import `in`.evorez.browser.design.rememberBackdrop
 import `in`.evorez.browser.engine.EngineSession
+import `in`.evorez.browser.engine.SecurityLevel
 import `in`.evorez.browser.model.DoubleTapAction
+import `in`.evorez.browser.model.FullscreenMode
 import `in`.evorez.browser.model.PillPosition
-import `in`.evorez.browser.model.ToolbarPlacement
-import `in`.evorez.browser.model.ToolbarSettings
-import `in`.evorez.browser.model.ToolbarStyle
+import `in`.evorez.browser.model.TabBarPosition
+import `in`.evorez.browser.model.AddressBarPlacement
+import `in`.evorez.browser.model.AddressBarSettings
+import `in`.evorez.browser.model.AddressBarStyle
+import `in`.evorez.browser.model.ProfileInfo
 import `in`.evorez.browser.navigation.UrlDisplay
+import `in`.evorez.browser.tabs.SplitOrientation
+import `in`.evorez.browser.tabs.SplitPaneId
+import `in`.evorez.browser.tabs.SplitPolicy
+import `in`.evorez.browser.tabs.SplitState
+import `in`.evorez.browser.tabs.Tab
 import `in`.evorez.browser.ui.Screen
 import `in`.evorez.browser.ui.app
 import `in`.evorez.browser.ui.settingsState
@@ -78,6 +114,7 @@ import `in`.evorez.browser.ui.shareText
 import kotlin.math.abs
 import kotlin.math.round
 import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -89,16 +126,26 @@ fun BrowserScreen() {
     val settings = settingsState()
     val tabs by vm.tabs.collectAsStateWithLifecycle()
     val pageState = vm.page.collectAsStateWithLifecycle()
-    // Progress ticks only move the progress bar, so they don't recompose the whole screen.
+    // Progress ticks only move the border draws, so they don't recompose the whole screen.
     val page by remember(pageState) { derivedStateOf { pageState.value.copy(progress = 0) } }
-    val showProgress by remember(pageState) { derivedStateOf { pageState.value.run { loading && progress < 100 } } }
     val session by vm.session.collectAsStateWithLifecycle()
+    // EVO-06: while the system shows this activity in picture-in-picture,
+    // only the video may be on screen — no address bar, tab rail, menus or
+    // site chrome. The page itself stays composed exactly where it is (the
+    // same WebView keeps its parent, playback and scroll position), every
+    // chrome layer below is simply not drawn, and sheets state waits
+    // untouched until the window expands again.
+    val inPip = scope.activity.inPictureInPicture
+    // Split panes read one atomic pair; two separate flows could both point
+    // at the same WebView for one frame during a pane swap (EVO-13).
+    val splitSessions by vm.splitSessions.collectAsStateWithLifecycle()
+    val split by vm.split.collectAsStateWithLifecycle()
     val blockedTick = vm.blockedTick.collectAsStateWithLifecycle()
     val siteMap by scope.container.siteMap.collectAsStateWithLifecycle()
     val tab = tabs.selected
 
     var editing by remember { mutableStateOf(false) }
-    var menuOpen by remember { mutableStateOf(false) }
+    var toolbarOpen by remember { mutableStateOf(false) }
     var siteOpen by remember { mutableStateOf(false) }
     var findOpen by remember(tab?.id) { mutableStateOf(false) }
     var addressMenu by remember { mutableStateOf(false) }
@@ -106,13 +153,51 @@ fun BrowserScreen() {
     val newTabPage = tab == null || UrlDisplay.isNewTab(tab.url)
     val error = tab?.let { vm.ownErrors[it.id] } ?: page.error
     val collapsible = !newTabPage && error == null && !findOpen
-    val collapsed = vm.toolbarCollapsed && collapsible
-    val look = settings.toolbar
-    // A split toolbar keeps its address at the top and its buttons at the bottom.
-    val top = look.position == PillPosition.TOP && look.style != ToolbarStyle.SPLIT
+    val look = settings.addressBar
+    // Fullscreen modes rest the bar collapsed until it is tapped back open; a new
+    // tab, switching the mode, or scrolling it away rests it again. The split
+    // style keeps its top band whole, as before.
+    val fsMode = settings.fullscreenMode
+    var fsExpanded by remember { mutableStateOf(false) }
+    var fsLocked by remember { mutableStateOf(false) }
+    LaunchedEffect(tab?.id, fsMode) {
+        fsExpanded = false
+        fsLocked = false
+    }
+    // In fullscreen modes a tapped-open bar rests again after 4 seconds;
+    // scrolling back up while it is open locks it open instead. Once it has
+    // rested, only a touch (tap) brings it back — scrolls never expand it
+    // (fsResting above already forces the rested bar shut).
+    LaunchedEffect(fsExpanded, fsLocked, editing, toolbarOpen, siteOpen, addressMenu) {
+        if (fsExpanded && !fsLocked && fsMode != FullscreenMode.OFF &&
+            !editing && !toolbarOpen && !siteOpen && !addressMenu
+        ) {
+            delay(4_000)
+            fsExpanded = false
+            fsLocked = false
+        }
+    }
+    LaunchedEffect(fsExpanded, fsMode) {
+        if (!fsExpanded || fsMode == FullscreenMode.OFF) return@LaunchedEffect
+        var seen = vm.toolbarRevealTick
+        snapshotFlow { vm.toolbarRevealTick }.collect { tick ->
+            if (tick != seen) {
+                seen = tick
+                fsLocked = true
+            }
+        }
+    }
+    val fsResting = fsMode != FullscreenMode.OFF && !fsExpanded && collapsible &&
+        look.style != AddressBarStyle.SPLIT
+    val collapsed = (vm.toolbarCollapsed && collapsible) || fsResting
+    val tabBar = settings.tabBar
+    // A split addressBar keeps its address at the top and its buttons at the bottom.
+    val top = look.position == PillPosition.TOP && look.style != AddressBarStyle.SPLIT
     val free = look.isFree
-    // The new tab page has nothing to uncover, so the toolbar is always whole there.
+    // The new tab page has nothing to uncover, so the addressBar is always whole there.
     val minimized = vm.toolbarMinimized && collapsible
+    // In split view the panes own the screen; the floating chrome stands down.
+    val inSplit = split != null
 
     val url = if (newTabPage) "" else error?.url ?: tab?.url.orEmpty()
     val policy = remember(url, settings, siteMap) { vm.policyFor(url) }
@@ -122,7 +207,7 @@ fun BrowserScreen() {
         value = null
         if (look.showBookmarkStar && url.startsWith("http")) scope.container.bookmarks.isBookmarked(url).collect { value = it }
     }
-    val state = ToolbarState(
+    val state = AddressBarState(
         label = UrlDisplay.hostLabel(url),
         security = page.security,
         loading = page.loading,
@@ -136,16 +221,28 @@ fun BrowserScreen() {
         handMode = settings.handMode,
         loadMillis = page.loadMillis.takeIf { look.showLoadTime && !newTabPage && error == null && !page.loading },
         bookmarked = bookmarked,
+        tabBarTabs = if (tabBar.enabled) {
+            // Each group has its own tab bar; ungrouped tabs share the plain one.
+            val activeGroup = tabs.tabs.firstOrNull { it.id == tabs.selectedId }?.groupId
+            tabs.visibleTabs.filter { it.groupId == activeGroup }
+                .map { TabBarTab(it.id, it.url, it.title, it.id == tabs.selectedId) }
+        } else {
+            emptyList()
+        },
+        progress = { pageState.value.progress / 100f },
+        progressOnAddress = !tabBar.enabled,
+        rainbowProgress = settings.customAccent != null,
     )
 
     fun openTabs() {
         vm.captureThumbnail()
-        nav.open(Screen.Tabs)
+        nav.open(Screen.Tabs())
     }
 
     fun newTab() {
-        vm.newTab()
-        editing = true
+        // A refused tab (private tabs unsupported on this WebView) stays on the old
+        // page with its explanation, instead of opening the editor over it.
+        if (vm.newTab() != null) editing = true
     }
 
     val context = scope.activity
@@ -159,16 +256,20 @@ fun BrowserScreen() {
         DoubleTapAction.READER -> ({ if (tab != null && vm.readerAvailable[tab.id] == true) nav.open(Screen.Reader()) })
         DoubleTapAction.SHARE -> ({ if (url.isNotEmpty()) context.shareText(url) })
     }
-    val mover = rememberToolbarMover(listOf(look.position, look.freeX, look.freeY, look.style, look.edgeGap))
-    val snap = with(LocalDensity.current) { TOOLBAR_SNAP.toPx() }
-    mover.enabled = look.isMovable
-    mover.free = free
-    mover.onDrop = { center, area ->
-        val moved = ToolbarPlacement.drop(look, center.x, center.y, area.width, area.height, snap)
-        if (moved != look) {
-            scope.container.updateSettings { it.withToolbar { bar -> bar.copy(position = moved.position, freeX = moved.freeX, freeY = moved.freeY) } }
+    // EVO-09: the address bar docks top or bottom (chosen in Appearance) and
+    // is no longer draggable; only the tab bar below keeps its hold-and-drag.
+    // The tab bar has its own mover: held and dragged, it docks to the nearest edge.
+    val tabBarMover = rememberAddressBarMover(listOf(tabBar.position, tabBar.enabled, tabBar.height))
+    tabBarMover.enabled = tabBar.enabled
+    val currentTabBar by rememberUpdatedState(tabBar)
+    tabBarMover.onDrop = { dropped, area ->
+        val moved = AddressBarPlacement.dropTabBar(
+            currentTabBar, dropped.left, dropped.top, dropped.right, dropped.bottom, area.width, area.height,
+        )
+        if (moved != currentTabBar) {
+            scope.container.updateSettings { it.withTabBar { bar -> bar.copy(position = moved.position) } }
         }
-        moved != look
+        moved != currentTabBar
     }
     val panel = rememberPanelState()
     val swipe = rememberTabSwipe(
@@ -183,11 +284,11 @@ fun BrowserScreen() {
             panel = panel.takeIf { look.dragToExpand },
             selectNeighbour = { vm.selectNeighbour(it) },
             openOverview = ::openTabs,
-            collapse = { vm.toolbarCollapsed = true },
+            collapse = { vm.toolbarCollapsed = true; fsExpanded = false; fsLocked = false },
             thumbnail = { vm.thumbnails[it] },
         ),
     )
-    val actions = ToolbarActions(
+    val actions = AddressBarActions(
         edit = { editing = true },
         site = { if (!newTabPage) siteOpen = true },
         reload = vm::reload,
@@ -197,18 +298,26 @@ fun BrowserScreen() {
         history = { nav.open(Screen.History) },
         tabs = ::openTabs,
         newTab = ::newTab,
-        menu = { menuOpen = true },
+        toolbar = { toolbarOpen = true },
         doubleTap = doubleTap,
         swipe = swipe,
         hold = { addressMenu = true },
         bookmark = vm::toggleBookmark,
-        mover = mover,
+        selectTab = vm::select,
+        closeTab = { vm.closeTab(it) },
     )
 
     // Back walks the tab's history, then returns to the opener; at the root it leaves the app.
-    val handlesBack = vm.canGoBackInTab || error != null ||
+    // In split view, once the active pane has no history left, Back ends the split.
+    val handlesBack = vm.canGoBackInTab || error != null || inSplit ||
         (tab != null && (vm.fromOutside[tab.id] == true || tab.openerId != null))
-    BackHandler(handlesBack) { if (!vm.goBack()) scope.activity.moveTaskToBack(true) }
+    BackHandler(handlesBack) {
+        when {
+            vm.canGoBackInTab || error != null -> if (!vm.goBack()) scope.activity.moveTaskToBack(true)
+            inSplit -> vm.exitSplit()
+            else -> if (!vm.goBack()) scope.activity.moveTaskToBack(true)
+        }
+    }
     BackHandler(findOpen) { findOpen = false }
 
     val colors = Evo.colors
@@ -224,14 +333,16 @@ fun BrowserScreen() {
     var pillExtent by remember { mutableIntStateOf(0) }
     var chromeHeight by remember { mutableIntStateOf(0) }
     var pageWidth by remember { mutableIntStateOf(0) }
-    val floatingLayout = look.style != ToolbarStyle.BAR && !findOpen && !minimized && (top || !keyboard)
+    val walletRequest = vm.wallet?.pending?.firstOrNull()
+    val floatingLayout = look.style != AddressBarStyle.BAR && !findOpen && !minimized && !inSplit &&
+        walletRequest == null && (top || !keyboard)
     val webPage = !newTabPage && error == null
     val docked = rememberDocked(
         session,
         url,
         active = floatingLayout && webPage && !free,
         javaScript = policy.javaScript,
-        toolbarDp = pillExtent / pixelsPerCssPixel,
+        addressBarDp = pillExtent / pixelsPerCssPixel,
         widthDp = pageWidth / pixelsPerCssPixel,
         top = top,
         floatOver = look.floatOverPageBars,
@@ -241,37 +352,75 @@ fun BrowserScreen() {
     val backdrop = rememberBackdrop()
     // Keep the WebView's video surface out of the live glass capture while it is playing.
     val blurred = backdrop.takeIf {
-        shouldCaptureBrowserBackdrop(floating || minimized, panel.visible, glassSamples(), page.media.isVideo && page.media.playing)
+        shouldCaptureBrowserBackdrop(floating || minimized || tabBar.enabled, panel.visible, glassSamples(), page.media.isVideo && page.media.playing)
     }
 
     // The pill follows the finger while the page scrolls, and springs to rest otherwise.
     val motion = Evo.motion
     val collapse = remember { Animatable(0f) }
-    LaunchedEffect(collapsible, floating, motion) {
+    LaunchedEffect(collapsible, floating, motion, fsResting) {
         snapshotFlow { vm.toolbarTracking to if (collapsible) vm.toolbarCollapse else 0f }.collectLatest { (tracking, value) ->
             // A docked pill resizes the page, so it only moves between its two states.
-            val target = if (floating) value else round(value)
+            val resting = if (fsResting) 1f else value
+            val target = if (floating) resting else round(resting)
             if (tracking && floating) collapse.snapTo(target) else collapse.animateTo(target, motion.spatial(0.001f))
         }
     }
     fun expand() {
         vm.toolbarCollapsed = false
+        if (fsMode != FullscreenMode.OFF) {
+            fsExpanded = true
+            fsLocked = false
+        }
     }
-    val wholeScreen = newTabPage && look.style != ToolbarStyle.BAR && look.style != ToolbarStyle.SPLIT
+    LaunchedEffect(split) { if (split != null) findOpen = false }
+    LaunchedEffect(vm.searchFocusRequested) {
+        if (vm.searchFocusRequested) {
+            editing = true
+            vm.searchFocusRequested = false
+        }
+    }
+    val wholeScreen = newTabPage && look.style != AddressBarStyle.BAR && look.style != AddressBarStyle.SPLIT
     val statusBar = WindowInsets.statusBars.asPaddingValues().calculateTopPadding().takeIf { wholeScreen } ?: 0.dp
-    val measure = Modifier.onSizeChanged { if (collapse.value == 0f) pillExtent = it.height }
+    val measure = Modifier.onSizeChanged {
+        if (collapse.value == 0f || it.height > pillExtent) pillExtent = it.height
+    }
 
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().background(colors.background).imePadding()) {
             val band = if (newTabPage) colors.background else chrome
-            when {
+            val activeSplit = split
+            if (activeSplit != null) {
+                if (!inPip) {
+                    SplitBand(
+                        split = activeSplit,
+                        state = state,
+                        onEdit = { editing = true },
+                        onClose = { vm.exitSplit() },
+                    )
+                }
+                SplitContent(
+                    // In the small window only the active pane's video shows;
+                    // the other pane's session stays alive in the tab list
+                    // and reattaches when PiP expands.
+                    split = if (inPip) activeSplit.copy(maximizedPane = activeSplit.activePane) else activeSplit,
+                    activeSession = splitSessions.first,
+                    secondarySession = splitSessions.second,
+                    onEdit = { editing = true },
+                    onOpenTabs = { pane ->
+                        vm.setActivePane(pane)
+                        nav.open(Screen.Tabs(forPane = pane.name))
+                    },
+                )
+            } else when {
+                inPip -> {}
                 // The start page paints its own background behind the status bar.
                 wholeScreen -> {}
                 minimized -> Spacer(Modifier.fillMaxWidth().background(band).windowInsetsTopHeight(WindowInsets.statusBars))
-                look.style == ToolbarStyle.SPLIT -> Box(Modifier.fillMaxWidth().background(band).statusBarsPadding()) {
+                look.style == AddressBarStyle.SPLIT -> Box(Modifier.fillMaxWidth().background(band).statusBarsPadding()) {
                     AddressBand(state, actions, band)
                 }
-                top && look.style == ToolbarStyle.BAR -> Box(Modifier.fillMaxWidth().background(band).statusBarsPadding()) {
+                top && look.style == AddressBarStyle.BAR -> Box(Modifier.fillMaxWidth().background(band).statusBarsPadding()) {
                     BarChrome(look, state, actions, band, collapsed, ::expand, top = true)
                 }
                 // Above the page, so a pill being dragged off its edge stays in sight.
@@ -304,28 +453,19 @@ fun BrowserScreen() {
                             newTabPage -> NewTabPage(onSearch = { editing = true }, topInset = topInset, bottomInset = bottomInset)
                             error != null -> Box(Modifier.fillMaxSize().padding(top = topInset, bottom = bottomInset)) { ErrorPage(error) }
                             else -> {
-                                WebContent(session, vm, settings.edgeHistorySwipe)
+                                WebContent(session, vm, settings.edgeHistorySwipe, Modifier.fillMaxSize())
                                 PullIndicator(vm, topInset)
                             }
                         }
                     }
                     SwipePreview(swipe, tabs, thumbnail = { vm.thumbnails[it] })
-                    if (showProgress && !newTabPage) {
-                        LinearProgressIndicator(
-                            progress = { pageState.value.progress / 100f },
-                            modifier = Modifier.fillMaxWidth().height(2.5.dp).align(Alignment.TopCenter),
-                            color = colors.accent,
-                            trackColor = Color.Transparent,
-                            drawStopIndicator = {},
-                        )
-                    }
                 }
 
                 Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().onSizeChanged { chromeHeight = it.height }) {
                     when {
                         findOpen -> FindBar(session, onClose = { findOpen = false })
-                        keyboard || top || minimized || free -> {}
-                        look.style == ToolbarStyle.BAR -> BarChrome(look, state, actions, band, collapsed, ::expand, top = false)
+                        keyboard || top || minimized || free || inPip -> {}
+                        look.style == AddressBarStyle.BAR -> BarChrome(look, state, actions, band, collapsed, ::expand, top = false)
                         else -> GlassChrome(
                             look, state, actions, top = false, collapse = { collapse.value }, onExpand = ::expand,
                             floating = floating, backdrop = blurred, tint = matchingTheme?.takeIf { floating },
@@ -333,7 +473,7 @@ fun BrowserScreen() {
                         )
                     }
                 }
-                if (floating && top) {
+                if (floating && top && !inPip) {
                     GlassChrome(
                         look, state, actions, top = true, collapse = { collapse.value }, onExpand = ::expand,
                         floating = true, backdrop = blurred, tint = matchingTheme,
@@ -342,77 +482,85 @@ fun BrowserScreen() {
                 }
             }
         }
-        if (look.isMovable && !free) MovableArea(mover)
-        if (minimized && !keyboard) {
-            ToolbarDot(
+        if (tabBar.enabled && !keyboard && !findOpen && !inSplit && !inPip) {
+            // Stacked beside the addressBar when both share an edge, so neither covers the other.
+            val extent = with(density) { pillExtent.toDp() }
+            val tabBarBottom = 8.dp + if (tabBar.position == TabBarPosition.BOTTOM && !top && !free && !minimized) {
+                if (floating) extent else with(density) { chromeHeight.toDp() }
+            } else 0.dp
+            val tabBarTop = 8.dp + if (tabBar.position == TabBarPosition.TOP && (top || look.style == AddressBarStyle.SPLIT) && !free && !minimized) {
+                if (floating && top) extent else (look.height + 8).dp
+            } else 0.dp
+            FloatingTabBar(state, actions, tabBar, tabBarMover, blurred, matchingTheme, topOffset = tabBarTop, bottomOffset = tabBarBottom)
+        }
+        if (minimized && !keyboard && !inSplit && !inPip) {
+            AddressBarDot(
                 state, look, progress = { pageState.value.progress / 100f }, backdrop = blurred,
                 onOpen = {
                     vm.toolbarMinimized = false
                     vm.toolbarCollapsed = false
+                    if (fsMode != FullscreenMode.OFF) { fsExpanded = true; fsLocked = false }
                 },
                 onHold = { addressMenu = true },
-                onMoved = { moved -> scope.container.updateSettings { it.withToolbar { bar -> bar.copy(dotX = moved.dotX, dotY = moved.dotY) } } },
+                onMoved = { moved -> scope.container.updateSettings { it.withAddressBar { bar -> bar.copy(dotX = moved.dotX, dotY = moved.dotY) } } },
             )
-        } else if (free && floating && !keyboard) {
-            FreeChrome(look, state, actions, mover, { collapse.value }, ::expand, blurred, matchingTheme)
         }
-        PagePanel(
-            panel,
-            fromTop = look.nearTop(),
-            backdrop = blurred,
-            onFind = { findOpen = true },
-            onSite = { siteOpen = true },
-            onTabs = ::openTabs,
-            onNewTab = ::newTab,
+        if (walletRequest == null && !inPip) {
+            PagePanel(
+                panel,
+                fromTop = look.nearTop(),
+                backdrop = blurred,
+                onFind = { findOpen = true },
+                onSite = { siteOpen = true },
+                onTabs = ::openTabs,
+                onNewTab = ::newTab,
+            )
+        }
+    }
+
+    // Wallet requests (connect, sign, send) wait here for the user's decision.
+    if (!inPip) walletRequest?.let { request ->
+        WalletRequestSheet(
+            request,
+            onApprove = { vm.wallet?.approve(request) },
+            onReject = { vm.wallet?.reject(request) },
         )
     }
-
-    if (editing) AddressEditor(initial = url, onClose = { editing = false })
-    if (menuOpen) {
-        MenuSheet(onDismiss = { menuOpen = false }, onFind = { findOpen = true }, onSite = { siteOpen = true })
-    }
-    if (addressMenu) AddressMenu(url, onDismiss = { addressMenu = false })
-    if (siteOpen) SiteSheet(url, onDismiss = { siteOpen = false })
-    vm.contextTarget?.let { (source, target) -> ContextMenuSheet(source, target) }
-}
-
-/** The free pill; while reading it shrinks, or fades away leaving a handle at the bottom. */
-@Composable
-private fun FreeChrome(
-    look: ToolbarSettings,
-    state: ToolbarState,
-    actions: ToolbarActions,
-    mover: ToolbarMover,
-    collapse: () -> Float,
-    onExpand: () -> Unit,
-    backdrop: Backdrop?,
-    tint: Color?,
-) {
-    if (!look.hideWhenScrolling) {
-        FreeToolbar(state, actions, look, mover, collapse, onExpand, backdrop, tint)
-        return
-    }
-    val current by rememberUpdatedState(collapse)
-    val shown by remember { derivedStateOf { current() < 0.99f } }
-    val hidden by remember { derivedStateOf { current() > 0.5f } }
-    if (shown) {
-        Box(Modifier.graphicsLayer { alpha = 1f - current().coerceIn(0f, 1f) }) {
-            FreeToolbar(state, actions, look, mover, { 0f }, onExpand, backdrop, tint)
+    if (editing && !inPip) AddressEditor(initial = url, onClose = { editing = false })
+    if (toolbarOpen && !inPip) {
+        // The menu popup hangs from the 3-dots button's corner, clear of the addressBar.
+        val menuBottomOffset = 12.dp + when {
+            free -> (look.height + 12).dp
+            minimized -> 52.dp
+            top -> 0.dp
+            floating -> with(density) { pillExtent.toDp() }
+            else -> with(density) { chromeHeight.toDp() }
         }
-    }
-    if (hidden) {
-        Box(Modifier.fillMaxSize().navigationBarsPadding(), contentAlignment = Alignment.BottomCenter) {
-            ToolbarHandle(actions, onExpand, backdrop)
+        val menuTopOffset = statusBar + 12.dp + when {
+            top && !free && !minimized -> if (floating) with(density) { pillExtent.toDp() } else (look.height + 12).dp
+            else -> 0.dp
         }
+        ToolbarPopup(
+            onDismiss = { toolbarOpen = false },
+            onFind = { findOpen = true },
+            onSite = { siteOpen = true },
+            backdrop = blurred,
+            fromTop = top,
+            topOffset = menuTopOffset,
+            bottomOffset = menuBottomOffset,
+        )
     }
+    if (addressMenu && !inPip) AddressMenu(url, onDismiss = { addressMenu = false })
+    if (siteOpen && !inPip) SiteSheet(url, onDismiss = { siteOpen = false })
+    if (!inPip) vm.contextTarget?.let { (source, target) -> ContextMenuSheet(source, target) }
 }
 
 /** The glass pill at one edge; while reading it shrinks, or slides away leaving a handle. */
 @Composable
 private fun GlassChrome(
-    look: ToolbarSettings,
-    state: ToolbarState,
-    actions: ToolbarActions,
+    look: AddressBarSettings,
+    state: AddressBarState,
+    actions: AddressBarActions,
     top: Boolean,
     collapse: () -> Float,
     onExpand: () -> Unit,
@@ -428,7 +576,7 @@ private fun GlassChrome(
         contentAlignment = if (top) Alignment.TopCenter else Alignment.BottomCenter,
     ) {
         if (!look.hideWhenScrolling) {
-            GlassToolbar(
+            GlassAddressBar(
                 state, actions, look, collapse = collapse, onExpand = onExpand,
                 modifier = spacing, backdrop = backdrop, floating = floating, tint = tint,
             )
@@ -438,7 +586,7 @@ private fun GlassChrome(
             val hidden by remember { derivedStateOf { current() > 0.5f } }
             if (shown) {
                 val travel = (look.height * 2 + look.edgeGap + 80).dp
-                GlassToolbar(
+                GlassAddressBar(
                     state, actions, look, collapse = { 0f }, onExpand = onExpand,
                     modifier = spacing
                         .offset {
@@ -457,9 +605,9 @@ private fun GlassChrome(
 /** The solid bar style; [top] bars sit under the status bar. */
 @Composable
 private fun BarChrome(
-    look: ToolbarSettings,
-    state: ToolbarState,
-    actions: ToolbarActions,
+    look: AddressBarSettings,
+    state: AddressBarState,
+    actions: AddressBarActions,
     color: Color,
     collapsed: Boolean,
     onExpand: () -> Unit,
@@ -472,54 +620,14 @@ private fun BarChrome(
             .animateContentSize(Evo.motion.size()),
         contentAlignment = Alignment.Center,
     ) {
-        if (collapsed && look.hideWhenScrolling) ToolbarHandle(actions, onExpand, backdrop = null)
-        else EdgeBar(state, actions, look, color, collapsed, onExpand)
+        if (collapsed && look.hideWhenScrolling) {
+            ToolbarHandle(actions, onExpand, backdrop = null)
+        } else {
+            EdgeBar(state, actions, look, color, collapsed, onExpand)
+        }
     }
 }
 
-/** Hosts the current engine view, swapping it when the selected tab changes. */
-@Composable
-private fun WebContent(session: EngineSession?, vm: BrowserViewModel, edgeSwipe: Boolean) {
-    AndroidView(
-        factory = { context -> FrameLayout(context) },
-        update = { frame ->
-            val view = session?.view
-            if (view == null) {
-                frame.removeAllViews()
-            } else if (view.parent !== frame) {
-                (view.parent as? ViewGroup)?.removeView(view)
-                frame.removeAllViews()
-                frame.addView(view, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-            }
-        },
-        onRelease = { it.removeAllViews() },
-        // Observes edge swipes without consuming them, for devices using button navigation.
-        modifier = Modifier.fillMaxSize().pointerInput(edgeSwipe) {
-            if (!edgeSwipe) return@pointerInput
-            awaitEachGesture {
-                val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                val edge = 20.dp.toPx()
-                val fromLeft = down.position.x < edge
-                val fromRight = down.position.x > size.width - edge
-                if (!fromLeft && !fromRight) return@awaitEachGesture
-                var last = down.position
-                while (true) {
-                    val event = awaitPointerEvent(PointerEventPass.Initial)
-                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                    if (event.changes.size > 1) return@awaitEachGesture
-                    last = change.position
-                    if (!change.pressed) break
-                }
-                val dx = last.x - down.position.x
-                val dy = last.y - down.position.y
-                if (abs(dx) > 96.dp.toPx() && abs(dy) < abs(dx) / 2) {
-                    if (fromLeft && dx > 0 && vm.canGoBackInTab) vm.goBack()
-                    if (fromRight && dx < 0) vm.goForward()
-                }
-            }
-        },
-    )
-}
 
 @Composable
 private fun PullIndicator(vm: BrowserViewModel, topInset: Dp) {
@@ -540,6 +648,445 @@ private fun PullIndicator(vm: BrowserViewModel, topInset: Dp) {
                 strokeWidth = 2.dp,
                 trackColor = Color.Transparent,
             )
+        }
+    }
+}
+
+
+// ---- Split browser ----
+
+/** The solid top band in split view: navigation for the active pane, and split controls. */
+@Composable
+private fun SplitBand(
+    split: SplitState,
+    state: AddressBarState,
+    onEdit: () -> Unit,
+    onClose: () -> Unit,
+) {
+    val vm = app.vm
+    val colors = Evo.colors
+    val maximized = split.maximizedPane != null
+    Row(
+        Modifier.fillMaxWidth().background(colors.surface).statusBarsPadding()
+            .padding(horizontal = 4.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        EvoIconButton(
+            Glyphs.Back, "Back",
+            onClick = { if (state.canGoBack) vm.goBack() else vm.exitSplit() },
+            enabled = state.canGoBack || split != null, size = 40.dp, iconSize = 20.dp,
+        )
+        EvoIconButton(
+            Glyphs.Forward, "Forward",
+            onClick = { vm.goForward() },
+            enabled = state.canGoForward, size = 40.dp, iconSize = 20.dp,
+        )
+        Box(
+            Modifier.weight(1f).clip(RoundedCornerShape(16.dp)).background(colors.fill)
+                .semantics(mergeDescendants = true) {
+                    contentDescription = "Address bar, ${state.label.ifEmpty { "new tab" }}"
+                }
+                .clickable(role = Role.Button, onClickLabel = "Edit address") { onEdit() }
+                .padding(horizontal = 12.dp, vertical = 9.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                when (state.security) {
+                    SecurityLevel.SECURE -> EvoIcon(Glyphs.Lock, null, tint = colors.textMuted, size = 13.dp)
+                    SecurityLevel.INSECURE, SecurityLevel.DANGEROUS ->
+                        EvoIcon(Glyphs.Warning, null, tint = colors.danger, size = 14.dp)
+                    SecurityLevel.NONE -> {}
+                }
+                Text(
+                    state.label.ifEmpty { "New tab" },
+                    style = Evo.type.body.copy(fontSize = 13.sp),
+                    color = colors.text, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                if (state.loading) {
+                    CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp, color = colors.accent)
+                }
+            }
+        }
+        EvoIconButton(
+            if (state.loading) Glyphs.Close else Glyphs.Reload,
+            if (state.loading) "Stop loading" else "Reload",
+            onClick = { if (state.loading) vm.stop() else vm.reload() },
+            size = 40.dp, iconSize = 19.dp,
+        )
+        EvoIconButton(
+            Glyphs.SwapPanes, "Swap panes",
+            onClick = { vm.swapPanes() },
+            enabled = !maximized, size = 40.dp, iconSize = 19.dp,
+        )
+        EvoIconButton(
+            if (split.orientation == SplitOrientation.STACKED) Glyphs.SplitSide else Glyphs.SplitStacked,
+            if (split.orientation == SplitOrientation.STACKED) "Side by side" else "Top and bottom",
+            onClick = {
+                vm.setSplitOrientation(
+                    if (split.orientation == SplitOrientation.STACKED) SplitOrientation.SIDE_BY_SIDE
+                    else SplitOrientation.STACKED,
+                )
+            },
+            enabled = !maximized, size = 40.dp, iconSize = 19.dp,
+        )
+        EvoIconButton(Glyphs.Close, "Exit split view", onClick = onClose, size = 40.dp, iconSize = 19.dp)
+    }
+}
+
+private fun SplitState.isSideBySide(): Boolean = orientation == SplitOrientation.SIDE_BY_SIDE
+
+/** The two panes over the remaining screen, with the draggable divider between them. */
+@Composable
+private fun SplitContent(
+    split: SplitState,
+    activeSession: EngineSession?,
+    secondarySession: EngineSession?,
+    onEdit: () -> Unit,
+    onOpenTabs: (SplitPaneId) -> Unit,
+) {
+    val vm = app.vm
+    val tabs by vm.tabs.collectAsStateWithLifecycle()
+    val maximized = split.maximizedPane
+    val sideBySide = split.orientation == SplitOrientation.SIDE_BY_SIDE
+    val density = LocalDensity.current
+
+    @Composable
+    fun pane(paneId: SplitPaneId, modifier: Modifier) {
+        val tab = tabs.tab(split.tabId(paneId)) ?: return
+        val isActive = split.activePane == paneId
+        Box(modifier) {
+            SplitPane(
+                paneId = paneId,
+                tab = tab,
+                session = if (isActive) activeSession else secondarySession,
+                active = isActive,
+                maximized = maximized == paneId,
+                onActivate = { vm.setActivePane(paneId) },
+                onEdit = onEdit,
+                onOpenTabs = { onOpenTabs(paneId) },
+            )
+        }
+    }
+
+    BoxWithConstraints(Modifier.fillMaxSize().background(Evo.colors.background).clipToBounds()) {
+        val containerPx = with(density) { (if (sideBySide) maxWidth else maxHeight).toPx() }
+        when {
+            maximized != null -> pane(maximized, Modifier.fillMaxSize())
+            sideBySide -> Row(Modifier.fillMaxSize()) {
+                pane(SplitPaneId.FIRST, Modifier.weight(split.ratio).fillMaxHeight())
+                SplitDivider(horizontal = true, containerPx = containerPx)
+                pane(SplitPaneId.SECOND, Modifier.weight(1f - split.ratio).fillMaxHeight())
+            }
+            else -> Column(Modifier.fillMaxSize()) {
+                pane(SplitPaneId.FIRST, Modifier.fillMaxWidth().weight(split.ratio))
+                SplitDivider(horizontal = false, containerPx = containerPx)
+                pane(SplitPaneId.SECOND, Modifier.fillMaxWidth().weight(1f - split.ratio))
+            }
+        }
+    }
+}
+
+/** The glass handle between the panes: a thin bar in a generous touch strip. */
+@Composable
+private fun SplitDivider(horizontal: Boolean, containerPx: Float) {
+    val vm = app.vm
+    val colors = Evo.colors
+    val strip = if (horizontal) Modifier.width(28.dp).fillMaxHeight() else Modifier.height(28.dp).fillMaxWidth()
+    Box(
+        strip
+            .semantics(mergeDescendants = true) {
+                contentDescription = "Resize panes"
+                customActions = listOf(
+                    CustomAccessibilityAction("Make first pane larger") {
+                        vm.setSplitRatio((vm.splitState?.ratio ?: SplitPolicy.DEFAULT_RATIO) + 0.1f); true
+                    },
+                    CustomAccessibilityAction("Make first pane smaller") {
+                        vm.setSplitRatio((vm.splitState?.ratio ?: SplitPolicy.DEFAULT_RATIO) - 0.1f); true
+                    },
+                )
+            }
+            .pointerInput(horizontal, containerPx) {
+                detectDragGestures { change, dragAmount ->
+                    change.consume()
+                    val axis = if (horizontal) dragAmount.x else dragAmount.y
+                    val current = vm.splitState?.ratio ?: SplitPolicy.DEFAULT_RATIO
+                    vm.setSplitRatio(SplitPolicy.draggedRatio(current, axis, containerPx))
+                }
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        val bar = if (horizontal) Modifier.width(6.dp).fillMaxHeight(0.5f)
+            else Modifier.height(6.dp).fillMaxWidth(0.3f)
+        Box(bar.clip(RoundedCornerShape(3.dp)).background(colors.fill))
+    }
+}
+
+/** One pane: the page (or its new-tab / error stand-in) under its profile chip. */
+@Composable
+private fun SplitPane(
+    paneId: SplitPaneId,
+    tab: Tab,
+    session: EngineSession?,
+    active: Boolean,
+    maximized: Boolean,
+    onActivate: () -> Unit,
+    onEdit: () -> Unit,
+    onOpenTabs: () -> Unit,
+) {
+    val vm = app.vm
+    val settings = settingsState()
+    val colors = Evo.colors
+    var profileSheet by remember { mutableStateOf(false) }
+    val profile = remember(tab.profileId, settings.profiles) {
+        settings.profiles.firstOrNull { it.id == tab.profileId }
+            ?: settings.profiles.firstOrNull { it.id.isEmpty() }
+            ?: ProfileInfo("", "Personal")
+    }
+    val paneError = vm.ownErrors[tab.id]
+    val accentBorder = if (active) colors.accent else colors.separator
+
+    Box(Modifier.fillMaxSize().background(colors.background)) {
+        when {
+            paneError != null -> ErrorPage(paneError)
+            UrlDisplay.isNewTab(tab.url) -> SplitPaneNewTab(
+                profileName = if (tab.isPrivate) "Private" else profile.name,
+                private = tab.isPrivate,
+                onSearch = { onActivate(); onEdit() },
+            )
+            else -> WebContent(session, vm, settings.edgeHistorySwipe, Modifier.fillMaxSize())
+        }
+
+        if (!active) {
+            // A tap anywhere on the inactive pane makes it active; the tap still
+            // reaches the page, so links and fields behave as tapped.
+            Box(
+                Modifier.fillMaxSize().zIndex(1f)
+                    .pointerInput(paneId) {
+                        detectTapGestures { onActivate() }
+                    },
+            )
+            Box(
+                Modifier.fillMaxSize().zIndex(1f)
+                    .clearAndSetSemantics { }
+                    .background(colors.surface.copy(alpha = 0.06f)),
+            )
+        }
+
+        // The pane's identity: profile avatar and name, its title, and tab actions.
+        GlassSurface(
+            Modifier.align(Alignment.TopStart).zIndex(2f).padding(10.dp)
+                .clickable(role = Role.Button, onClickLabel = "Pane profile") {
+                    onActivate()
+                    profileSheet = true
+                },
+            cornerRadius = Evo.glass.corner(18.dp),
+            minFill = 0.9f,
+        ) {
+            Row(
+                Modifier.padding(start = 8.dp, end = 4.dp, top = 5.dp, bottom = 5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                ProfileAvatar(tab, profile, size = 26.dp)
+                Spacer(Modifier.width(8.dp))
+                Column(Modifier.widthIn(max = 150.dp)) {
+                    Text(
+                        if (tab.isPrivate) "Private" else profile.name,
+                        style = Evo.type.body.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
+                        color = if (tab.isPrivate) colors.privateAccent else colors.text,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        UrlDisplay.titleOr(tab.title, tab.url).ifEmpty { "New tab" },
+                        style = Evo.type.caption.copy(fontSize = 11.sp),
+                        color = colors.textMuted,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (active) {
+                    Spacer(Modifier.width(4.dp))
+                    Box(Modifier.size(7.dp).clip(CircleShape).background(colors.accent))
+                    Spacer(Modifier.width(2.dp))
+                }
+                EvoIconButton(Glyphs.Tabs, "Tabs in this pane", onOpenTabs, size = 36.dp, iconSize = 19.dp)
+                EvoIconButton(
+                    if (maximized) Glyphs.RestorePane else Glyphs.Expand,
+                    if (maximized) "Restore split" else "Maximize pane",
+                    onClick = { vm.setPaneMaximized(if (maximized) null else paneId) },
+                    enabled = active || maximized == null,
+                    size = 36.dp, iconSize = 18.dp,
+                )
+            }
+        }
+
+        // The active pane carries the accent edge; the other settles back.
+        Canvas(Modifier.fillMaxSize().zIndex(3f)) {
+            val stroke = 2.dp.toPx()
+            drawRect(accentBorder, style = Stroke(stroke), topLeft = Offset(stroke / 2, stroke / 2))
+        }
+    }
+
+    if (profileSheet) {
+        SplitProfileSheet(
+            paneId = paneId,
+            tab = tab,
+            onDismiss = { profileSheet = false },
+        )
+    }
+}
+
+/** The stand-in a pane shows while its tab has no page yet. */
+@Composable
+private fun SplitPaneNewTab(
+    profileName: String,
+    private: Boolean,
+    onSearch: () -> Unit,
+) {
+    val colors = Evo.colors
+    Column(
+        Modifier.fillMaxSize().padding(horizontal = 28.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        EvoIcon(
+            if (private) Glyphs.Private else Glyphs.TabSquare, null,
+            tint = if (private) colors.privateAccent else colors.textMuted, size = 44.dp,
+        )
+        Spacer(Modifier.height(12.dp))
+        Text(
+            "New tab",
+            style = Evo.type.title,
+            color = colors.text,
+            maxLines = 1,
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            "in $profileName",
+            style = Evo.type.body,
+            color = colors.textMuted,
+            maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
+        Spacer(Modifier.height(18.dp))
+        GlassSurface(cornerRadius = Evo.glass.corner(24.dp), minFill = 0.9f) {
+            Row(
+                Modifier.clickable(role = Role.Button, onClickLabel = "Search or enter address") { onSearch() }
+                    .semantics(mergeDescendants = true) { contentDescription = "Search or enter address" }
+                    .padding(horizontal = 18.dp, vertical = 13.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                EvoIcon(Glyphs.Search, null, tint = colors.textMuted, size = 18.dp)
+                Spacer(Modifier.width(10.dp))
+                Text("Search or enter address", style = Evo.type.body, color = colors.textMuted, maxLines = 1)
+            }
+        }
+    }
+}
+
+private val SPLIT_AVATAR_COLORS: List<Color> = listOf(
+    Color(0xFF7C6CF0), Color(0xFF30D158), Color(0xFFFF9F0A), Color(0xFF64D2FF),
+    Color(0xFFFF375F), Color(0xFFBF5AF2), Color(0xFF40C8E0), Color(0xFFFFD60A),
+)
+
+/** A profile's avatar: its initial on a stable tint; private tabs get the mask. */
+@Composable
+private fun ProfileAvatar(tab: Tab, profile: ProfileInfo, size: Dp = 36.dp) {
+    val colors = Evo.colors
+    if (tab.isPrivate) {
+        Box(
+            Modifier.size(size).clip(CircleShape).background(colors.privateAccent.copy(alpha = 0.18f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            EvoIcon(Glyphs.Private, null, tint = colors.privateAccent, size = size * 0.55f)
+        }
+        return
+    }
+    val seed = (profile.id.ifEmpty { "personal" } + profile.name).hashCode()
+    Box(
+        Modifier.size(size).clip(CircleShape).background(SPLIT_AVATAR_COLORS[(seed and 0x7fffffff) % SPLIT_AVATAR_COLORS.size]),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            profile.name.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "?",
+            style = Evo.type.body.copy(fontWeight = FontWeight.SemiBold, fontSize = (size.value * 0.44f).sp),
+            color = Color.White,
+        )
+    }
+}
+
+/** The compact floating switcher for one pane: avatars, names, a check on this pane's profile. */
+@Composable
+private fun SplitProfileSheet(paneId: SplitPaneId, tab: Tab, onDismiss: () -> Unit) {
+    val vm = app.vm
+    val scope = app
+    val settings = settingsState()
+    val colors = Evo.colors
+    EvoSheet("Pane profile", onDismiss) { dismiss ->
+        Column(
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+                .padding(horizontal = 12.dp, vertical = 4.dp),
+        ) {
+            if (tab.isPrivate) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    ProfileAvatar(tab, ProfileInfo("", "Personal"))
+                    Spacer(Modifier.width(14.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("Private", style = Evo.type.body, color = colors.text, maxLines = 1)
+                        Text(
+                            "Private tabs have no profile",
+                            style = Evo.type.caption, color = colors.textMuted, maxLines = 1,
+                        )
+                    }
+                    EvoIcon(Glyphs.Check, null, tint = colors.accent, size = 18.dp)
+                }
+            } else {
+                Text(
+                    "Profiles can't be changed while split view is on.",
+                    style = Evo.type.caption, color = colors.textMuted,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                )
+                settings.profiles.forEach { profile ->
+                    val selected = profile.id == tab.profileId
+                    Row(
+                        // Profile switching is disabled in split view: the
+                        // rows are display-only, so no tap can disturb
+                        // either pane (switching crashed the split browser).
+                        Modifier.fillMaxWidth()
+                            .semantics(mergeDescendants = true) {
+                                contentDescription = if (selected) "${profile.name}, this pane's profile"
+                                    else "${profile.name}"
+                            }
+                            .padding(horizontal = 10.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        ProfileAvatar(tab.copy(isPrivate = false), profile)
+                        Spacer(Modifier.width(14.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(profile.name, style = Evo.type.body, color = colors.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            if (selected) {
+                                Text("This pane's profile", style = Evo.type.caption, color = colors.textMuted, maxLines = 1)
+                            }
+                        }
+                        if (selected) EvoIcon(Glyphs.Check, null, tint = colors.accent, size = 18.dp)
+                    }
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+            ListRow("Manage Profiles", glyph = Glyphs.Settings, onClick = {
+                dismiss()
+                scope.nav.open(Screen.Settings("profiles"))
+            })
+            ListRow("New tab in this pane", glyph = Glyphs.Plus, onClick = {
+                vm.newTabInPane(paneId)
+                dismiss()
+            })
+            ListRow("Exit split view", glyph = Glyphs.Close, onClick = {
+                vm.exitSplit()
+                dismiss()
+            })
+            Spacer(Modifier.height(14.dp))
         }
     }
 }

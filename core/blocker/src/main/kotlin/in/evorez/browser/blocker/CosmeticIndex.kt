@@ -13,6 +13,12 @@ class CosmeticIndex internal constructor(
 ) {
     val genericCount: Int get() = generic.size
 
+    /** Unique cosmetic rules actually enforced (hide + exception selectors). */
+    val size: Int get() = generic.size +
+        specific.values.sumOf { it.toSet().size } +
+        conditional.size +
+        exceptions.values.sumOf { it.size }
+
     /** One rule per selector, so a selector the engine cannot parse only drops itself. */
     val genericStylesheet: String by lazy {
         buildString { generic.forEach { append(it).append("{display:none!important}\n") } }

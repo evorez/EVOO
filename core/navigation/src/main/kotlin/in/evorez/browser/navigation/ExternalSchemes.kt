@@ -17,7 +17,9 @@ object ExternalSchemes {
 
     /** How to treat a navigation requested by web content. */
     fun classify(url: String, isMainFrame: Boolean): SchemeAction {
-        val scheme = ParsedUrl.parse(url)?.scheme ?: return SchemeAction.LOAD
+        // No recognisable scheme: never load it as a top-level page.
+        val scheme = ParsedUrl.parse(url)?.scheme
+            ?: return if (isMainFrame) SchemeAction.BLOCK else SchemeAction.LOAD
         return when {
             scheme in blocked -> SchemeAction.BLOCK
             // Top-level data: navigations are a classic phishing vector.

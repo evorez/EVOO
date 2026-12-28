@@ -90,7 +90,7 @@ class MainActivity : FragmentActivity(), ActivityBridge {
         val uris: List<Uri> = when {
             result.resultCode != Activity.RESULT_OK -> emptyList()
             clip != null -> (0 until clip.itemCount).map { clip.getItemAt(it).uri }
-            data?.data != null -> listOf(data.data!!)
+            data?.data != null -> listOfNotNull(data?.data)
             else -> listOfNotNull(captureFile?.takeIf { it.length() > 0 }?.let(::shareUri))
         }
         request.result(uris.filter(::mayUpload).takeIf { it.isNotEmpty() }?.toTypedArray())
@@ -123,9 +123,25 @@ class MainActivity : FragmentActivity(), ActivityBridge {
     var requestedScreen by mutableStateOf<String?>(null)
 
     private fun handleShortcutActions(intent: Intent?): Boolean {
-        if (intent?.action != ACTION_SHOW_DOWNLOADS) return false
-        requestedScreen = ACTION_SHOW_DOWNLOADS
-        return true
+        return when (intent?.action) {
+            ACTION_SHOW_DOWNLOADS -> {
+                requestedScreen = ACTION_SHOW_DOWNLOADS
+                true
+            }
+            ACTION_WIDGET_NEW_TAB -> {
+                viewModel.newTab()
+                true
+            }
+            ACTION_WIDGET_PRIVATE -> {
+                viewModel.newTab(private = true)
+                true
+            }
+            ACTION_WIDGET_SEARCH -> {
+                viewModel.searchFocusRequested = true
+                true
+            }
+            else -> false
+        }
     }
 
     override fun onStart() {
@@ -142,9 +158,12 @@ class MainActivity : FragmentActivity(), ActivityBridge {
         // Returning soon from EVO's own file picker or camera doesn't need unlocking again.
         if (fileRequest == null) lock() else pickingSince = SystemClock.elapsedRealtime()
         val playing = container.media.current.value?.playing == true
-        val background = playing && container.settings.backgroundPlayback && !isFinishing
+        // In picture-in-picture the video is still on screen, so a stop
+        // there must keep it playing (no pause command, session stays
+        // active) instead of treating it as backgrounded-off.
+        val background = playing && !isFinishing && (isInPictureInPictureMode || container.settings.backgroundPlayback)
         viewModel.onStop(background)
-        if (background) MediaPlaybackService.start(this)
+        if (background && !isInPictureInPictureMode) MediaPlaybackService.start(this)
     }
 
     private fun lock() {
@@ -170,14 +189,15 @@ class MainActivity : FragmentActivity(), ActivityBridge {
         super.onUserLeaveHint()
         // Android 12+ enters on its own; see keepPictureInPictureParamsCurrent().
         if (Build.VERSION.SDK_INT >= 31) return
-        val fullscreen = viewModel.fullscreen ?: return
         if (!container.settings.autoPictureInPicture || !packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) return
-        val media = fullscreen.session.state.value.media
-        if (media.playing && media.isVideo) enterPip(media.width, media.height)
+        val media = viewModel.fullscreen?.session?.state?.value?.media
+            ?: viewModel.session.value?.state?.value?.media
+        if (media != null && media.playing && media.isVideo) enterPip(media.width, media.height)
     }
 
     fun enterPip(width: Int, height: Int) {
-        val playing = viewModel.fullscreen?.session?.state?.value?.media?.playing == true
+        val playing = viewModel.fullscreen?.session?.state?.value?.media?.playing
+            ?: viewModel.session.value?.state?.value?.media?.playing == true
         runCatching { enterPictureInPictureMode(pipParams(width, height, playing).build()) }
     }
 
@@ -202,8 +222,10 @@ class MainActivity : FragmentActivity(), ActivityBridge {
         if (!packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) return
         val enabled = container.settingsOrNull.filterNotNull().map { it.autoPictureInPicture }
         lifecycleScope.launch {
-            snapshotFlow { viewModel.fullscreen }
-                .flatMapLatest { fullscreen -> fullscreen?.session?.state?.map { it.media } ?: flowOf(null) }
+            snapshotFlow { viewModel.fullscreen?.session to viewModel.session.value }
+                .flatMapLatest { (fullscreenSession, currentSession) ->
+                    (fullscreenSession ?: currentSession)?.state?.map { it.media } ?: flowOf(null)
+                }
                 .combine(enabled) { media, on ->
                     val video = media?.takeIf { it.isVideo }
                     PipVideo(video?.width ?: 0, video?.height ?: 0, video?.playing == true, on && video?.playing == true)
@@ -230,7 +252,7 @@ class MainActivity : FragmentActivity(), ActivityBridge {
 
     private val pipToggle = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            val session = viewModel.fullscreen?.session ?: return
+            val session = viewModel.fullscreen?.session ?: viewModel.session.value ?: return
             session.sendMediaCommand(if (session.state.value.media.playing) "pause" else "play")
         }
     }
@@ -252,7 +274,13 @@ class MainActivity : FragmentActivity(), ActivityBridge {
         inPictureInPicture = isInPictureInPictureMode
         // The small window floats over other apps without the activity ever stopping, so lock
         // now: expanding it back into EVO then asks to unlock.
-        if (isInPictureInPictureMode) lock()
+        if (isInPictureInPictureMode) {
+            // Re-assert the (playing) session as active on PiP entry:
+            // WebView resumed at important priority, so entry itself can
+            // never pause the video (the reported auto-pause).
+            viewModel.onStart()
+            lock()
+        }
     }
 
     private fun holds(permission: String) = ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED
@@ -342,6 +370,9 @@ class MainActivity : FragmentActivity(), ActivityBridge {
 
     companion object {
         const val ACTION_SHOW_DOWNLOADS = "in.evorez.browser.SHOW_DOWNLOADS"
+        const val ACTION_WIDGET_SEARCH = "in.evorez.browser.WIDGET_SEARCH"
+        const val ACTION_WIDGET_NEW_TAB = "in.evorez.browser.WIDGET_NEW_TAB"
+        const val ACTION_WIDGET_PRIVATE = "in.evorez.browser.WIDGET_PRIVATE"
         private const val ACTION_PIP_TOGGLE = "in.evorez.browser.PIP_TOGGLE"
         private const val PICKER_GRACE_MILLIS = 2 * 60_000L
         private val OUTSIDE_ACTIONS = setOf(Intent.ACTION_VIEW, Intent.ACTION_SEND, Intent.ACTION_WEB_SEARCH)

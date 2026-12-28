@@ -60,6 +60,7 @@ class WebViewEngine(context: Context) : BrowserEngine {
 
     private var privateProfileName = newPrivateName()
     private var privateProfileUsed = false
+    private val attachedProfiles = mutableSetOf<String>()
 
     init {
         deleteStalePrivateProfiles()
@@ -69,7 +70,7 @@ class WebViewEngine(context: Context) : BrowserEngine {
     override fun defaultUserAgent(context: Context): String = UserAgents.mobile(baseUserAgent)
 
     override fun createSession(context: Context, profile: ProfileKind, config: SessionConfig, delegate: SessionDelegate): EngineSession {
-        require(profile == ProfileKind.NORMAL || capabilities.privateProfiles) { "Private profiles are not supported" }
+        require(profile == ProfileKind.Normal || capabilities.privateProfiles) { "Private profiles are not supported" }
         return WebViewSession(this, context, profile, config, delegate)
     }
 
@@ -85,10 +86,23 @@ class WebViewEngine(context: Context) : BrowserEngine {
         }
     }
 
+    /** Binds a fresh WebView to a named user profile, creating its store on first use. */
+    @SuppressLint("RequiresFeature")
+    internal fun bindNamedProfile(webView: WebView, name: String) {
+        WebViewCompat.setProfile(webView, name)
+        if (attachedProfiles.add(name)) {
+            val profile = ProfileStore.getInstance().getOrCreateProfile(name)
+            attachServiceWorkerClient(profile.serviceWorkerController)
+        }
+    }
+
     @SuppressLint("RequiresFeature")
     internal fun cookieManager(profile: ProfileKind): CookieManager = when (profile) {
-        ProfileKind.NORMAL -> CookieManager.getInstance()
-        ProfileKind.PRIVATE -> ProfileStore.getInstance().getOrCreateProfile(privateProfileName).cookieManager
+        ProfileKind.Normal -> CookieManager.getInstance()
+        ProfileKind.Private -> ProfileStore.getInstance().getOrCreateProfile(privateProfileName).cookieManager
+        is ProfileKind.Named ->
+            if (capabilities.privateProfiles) ProfileStore.getInstance().getOrCreateProfile(profile.storeName).cookieManager
+            else CookieManager.getInstance()
     }
 
     @SuppressLint("RequiresFeature")
@@ -127,18 +141,37 @@ class WebViewEngine(context: Context) : BrowserEngine {
         }
     }
 
-    override fun clearBrowsingData(cookies: Boolean, cache: Boolean, storage: Boolean, context: Context) {
+    @SuppressLint("RequiresFeature")
+    override fun clearBrowsingData(cookies: Boolean, cache: Boolean, storage: Boolean, context: Context, profile: ProfileKind) {
+        val named = when (profile) {
+            ProfileKind.Normal -> null
+            ProfileKind.Private ->
+                if (capabilities.privateProfiles) ProfileStore.getInstance().getOrCreateProfile(privateProfileName) else null
+            is ProfileKind.Named ->
+                if (capabilities.privateProfiles) ProfileStore.getInstance().getOrCreateProfile(profile.storeName) else null
+        }
         if (cookies) {
-            CookieManager.getInstance().removeAllCookies(null)
-            CookieManager.getInstance().flush()
+            val manager = named?.cookieManager ?: CookieManager.getInstance()
+            manager.removeAllCookies(null)
+            flushExecutor.execute { manager.flush() }
         }
         if (storage) {
-            WebStorage.getInstance().deleteAllData()
-            GeolocationPermissions.getInstance().clearAll()
-            WebViewDatabase.getInstance(app).clearHttpAuthUsernamePassword()
+            if (named != null) {
+                named.webStorage.deleteAllData()
+                named.geolocationPermissions.clearAll()
+            } else {
+                WebStorage.getInstance().deleteAllData()
+                GeolocationPermissions.getInstance().clearAll()
+                WebViewDatabase.getInstance(app).clearHttpAuthUsernamePassword()
+            }
         }
         if (cache) {
             WebView(context).apply {
+                when (profile) {
+                    ProfileKind.Private -> if (capabilities.privateProfiles) bindPrivateProfile(this)
+                    is ProfileKind.Named -> if (capabilities.privateProfiles) bindNamedProfile(this, profile.storeName)
+                    ProfileKind.Normal -> Unit
+                }
                 clearCache(true)
                 clearFormData()
                 destroy()
@@ -152,32 +185,68 @@ class WebViewEngine(context: Context) : BrowserEngine {
         intercept: (ResourceRequest) -> InterceptDecision,
         onLink: (String) -> Unit,
     ): DocumentView {
-        require(profile == ProfileKind.NORMAL || capabilities.privateProfiles) { "Private profiles are not supported" }
+        require(profile == ProfileKind.Normal || capabilities.privateProfiles) { "Private profiles are not supported" }
         val webView = WebView(context)
-        if (profile == ProfileKind.PRIVATE) bindPrivateProfile(webView)
+        webView.importantForAutofill = android.view.View.IMPORTANT_FOR_AUTOFILL_YES
+        when (profile) {
+            ProfileKind.Private -> bindPrivateProfile(webView)
+            is ProfileKind.Named -> bindNamedProfile(webView, profile.storeName)
+            ProfileKind.Normal -> Unit
+        }
         return WebViewDocument(webView, intercept, onLink) { host, realm -> proxyCredentials?.invoke(host, realm) }
     }
 
     override fun cookieSource(profile: ProfileKind): (String) -> String? {
-        if (profile == ProfileKind.PRIVATE && !capabilities.privateProfiles) return { null }
+        if (profile == ProfileKind.Private && !capabilities.privateProfiles) return { null }
         val manager = cookieManager(profile)
         return { url -> manager.getCookie(url) }
     }
 
-    override fun clearSiteData(url: String) {
+    @SuppressLint("RequiresFeature")
+    override fun clearSiteData(url: String, profile: ProfileKind) {
         val uri = android.net.Uri.parse(url)
         val host = uri.host ?: return
-        val manager = CookieManager.getInstance()
-        val names = manager.getCookie(url)?.split(';')?.map { it.substringBefore('=').trim() }?.filter { it.isNotEmpty() }.orEmpty()
-        // The jar does not reveal each cookie's domain and path, so expire every candidate scope.
+        val manager = cookieManager(profile)
         val labels = host.split('.')
-        val domains = listOf<String?>(null) + (0 until (labels.size - 1).coerceAtLeast(1)).map { labels.drop(it).joinToString(".") }
-        for (name in names) for (domain in domains) {
-            val scope = if (domain == null) "" else "; Domain=$domain"
-            manager.setCookie(url, "$name=; Max-Age=0; Path=/$scope")
+        val parents = (0 until (labels.size - 1).coerceAtLeast(1)).map { labels.drop(it).joinToString(".") }
+        // Every origin this site's data can live on: the host, its parents, the www twin, both schemes.
+        val hosts = (listOf(host) + parents + "www.$host").distinct()
+        val paths = listOf("/", uri.path?.takeIf { it.isNotEmpty() } ?: "/").distinct()
+        val storage = when (profile) {
+            ProfileKind.Normal -> WebStorage.getInstance()
+            ProfileKind.Private -> if (capabilities.privateProfiles) {
+                ProfileStore.getInstance().getOrCreateProfile(privateProfileName).webStorage
+            } else null
+            is ProfileKind.Named -> if (capabilities.privateProfiles) {
+                ProfileStore.getInstance().getOrCreateProfile(profile.storeName).webStorage
+            } else null
         }
-        manager.flush()
-        WebStorage.getInstance().deleteOrigin("${uri.scheme}://${uri.encodedAuthority}")
+        for (h in hosts) for (scheme in listOf("https", "http")) {
+            val originUrl = "$scheme://$h/"
+            val names = manager.getCookie(originUrl)
+                ?.split(';')?.map { it.substringBefore('=').trim() }?.filter { it.isNotEmpty() }.orEmpty()
+            // The jar does not reveal each cookie's domain and path, so expire every candidate scope.
+            for (name in names) for (domain in listOf<String?>(null) + parents) for (path in paths) {
+                val scope = if (domain == null) "" else "; Domain=$domain"
+                manager.setCookie(originUrl, "$name=; Max-Age=0; Path=$path$scope")
+            }
+            storage?.deleteOrigin("$scheme://$h")
+        }
+        // The exact authority (port included) the page was loaded from.
+        storage?.deleteOrigin("${uri.scheme}://${uri.encodedAuthority}")
+        flushExecutor.execute { manager.flush() }
+    }
+
+    @SuppressLint("RequiresFeature")
+    override fun deleteProfileStore(name: String): Boolean {
+        if (!capabilities.privateProfiles || name.isEmpty()) return false
+        val store = ProfileStore.getInstance()
+        if (name !in store.allProfileNames) return true
+        return runCatching { store.deleteProfile(name) }.getOrDefault(false)
+    }
+
+    private val flushExecutor = java.util.concurrent.Executors.newSingleThreadExecutor { task ->
+        Thread(task, "evo-cookie-flush").apply { isDaemon = true }
     }
 
     override fun flush() = CookieManager.getInstance().flush()
@@ -198,5 +267,30 @@ class WebViewEngine(context: Context) : BrowserEngine {
             "text/plain", "utf-8", 200, "Blocked by EVO",
             mapOf("Access-Control-Allow-Origin" to "*"), ByteArrayInputStream(ByteArray(0)),
         )
+
+        private val IMAGE_EXTENSIONS = listOf(".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".avif", ".ico", ".bmp")
+
+        // 1x1 transparent GIF: blocked images show nothing instead of a broken-image glyph.
+        private val TRANSPARENT_GIF = byteArrayOf(
+            0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 0x01, 0x00, 0x01, 0x00, 0x80.toByte(), 0x00, 0x00,
+            0xff.toByte(), 0xff.toByte(), 0xff.toByte(), 0x00, 0x00, 0x00, 0x21, 0xf9.toByte(), 0x04,
+            0x01, 0x00, 0x00, 0x00, 0x00, 0x2c, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00,
+            0x02, 0x02, 0x44, 0x01, 0x00, 0x3b,
+        )
+
+        /** Blocked response tuned to the request: images get a transparent pixel, everything else empty text. */
+        fun blockedResponseFor(request: ResourceRequest): WebResourceResponse {
+            val path = request.url.substringBefore('?').substringBefore('#').lowercase()
+            val accept = request.headers.entries.firstOrNull { it.key.equals("Accept", true) }?.value.orEmpty()
+            val isImage = accept.contains("image/") || IMAGE_EXTENSIONS.any(path::endsWith)
+            return if (isImage) {
+                WebResourceResponse(
+                    "image/gif", "utf-8", 200, "Blocked by EVO",
+                    mapOf("Access-Control-Allow-Origin" to "*"), ByteArrayInputStream(TRANSPARENT_GIF),
+                )
+            } else {
+                blockedResponse()
+            }
+        }
     }
 }
