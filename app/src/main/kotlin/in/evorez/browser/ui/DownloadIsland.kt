@@ -87,7 +87,12 @@ internal fun DownloadIsland(active: Boolean, modifier: Modifier = Modifier) {
     val startedAt = remember { System.currentTimeMillis() }
     val dismissed = remember { mutableStateListOf<String>() }
 
-    val fresh = records.filter { it.createdAt >= startedAt && it.id !in dismissed }
+    // A private tab's download stays behind the same lock as in the Downloads
+    // list: while private tabs are locked, its name never reaches the island.
+    val privateLocked = settingsState().privateTabLock && !scope.activity.privateUnlocked
+    val fresh = records.filter {
+        it.createdAt >= startedAt && it.id !in dismissed && !(privateLocked && downloads.isPrivate(it))
+    }
     val candidate = fresh.firstOrNull {
         it.status == DownloadStatus.QUEUED || it.status == DownloadStatus.RUNNING || it.status == DownloadStatus.PAUSED
     } ?: fresh.firstOrNull {

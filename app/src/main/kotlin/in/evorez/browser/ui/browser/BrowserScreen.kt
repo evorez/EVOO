@@ -413,7 +413,7 @@ fun BrowserScreen() {
                             newTabPage -> NewTabPage(onSearch = { editing = true }, topInset = topInset, bottomInset = bottomInset)
                             error != null -> Box(Modifier.fillMaxSize().padding(top = topInset, bottom = bottomInset)) { ErrorPage(error) }
                             else -> {
-                                WebContent(session, vm, settings.edgeHistorySwipe)
+                                WebContent(session, vm, settings.edgeHistorySwipe, Modifier.fillMaxSize())
                                 PullIndicator(vm, topInset)
                             }
                         }
@@ -847,7 +847,7 @@ private fun SplitPane(
                 onSearch = { onActivate(); onEdit() },
                 onProfile = { profileSheet = true },
             )
-            else -> WebContent(session, vm, settings.edgeHistorySwipe)
+            else -> WebContent(session, vm, settings.edgeHistorySwipe, Modifier.fillMaxSize())
         }
 
         if (!active) {

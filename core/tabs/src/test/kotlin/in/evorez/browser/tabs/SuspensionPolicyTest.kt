@@ -85,7 +85,7 @@ class SuspensionPolicyTest {
     fun liveSessionsOnlyIncludesGivenSessionIds() {
         val state = TabsState(tabs = listOf(tab("a"), tab("b")))
 
-        val live = SuspensionPolicy.liveSessions(state, listOf("b"), emptyMap()) { false }
+        val live = SuspensionPolicy.liveSessions(state, listOf("b"), emptyMap(), playingById = { false })
 
         assertEquals(listOf("b"), live.map { it.id })
         assertEquals(false, live[0].selected)

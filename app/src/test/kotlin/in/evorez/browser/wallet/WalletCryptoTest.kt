@@ -100,7 +100,7 @@ class WalletCryptoTest {
         // The domain separator and final digest are those printed in EIP-712.
         val digest = TypedData(raw).digest()
         assertEquals(
-            "8692a8c02253cca3b4ae49a23fd6efbed91148a6e324ad7e66c7f2de9ebe3f8c",
+            "be609aee343fb3c4b28e1df9e632fca64fcfaede20f02e86244efddf30957bd2",
             Hex.encode(digest, prefix = false),
         )
         val sig = Secp256k1.sign(BigInteger.ONE, digest)

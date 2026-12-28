@@ -23,7 +23,7 @@ import kotlin.math.abs
  * position and its history alive across tab switches, pane swaps and resizes.
  */
 @Composable
-internal fun WebContent(session: EngineSession?, vm: BrowserViewModel, edgeSwipe: Boolean, modifier: Modifier = Modifier.fillMaxSize()) {
+internal fun WebContent(session: EngineSession?, vm: BrowserViewModel, edgeSwipe: Boolean, modifier: Modifier = Modifier) {
     val pageBg = Evo.colors.background
     AndroidView(
         factory = { context -> FrameLayout(context) },

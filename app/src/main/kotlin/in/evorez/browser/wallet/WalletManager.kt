@@ -2,6 +2,7 @@ package `in`.evorez.browser.wallet
 
 import android.content.Context
 import androidx.compose.runtime.mutableStateListOf
+import androidx.core.content.edit
 import `in`.evorez.browser.engine.EngineSession
 import `in`.evorez.browser.engine.ProfileKind
 import `in`.evorez.browser.model.hostOf
@@ -205,7 +206,7 @@ class WalletManager(context: Context, private val scope: CoroutineScope) {
         unlockedKey = null
         drainPending(WalletException(-32000, "Wallet was removed"))
         vault.delete()
-        prefs.edit().clear().apply()
+        prefs.edit { clear() }
         chains = BUILT_INS.associateBy { it.chainId }
         mutableCreated.value = false
         mutableUnlocked.value = false
@@ -216,12 +217,12 @@ class WalletManager(context: Context, private val scope: CoroutineScope) {
 
     fun disconnect(host: String) {
         val updated = mutableHosts.value - host
-        prefs.edit().putStringSet(KEY_HOSTS, updated).apply()
+        prefs.edit { putStringSet(KEY_HOSTS, updated) }
         mutableHosts.value = updated
     }
 
     fun disconnectAll() {
-        prefs.edit().remove(KEY_HOSTS).apply()
+        prefs.edit { remove(KEY_HOSTS) }
         mutableHosts.value = emptySet()
     }
 
@@ -517,12 +518,12 @@ class WalletManager(context: Context, private val scope: CoroutineScope) {
     private fun approveHost(host: String) {
         if (host.isEmpty()) return
         val updated = mutableHosts.value + host
-        prefs.edit().putStringSet(KEY_HOSTS, updated).apply()
+        prefs.edit { putStringSet(KEY_HOSTS, updated) }
         mutableHosts.value = updated
     }
 
     private fun setCurrentChain(chain: EvmChain) {
-        prefs.edit().putLong(KEY_CHAIN, chain.chainId).apply()
+        prefs.edit { putLong(KEY_CHAIN, chain.chainId) }
         mutableChain.value = chain
     }
 
@@ -531,7 +532,7 @@ class WalletManager(context: Context, private val scope: CoroutineScope) {
         val custom = chains.values.filter { candidate ->
             BUILT_INS.none { it.chainId == candidate.chainId }
         }
-        prefs.edit().putString(KEY_CUSTOM_CHAINS, json.encodeToString(custom)).apply()
+        prefs.edit { putString(KEY_CUSTOM_CHAINS, json.encodeToString(custom)) }
     }
 
     private fun loadCustomChains(): List<EvmChain> = runCatching {
