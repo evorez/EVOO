@@ -168,8 +168,11 @@ internal fun WalletSettings() {
     val autoLockMinutes by wallet.autoLockMinutes.collectAsStateWithLifecycle()
     val devMode by wallet.devMode.collectAsStateWithLifecycle()
     val allowRawSign by wallet.allowRawSign.collectAsStateWithLifecycle()
+    val authBound by wallet.authBound.collectAsStateWithLifecycle()
+    val vaultBroken by wallet.vaultBroken.collectAsStateWithLifecycle()
     val chainHealth by wallet.chainHealth.collectAsStateWithLifecycle()
     var biometricFailed by remember { mutableStateOf(false) }
+    var confirmBrokenRemove by remember { mutableStateOf(false) }
     val tabs by vm.tabs.collectAsStateWithLifecycle()
     val currentPage = tabs.selected?.url?.takeIf { it.startsWith("http") }
 
@@ -278,7 +281,7 @@ internal fun WalletSettings() {
             glyph = Glyphs.Lock,
             value = "Unlock",
             onClick = {
-                if (biometricGate && !biometricFailed &&
+                if ((biometricGate || authBound) && !biometricFailed &&
                     Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
                 ) {
                     promptBiometricUnlock(
@@ -308,6 +311,37 @@ internal fun WalletSettings() {
                         }
                     },
                     Modifier.weight(1f),
+                )
+            }
+        }
+        if (vaultBroken) {
+            Note(
+                "This wallet's protection was reset (for example, your biometrics " +
+                    "changed) and its encrypted data can't be read on this device. " +
+                    "Nothing has been deleted yet: remove the encrypted wallet here, " +
+                    "then import your recovery phrase to restore the same wallet.",
+            )
+            Row(Modifier.padding(horizontal = CARD_MARGIN, vertical = 8.dp)) {
+                EvoButton(
+                    if (confirmBrokenRemove) {
+                        "Tap again to remove encrypted wallet"
+                    } else {
+                        "Remove encrypted wallet"
+                    },
+                    {
+                        if (confirmBrokenRemove) {
+                            wallet.removeWallet()
+                            confirmBrokenRemove = false
+                            vm.message = UiMessage(
+                                "Encrypted wallet removed \u2014 import your recovery phrase to restore it",
+                            )
+                        } else {
+                            confirmBrokenRemove = true
+                        }
+                    },
+                    Modifier.weight(1f),
+                    emphasis = ButtonEmphasis.DANGER,
+                    glyph = Glyphs.Trash,
                 )
             }
         }
@@ -394,6 +428,38 @@ internal fun WalletSettings() {
             }
         }
         AccountsSection(onSecretVisible = { secretOnScreen = it })
+        fun applyStrongProtection(enabled: Boolean) {
+            val result = if (enabled) {
+                wallet.enableAuthBoundProtection()
+            } else {
+                wallet.disableAuthBoundProtection()
+            }
+            result.fold(
+                onSuccess = {
+                    vm.message = UiMessage(
+                        if (enabled) "Strong protection on" else "Strong protection off",
+                    )
+                },
+                onFailure = {
+                    vm.message = UiMessage(it.message ?: "Could not change strong protection")
+                },
+            )
+        }
+
+        fun setStrongProtection(enabled: Boolean) {
+            // Migrating to/from the auth-bound key needs a fresh authentication
+            // (the key's timed window), so prompt first, then migrate at once.
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                promptBiometricUnlock(
+                    context,
+                    onSuccess = { applyStrongProtection(enabled) },
+                    onError = { message -> vm.message = UiMessage(message) },
+                )
+            } else {
+                applyStrongProtection(enabled)
+            }
+        }
+
         SectionHeader("Security")
         ListRow(
             "Auto-lock wallet",
@@ -425,6 +491,23 @@ internal fun WalletSettings() {
                 )
             },
             onClick = { wallet.setBiometricGate(!biometricGate) },
+        )
+        ListRow(
+            "Strong key protection",
+            subtitle = if (authBound) {
+                "On \u2014 the key needs recent device authentication (Android 11+)"
+            } else {
+                "Bind the wallet key to your device lock (Android 11+)"
+            },
+            glyph = Glyphs.ShieldCheck,
+            trailing = {
+                EvoSwitch(
+                    authBound,
+                    { enabled -> setStrongProtection(enabled) },
+                    label = "Strong key protection",
+                )
+            },
+            onClick = { setStrongProtection(!authBound) },
         )
         ListRow(
             "Raw hash signing (eth_sign)",

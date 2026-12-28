@@ -1,6 +1,7 @@
 package `in`.evorez.browser.wallet
 
 import android.content.Context
+import android.os.Build
 import androidx.compose.runtime.mutableStateListOf
 import androidx.core.content.edit
 import `in`.evorez.browser.engine.EngineSession
@@ -393,6 +394,34 @@ class WalletManager(
      * either way — this adds a presence check in front of the UI action.
      */
     val biometricGate: StateFlow<Boolean> = mutableBiometricGate.asStateFlow()
+
+    private val mutableAuthBound = MutableStateFlow(vault.authBound)
+    /** Strong protection: vault key is authentication-bound (Android 11+). */
+    val authBound: StateFlow<Boolean> = mutableAuthBound.asStateFlow()
+
+    private val mutableVaultBroken = MutableStateFlow(vault.broken)
+    /** Vault proved unreadable (invalidated key / tampering) — see UI recovery. */
+    val vaultBroken: StateFlow<Boolean> = mutableVaultBroken.asStateFlow()
+
+    /**
+     * Re-encrypts the vault under an authentication-bound Keystore key.
+     * The caller must have authenticated recently (the UI prompts first).
+     */
+    fun enableAuthBoundProtection(): Result<Unit> = runCatching {
+        require(mutableUnlocked.value) { "Unlock the wallet first" }
+        require(Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            "Strong protection needs Android 11 or newer on this device"
+        }
+        vault.migrateToAuthBound().getOrThrow()
+        mutableAuthBound.value = true
+    }
+
+    /** Returns the vault to the standard Keystore key. Needs recent auth. */
+    fun disableAuthBoundProtection(): Result<Unit> = runCatching {
+        require(mutableUnlocked.value) { "Unlock the wallet first" }
+        vault.migrateFromAuthBound().getOrThrow()
+        mutableAuthBound.value = false
+    }
 
     private val mutableAllowRawSign = MutableStateFlow(
         prefs.getBoolean(KEY_ALLOW_RAW_SIGN, false),
@@ -807,6 +836,7 @@ class WalletManager(
     fun diagnosticsJson(): String = buildJsonObject {
         put("wallet", JsonPrimitive("EVO Wallet 0.6.0-legacy.1"))
         put("currentChainId", JsonPrimitive(mutableChain.value.chainId))
+        put("strongProtection", JsonPrimitive(mutableAuthBound.value))
         put("chains", buildJsonArray {
             allChains().forEach { chainInfo ->
                 add(buildJsonObject {
@@ -1104,7 +1134,11 @@ class WalletManager(
             touchActivity()
             return true
         }
-        val key = vault.load() ?: return false
+        val key = vault.load()
+        if (key == null) {
+            mutableVaultBroken.value = vault.broken
+            return false
+        }
         if (Evm.addressOf(key) != vault.address) {
             key.fill(0)
             return false
@@ -1168,6 +1202,8 @@ class WalletManager(
         mutableNftContracts.value = emptyList()
         mutableDevMode.value = false
         mutableAllowRawSign.value = false
+        mutableAuthBound.value = false
+        mutableVaultBroken.value = false
         verifiedChainUrls.clear()
     }
 
