@@ -1,5 +1,6 @@
 package `in`.evorez.browser.ui.settings
 
+import android.content.Intent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -17,13 +18,16 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import `in`.evorez.browser.blocker.isSupportedFilterRule
 import `in`.evorez.browser.blocking.BlockerManager
+import `in`.evorez.browser.blocking.RequestDiagnostics
 import `in`.evorez.browser.blocking.ListStatus
 import `in`.evorez.browser.browser.UiMessage
 import `in`.evorez.browser.design.ButtonEmphasis
@@ -390,6 +394,36 @@ internal fun BlockingSettings(settings: BrowserSettings, update: Update) {
             }, emphasis = ButtonEmphasis.PLAIN, enabled = allow.isNotBlank())
         }
     }
+
+    SectionHeader("Diagnostics")
+    val diagnosticsContext = LocalContext.current
+    var diagnosticsOn by remember { mutableStateOf(RequestDiagnostics.enabled) }
+    SwitchRow("Request diagnostics", diagnosticsOn, { on ->
+        diagnosticsOn = on
+        RequestDiagnostics.setEnabled(diagnosticsContext, on)
+        if (on) scope.vm.message = UiMessage("Request log on \u00B7 browse your test sites, then export")
+    })
+    ListRow(
+        "Export request log",
+        onClick = {
+            val file = RequestDiagnostics.exportFile(diagnosticsContext)
+            val uri = FileProvider.getUriForFile(
+                diagnosticsContext, "${diagnosticsContext.packageName}.files", file,
+            )
+            val send = Intent(Intent.ACTION_SEND).setType("text/plain")
+                .putExtra(Intent.EXTRA_STREAM, uri)
+                .putExtra(Intent.EXTRA_SUBJECT, "Evo request log")
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            diagnosticsContext.startActivity(Intent.createChooser(send, "Export request log"))
+        },
+    )
+    ListRow(
+        "Clear request log",
+        onClick = {
+            RequestDiagnostics.clear()
+            scope.vm.message = UiMessage("Request log cleared")
+        },
+    )
 }
 
 @Composable
