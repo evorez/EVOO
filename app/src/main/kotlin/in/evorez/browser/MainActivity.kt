@@ -158,9 +158,12 @@ class MainActivity : FragmentActivity(), ActivityBridge {
         // Returning soon from EVO's own file picker or camera doesn't need unlocking again.
         if (fileRequest == null) lock() else pickingSince = SystemClock.elapsedRealtime()
         val playing = container.media.current.value?.playing == true
-        val background = playing && container.settings.backgroundPlayback && !isFinishing
+        // In picture-in-picture the video is still on screen, so a stop
+        // there must keep it playing (no pause command, session stays
+        // active) instead of treating it as backgrounded-off.
+        val background = playing && !isFinishing && (isInPictureInPictureMode || container.settings.backgroundPlayback)
         viewModel.onStop(background)
-        if (background) MediaPlaybackService.start(this)
+        if (background && !isInPictureInPictureMode) MediaPlaybackService.start(this)
     }
 
     private fun lock() {
@@ -271,7 +274,13 @@ class MainActivity : FragmentActivity(), ActivityBridge {
         inPictureInPicture = isInPictureInPictureMode
         // The small window floats over other apps without the activity ever stopping, so lock
         // now: expanding it back into EVO then asks to unlock.
-        if (isInPictureInPictureMode) lock()
+        if (isInPictureInPictureMode) {
+            // Re-assert the (playing) session as active on PiP entry:
+            // WebView resumed at important priority, so entry itself can
+            // never pause the video (the reported auto-pause).
+            viewModel.onStart()
+            lock()
+        }
     }
 
     private fun holds(permission: String) = ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED
