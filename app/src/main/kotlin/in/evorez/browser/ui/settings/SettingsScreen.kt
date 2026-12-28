@@ -1,28 +1,39 @@
 package `in`.evorez.browser.ui.settings
 
+import android.view.inputmethod.InputMethodManager
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import `in`.evorez.browser.design.CheckRow
+import `in`.evorez.browser.design.EmptyState
 import `in`.evorez.browser.design.Evo
+import `in`.evorez.browser.design.EvoIconButton
 import `in`.evorez.browser.design.EvoPalette.Tiles
 import `in`.evorez.browser.design.EvoSlider
 import `in`.evorez.browser.design.EvoSwitch
+import `in`.evorez.browser.design.EvoTextField
 import `in`.evorez.browser.design.Glyph
 import `in`.evorez.browser.design.Glyphs
 import `in`.evorez.browser.design.GroupBreak
@@ -77,26 +88,213 @@ fun SettingsScreen(page: String?) {
     val settings = settingsState()
     val current = pages.firstOrNull { it.id == page }
     val update: Update = { transform -> scope.container.updateSettings(transform) }
-    ScreenScaffold(current?.title ?: "Settings", onBack = { scope.nav.back() }) {
+    // Settings search (index only): the magnifier at the top-left of the header
+    // opens it; typing filters every setting, and a result opens its page.
+    var searching by remember { mutableStateOf(false) }
+    var query by remember { mutableStateOf("") }
+    val focusRequester = remember { FocusRequester() }
+    val context = LocalContext.current
+    val rootView = LocalView.current
+    fun closeSearch() {
+        searching = false
+        query = ""
+    }
+    BackHandler(enabled = searching) { closeSearch() }
+    LaunchedEffect(searching) {
+        if (searching) {
+            focusRequester.requestFocus()
+            val imm = context.getSystemService(InputMethodManager::class.java)
+            imm?.showSoftInput(rootView.findFocus() ?: rootView, InputMethodManager.SHOW_IMPLICIT)
+        }
+    }
+    ScreenScaffold(
+        current?.title ?: "Settings",
+        onBack = { if (searching) closeSearch() else scope.nav.back() },
+        leadingActions = if (current == null) {
+            {
+                EvoIconButton(
+                    if (searching) Glyphs.Close else Glyphs.Search,
+                    if (searching) "Close search" else "Search settings",
+                    onClick = { if (searching) closeSearch() else searching = true },
+                )
+            }
+        } else null,
+    ) {
         if (current?.pinned == true) {
             current.content(settings, update)
             return@ScreenScaffold
         }
-        GroupedList(Modifier.weight(1f).verticalScroll(rememberScrollState()).navigationBarsPadding()) {
-            if (current != null) {
-                current.content(settings, update)
-            } else {
-                GroupBreak(8.dp)
-                DefaultBrowserRow()
-                pages.forEachIndexed { index, entry ->
-                    if (index in GROUP_STARTS) GroupBreak()
-                    ListRow(
-                        entry.title, glyph = entry.glyph, tile = entry.tile, opensPage = true,
-                        onClick = { scope.nav.open(Screen.Settings(entry.id)) },
-                    )
+        GroupedList(
+            Modifier.weight(1f).verticalScroll(rememberScrollState()).navigationBarsPadding().imePadding(),
+        ) {
+            when {
+                searching && current == null -> settingsSearchContent(
+                    query = query,
+                    onQueryChange = { query = it },
+                    focusRequester = focusRequester,
+                    onOpen = { entry ->
+                        closeSearch()
+                        scope.nav.open(Screen.Settings(entry.page))
+                    },
+                )
+                current != null -> current.content(settings, update)
+                else -> {
+                    GroupBreak(8.dp)
+                    DefaultBrowserRow()
+                    pages.forEachIndexed { index, entry ->
+                        if (index in GROUP_STARTS) GroupBreak()
+                        ListRow(
+                            entry.title, glyph = entry.glyph, tile = entry.tile, opensPage = true,
+                            onClick = { scope.nav.open(Screen.Settings(entry.id)) },
+                        )
+                    }
                 }
             }
             GroupBreak(32.dp)
+        }
+    }
+}
+
+/** One searchable setting: its row label, the page it lives on, and extra words it answers to. */
+private data class SettingsEntry(
+    val label: String,
+    val page: String,
+    val keywords: String = "",
+    val isPage: Boolean = false,
+)
+
+private val settingsIndex: List<SettingsEntry> = listOf(
+    // Pages first: they are what an empty query offers.
+    SettingsEntry("Appearance", "appearance", "theme dark light colour color glass blur motion address bar style font size", isPage = true),
+    SettingsEntry("Home page", "home", "new tab start page greeting background photo wallpaper restore tabs tab limit accent", isPage = true),
+    SettingsEntry("Gestures and navigation", "gestures", "swipe double tap pull refresh edge back forward hide address bar", isPage = true),
+    SettingsEntry("Search", "search", "search engine google bing duckduckgo default suggestions", isPage = true),
+    SettingsEntry("Toolbar", "toolbar", "toolbar buttons menu shortcuts customize items hidden", isPage = true),
+    SettingsEntry("Downloads", "downloads", "download folder save location ask files downloading", isPage = true),
+    SettingsEntry("Media", "media", "video background play picture in picture pip floating landscape", isPage = true),
+    SettingsEntry("Privacy and security", "privacy", "private tabs incognito lock cookies tracking https clear data do not track screenshots clipboard protection dns", isPage = true),
+    SettingsEntry("Profiles", "profiles", "switch profile accounts multi profile new profile", isPage = true),
+    SettingsEntry("EVO Ad Blocker", "blocking", "adblock ads block trackers popups filter lists cosmetic", isPage = true),
+    SettingsEntry("Site permissions", "sites", "camera microphone location permissions site settings ask block allow", isPage = true),
+    SettingsEntry("Performance and advanced", "advanced", "performance battery saver refresh rate reset settings speed memory javascript user agent", isPage = true),
+    SettingsEntry("Backup and restore", "backup", "backup export import restore encrypted file save load", isPage = true),
+    SettingsEntry("Wallet", "wallet", "web3 metamask ethereum crypto seed phrase dapp connect wallet", isPage = true),
+    SettingsEntry("About EVO", "about", "version legal terms privacy policy copyright github telegram credits", isPage = true),
+    // Individual settings, by their row labels.
+    SettingsEntry("Darken light websites", "appearance", "dark mode invert light pages night"),
+    SettingsEntry("High contrast", "appearance", "contrast accessibility"),
+    SettingsEntry("Liquid glass", "appearance", "glass blur transparency frosted"),
+    SettingsEntry("Interface size", "appearance", "ui scale density size display"),
+    SettingsEntry("Text size", "appearance", "font size readability"),
+    SettingsEntry("Address bar", "appearance", "address bar style floating alignment position preview"),
+    SettingsEntry("Animation", "appearance", "motion animations transitions"),
+    SettingsEntry("Haptic feedback", "appearance", "vibration haptics touch feedback"),
+    SettingsEntry("Fullscreen mode", "appearance", "immersive fullscreen hide bars video"),
+    SettingsEntry("Always allow zoom", "appearance", "pinch zoom page zoom"),
+    SettingsEntry("Greeting", "home", "new tab greeting clock time of day"),
+    SettingsEntry("Background", "home", "photo wallpaper image background"),
+    SettingsEntry("Accent colour", "home", "accent color colour theme"),
+    SettingsEntry("Restore tabs when EVO opens", "home", "startup restore session reopen tabs"),
+    SettingsEntry("Tab limit", "home", "max tabs maximum tabs free up tabs"),
+    SettingsEntry("Swipe sideways to switch tabs", "gestures", "switch tabs gesture"),
+    SettingsEntry("Swipe down to hide the address bar", "gestures", "hide address bar collapse scrolling gesture"),
+    SettingsEntry("Pull down to refresh", "gestures", "refresh reload gesture"),
+    SettingsEntry("Swipe from the edge to go back or forward", "gestures", "edge swipe back forward history"),
+    SettingsEntry("Double tap", "gestures", "double tap action zoom"),
+    SettingsEntry("Add a search engine", "search", "custom search engine new google bing duckduckgo"),
+    SettingsEntry("Ask before downloading", "downloads", "download prompt ask every time confirm"),
+    SettingsEntry("Downloads folder", "downloads", "save folder location storage"),
+    SettingsEntry("Picture-in-picture when leaving", "media", "pip floating video minimize home"),
+    SettingsEntry("Play in the background", "media", "background audio music video keep playing"),
+    SettingsEntry("Turn wide videos to landscape", "media", "landscape fullscreen video rotate wide"),
+    SettingsEntry("Protection", "privacy", "standard balanced strict custom https level"),
+    SettingsEntry("HTTPS", "privacy", "https upgrade secure only encrypted mode"),
+    SettingsEntry("Privacy dashboard", "privacy", "dashboard report trackers blocked"),
+    SettingsEntry("Ask sites not to track", "privacy", "do not track dnt global privacy control gpc signal"),
+    SettingsEntry("Lock EVO", "privacy", "app lock fingerprint face screen lock unlock"),
+    SettingsEntry("Lock private tabs", "privacy", "private tab lock ask to unlock returning pin biometric"),
+    SettingsEntry("Block screenshots of private tabs", "privacy", "screenshots screen capture recent apps private"),
+    SettingsEntry("Hide private copies from clipboard previews", "privacy", "clipboard copy previews sensitive private"),
+    SettingsEntry("Clear browsing data", "privacy", "delete history cookies cache data clear on exit forget"),
+    SettingsEntry("DNS-over-HTTPS", "privacy", "doh dns encrypted resolver evo dns"),
+    SettingsEntry("DNS-over-TLS", "privacy", "dot dns encrypted resolver evo dns"),
+    SettingsEntry("Android Private DNS", "privacy", "private dns system dns hostname android"),
+    SettingsEntry("Block ads", "blocking", "adblock advertisements ads"),
+    SettingsEntry("Block trackers", "blocking", "trackers tracking block"),
+    SettingsEntry("Block pop-ups", "blocking", "popups pop ups windows block"),
+    SettingsEntry("Block third-party cookies", "blocking", "cookies third party cross site"),
+    SettingsEntry("Block third-party scripts", "blocking", "scripts third party"),
+    SettingsEntry("Block third-party frames", "blocking", "frames embeds iframes third party"),
+    SettingsEntry("Filter lists", "blocking", "lists easylist add list by address rules subscriptions"),
+    SettingsEntry("Cosmetic filtering", "blocking", "cosmetic hide elements sponsored"),
+    SettingsEntry("Hide empty ad spaces", "blocking", "empty spaces placeholders gaps cosmetic"),
+    SettingsEntry("Remove tracking parameters from links", "blocking", "strip tracking parameters utm links clean url"),
+    SettingsEntry("Update Evo Adblocker automatically", "blocking", "auto update lists refresh automatic"),
+    SettingsEntry("Camera", "sites", "camera permission default ask block"),
+    SettingsEntry("Microphone", "sites", "microphone mic permission default"),
+    SettingsEntry("Location", "sites", "location gps permission default"),
+    SettingsEntry("Performance", "advanced", "battery saver balanced highest speed preset memory tabs loaded"),
+    SettingsEntry("Refresh rate", "advanced", "120hz smoothness display screen hertz"),
+    SettingsEntry("JavaScript", "advanced", "js scripts enable disable websites pages"),
+    SettingsEntry("User agent", "advanced", "desktop site user agent browser identity linux mac iphone"),
+    SettingsEntry("Reset all settings", "advanced", "factory reset defaults erase settings"),
+    SettingsEntry("Export backup", "backup", "save backup file encrypted include history tabs"),
+    SettingsEntry("Import a backup", "backup", "restore backup replace settings load file"),
+    SettingsEntry("New profile", "profiles", "create profile add profile another profile"),
+    SettingsEntry("Switch profile", "profiles", "tap to switch change active profile"),
+    SettingsEntry("EVO Wallet", "wallet", "create wallet seed recovery phrase import ethereum"),
+    SettingsEntry("Connected sites", "wallet", "dapp connections approvals disconnect sites"),
+    SettingsEntry("External wallets", "wallet", "metamask rainbow phantom trust wallet coinbase open"),
+    SettingsEntry("Lock wallet", "wallet", "lock vault sign out wallet"),
+    SettingsEntry("Privacy policy", "about", "legal privacy policy document read"),
+    SettingsEntry("Terms of use", "about", "legal terms conditions eula read"),
+)
+
+/** Entries matching [query] by label, keywords or page title; an empty query offers the pages. */
+private fun searchSettingsIndex(query: String): List<SettingsEntry> {
+    val q = query.trim().lowercase()
+    if (q.isEmpty()) return settingsIndex.filter { it.isPage }
+    fun pageTitle(pageId: String) = pages.firstOrNull { it.id == pageId }?.title.orEmpty().lowercase()
+    return settingsIndex.filter { entry ->
+        entry.label.lowercase().contains(q) || entry.keywords.contains(q) || pageTitle(entry.page).contains(q)
+    }
+}
+
+@Composable
+private fun settingsSearchContent(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    focusRequester: FocusRequester,
+    onOpen: (SettingsEntry) -> Unit,
+) {
+    GroupBreak(8.dp)
+    Column(Modifier.cell().fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+        EvoTextField(
+            value = query,
+            onValueChange = onQueryChange,
+            placeholder = "Search settings",
+            glyph = Glyphs.Search,
+            focusRequester = focusRequester,
+            trailing = if (query.isNotEmpty()) {
+                { EvoIconButton(Glyphs.Close, "Clear search", onClick = { onQueryChange("") }) }
+            } else null,
+        )
+    }
+    GroupBreak()
+    val results = remember(query) { searchSettingsIndex(query) }
+    if (results.isEmpty()) {
+        EmptyState(Glyphs.Search, "No results", "Nothing matches \u201C$query\u201D. Try another word.")
+    } else {
+        results.forEach { entry ->
+            val entryPage = pages.first { it.id == entry.page }
+            ListRow(
+                entry.label,
+                subtitle = if (entry.isPage) null else entryPage.title,
+                glyph = entryPage.glyph,
+                tile = entryPage.tile,
+                opensPage = true,
+                onClick = { onOpen(entry) },
+            )
         }
     }
 }

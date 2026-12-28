@@ -622,6 +622,8 @@ fun ScreenScaffold(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
     actions: @Composable (RowScope.() -> Unit)? = null,
+    /** Extra buttons beside Back, at the start of the header (e.g. a search toggle). */
+    leadingActions: @Composable (RowScope.() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val state = remember { TitleState() }
@@ -648,7 +650,10 @@ fun ScreenScaffold(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            BarButton(Glyphs.Back, "Back", onBack, Modifier.align(Alignment.CenterStart))
+            Row(Modifier.align(Alignment.CenterStart), verticalAlignment = Alignment.CenterVertically) {
+                BarButton(Glyphs.Back, "Back", onBack)
+                if (leadingActions != null) leadingActions()
+            }
             if (actions != null) {
                 Row(
                     Modifier.align(Alignment.CenterEnd).barPiece().defaultMinSize(minHeight = 44.dp),
