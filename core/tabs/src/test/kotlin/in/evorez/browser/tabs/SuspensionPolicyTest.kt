@@ -68,7 +68,8 @@ class SuspensionPolicyTest {
             state,
             sessionIds = listOf("a", "b", "gone"),
             leftAt = mapOf("a" to 300L, "b" to 10L),
-        ) { it == "b" }
+            playingById = { it == "b" },
+        )
 
         // "gone" has no tab and is skipped; "a" counts from when it was left (300 > 100).
         assertEquals(listOf("a", "b"), live.map { it.id })

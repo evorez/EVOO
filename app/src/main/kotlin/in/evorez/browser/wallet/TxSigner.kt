@@ -3,7 +3,7 @@ package `in`.evorez.browser.wallet
 import java.math.BigInteger
 
 /** A legacy transaction, signed with EIP-155 replay protection for its chain. */
-internal data class UnsignedTx(
+data class UnsignedTx(
     val nonce: BigInteger,
     val gasPrice: BigInteger,
     val gasLimit: BigInteger,

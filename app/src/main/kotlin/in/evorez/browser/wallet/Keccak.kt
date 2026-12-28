@@ -75,7 +75,7 @@ internal object Keccak256 {
                 }
             }
             // Iota
-            state[0] = state[0] xor ROUND_CONSTANTS[round]
+            state[0] = state[0] xor ROUND_CONSTANTS[round].toLong()
         }
     }
 }
