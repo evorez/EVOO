@@ -1,11 +1,14 @@
 package `in`.evorez.browser.tabs
 
 import kotlin.math.roundToInt
+import kotlinx.serialization.Serializable
 
 /** Which of the two panes shows a tab. */
+@Serializable
 enum class SplitPaneId { FIRST, SECOND }
 
 /** Stacked (top/bottom) or side by side (left/right). */
+@Serializable
 enum class SplitOrientation { STACKED, SIDE_BY_SIDE }
 
 /**
@@ -15,6 +18,7 @@ enum class SplitOrientation { STACKED, SIDE_BY_SIDE }
  * the address bar drives. Session-only: it is never persisted, so a restored
  * process comes back single-pane with no tab lost.
  */
+@Serializable
 data class SplitState(
     val firstTabId: String,
     val secondTabId: String,
