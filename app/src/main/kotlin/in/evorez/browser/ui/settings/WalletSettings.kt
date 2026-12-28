@@ -1114,6 +1114,7 @@ private fun qrBitmap(data: String, size: Int): Bitmap {
 private fun ActivitySection(onBack: () -> Unit) {
     val vm = app.vm
     val wallet = vm.wallet ?: return
+    val nav = app.nav
     val history by wallet.txHistory.collectAsStateWithLifecycle()
     val chainById = remember { wallet.allChains().associateBy { it.chainId } }
 
@@ -1163,7 +1164,7 @@ private fun ActivitySection(onBack: () -> Unit) {
                 val url = chain?.let { explorerTxUrl(it, record.hash) }
                 if (url != null) {
                     vm.load(url)
-                    app.nav.home()
+                    nav.home()
                 } else {
                     vm.message = UiMessage("No block explorer for this network")
                 }
@@ -2019,7 +2020,7 @@ private fun promptBiometricCrypto(
         .setSubtitle("Use your fingerprint or face")
         .setNegativeButton("Cancel", executor) { _, _ -> }
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-        builder.setAllowedAuthenticators(BiometricPrompt.Authenticators.BIOMETRIC_STRONG)
+        builder.setAllowedAuthenticators(android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_STRONG)
     }
     val prompt = builder.build()
     prompt.authenticate(
@@ -2106,6 +2107,7 @@ private fun TokenAssetRow(
 private fun TokensSection(onBack: () -> Unit) {
     val vm = app.vm
     val wallet = vm.wallet ?: return
+    val nav = app.nav
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val chain by wallet.chain.collectAsStateWithLifecycle()
@@ -2153,7 +2155,7 @@ private fun TokensSection(onBack: () -> Unit) {
     fun openExplorer(url: String?) {
         if (url != null) {
             vm.load(url)
-            app.nav.home()
+            nav.home()
         } else {
             vm.message = UiMessage("No block explorer for this network")
         }
