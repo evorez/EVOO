@@ -1,6 +1,8 @@
 package `in`.evorez.browser.ui.settings
 
+import android.Manifest
 import android.app.Activity
+import android.content.pm.PackageManager
 import android.content.Intent
 import android.graphics.Bitmap
 import android.view.WindowManager
@@ -11,7 +13,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -19,9 +23,19 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.material3.Text
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.camera.core.CameraSelector
+import androidx.camera.core.ImageAnalysis
+import androidx.camera.core.ImageProxy
+import androidx.camera.core.Preview
+import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.camera.view.PreviewView
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -29,10 +43,17 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.core.graphics.createBitmap
 import androidx.core.net.toUri
 import com.google.zxing.BarcodeFormat
+import com.google.zxing.BinaryBitmap
+import com.google.zxing.DecodeHintType
+import com.google.zxing.MultiFormatReader
+import com.google.zxing.PlanarYUVLuminanceSource
+import com.google.zxing.common.HybridBinarizer
 import com.google.zxing.qrcode.QRCodeWriter
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import `in`.evorez.browser.browser.UiMessage
@@ -54,10 +75,16 @@ import java.math.BigInteger
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.launch
+import `in`.evorez.browser.wallet.Evm
 import `in`.evorez.browser.wallet.EvmChain
+import `in`.evorez.browser.wallet.FeeQuote
+import `in`.evorez.browser.wallet.Hex
 import `in`.evorez.browser.wallet.TokenPrice
 import `in`.evorez.browser.wallet.WalletAccount
 import `in`.evorez.browser.wallet.explorerTxUrl
+import `in`.evorez.browser.wallet.erc20TransferData
 import `in`.evorez.browser.wallet.formatUnits
 
 private data class WalletApp(val name: String, val packageName: String, val site: String)
@@ -153,6 +180,10 @@ internal fun WalletSettings() {
             ActivitySection(onBack = { walletSubPage = null })
             return
         }
+        "send" -> {
+            SendSection(onBack = { walletSubPage = null })
+            return
+        }
     }
 
     // Recovery phrases and typed private keys must never reach screenshots,
@@ -234,6 +265,7 @@ internal fun WalletSettings() {
         BalanceSection(
             onReceive = { walletSubPage = "receive" },
             onActivity = { walletSubPage = "activity" },
+            onSend = { walletSubPage = "send" },
         )
         ListRow(
             "Wallet address",
@@ -569,7 +601,11 @@ private fun NetworkForm(
  * Tokens with Phase 8; nothing here is a placeholder.
  */
 @Composable
-private fun BalanceSection(onReceive: () -> Unit, onActivity: () -> Unit) {
+private fun BalanceSection(
+    onReceive: () -> Unit,
+    onActivity: () -> Unit,
+    onSend: () -> Unit,
+) {
     val vm = app.vm
     val wallet = vm.wallet
     val chain by wallet.chain.collectAsStateWithLifecycle()
@@ -623,6 +659,12 @@ private fun BalanceSection(onReceive: () -> Unit, onActivity: () -> Unit) {
         EvoButton("Refresh", { refreshTick++ }, Modifier.weight(1f), glyph = Glyphs.Reload)
         Spacer(Modifier.width(12.dp))
         EvoButton("Receive", onReceive, Modifier.weight(1f), glyph = Glyphs.QrCode)
+    }
+    Row(Modifier.padding(horizontal = CARD_MARGIN, vertical = 8.dp)) {
+        EvoButton(
+            "Send", onSend, Modifier.weight(1f),
+            emphasis = ButtonEmphasis.PRIMARY, glyph = Glyphs.Send,
+        )
         Spacer(Modifier.width(12.dp))
         EvoButton("Activity", onActivity, Modifier.weight(1f), glyph = Glyphs.History)
     }
@@ -1092,4 +1134,465 @@ private fun AccountsSection(onSecretVisible: (Boolean) -> Unit) {
             }
         }
     }
+}
+
+/** Parses a decimal amount into base units, or null when malformed. */
+private fun parseTokenAmount(text: String, decimals: Int): BigInteger? {
+    val trimmed = text.trim().replace(",", "")
+    if (trimmed.isEmpty()) return null
+    val parts = trimmed.split(".")
+    if (parts.size > 2) return null
+    val whole = parts[0].ifEmpty { "0" }
+    val fraction = if (parts.size == 2) parts[1] else ""
+    if (!whole.all { it.isDigit() } || !fraction.all { it.isDigit() }) return null
+    if (fraction.length > decimals) return null
+    val wholePart = whole.toBigIntegerOrNull() ?: return null
+    val fractionPart = if (fraction.isEmpty()) {
+        BigInteger.ZERO
+    } else {
+        BigInteger(fraction.padEnd(decimals, '0'))
+    }
+    return wholePart.multiply(BigInteger.TEN.pow(decimals)).add(fractionPart)
+}
+
+/** Null when [address] is usable; otherwise a plain-language problem. */
+private fun recipientError(address: String): String? {
+    val trimmed = address.trim()
+    if (!Evm.isAddress(trimmed)) return "Enter a valid address (0x followed by 40 hex characters)"
+    val checksummed = Evm.checksum(Hex.decode(trimmed))
+    val mixedCase = trimmed.any { it.isUpperCase() } && trimmed.any { it.isLowerCase() }
+    if (mixedCase && checksummed != trimmed) {
+        return "Address checksum doesn't match — one character was probably mistyped"
+    }
+    return null
+}
+
+/** Extracts an address from scanned text (plain address or EIP-681 URI). */
+private fun parseScannedQr(raw: String): String? {
+    val trimmed = raw.trim()
+    val candidate = Regex("^ethereum:([^@?\\s]+)", RegexOption.IGNORE_CASE)
+        .find(trimmed)?.groupValues?.get(1) ?: trimmed
+    return candidate.takeIf { Evm.isAddress(it) }
+}
+
+/**
+ * Send screen: native coin or ERC-20, QR scan, amount + Max, fee quote with
+ * Slow/Standard/Fast levels (EIP-1559) or legacy price, and an explicit
+ * Review -> Confirm step. Nothing is signed until Confirm is tapped.
+ */
+@Composable
+private fun SendSection(onBack: () -> Unit) {
+    val vm = app.vm
+    val wallet = vm.wallet
+    val scope = rememberCoroutineScope()
+    val chain by wallet.chain.collectAsStateWithLifecycle()
+    val address by wallet.address.collectAsStateWithLifecycle()
+    val active by wallet.activeAccount.collectAsStateWithLifecycle()
+    val allTokens by wallet.tokens.collectAsStateWithLifecycle()
+
+    var scanning by remember { mutableStateOf(false) }
+    var selectedTokenAddress by remember { mutableStateOf<String?>(null) }
+    var recipient by remember { mutableStateOf("") }
+    var amountText by remember { mutableStateOf("") }
+    var feeLevel by remember { mutableStateOf(1) }
+    var quote by remember { mutableStateOf<FeeQuote?>(null) }
+    var quotedFor by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var nativeBalance by remember { mutableStateOf<BigInteger?>(null) }
+    var tokenBalances by remember { mutableStateOf<Map<String, BigInteger>>(emptyMap()) }
+
+    val fromAddress = address
+    val chainTokens = allTokens.filter {
+        it.chainId == chain.chainId && !it.hidden && !it.spam
+    }
+    val selectedToken = chainTokens.firstOrNull {
+        it.address.equals(selectedTokenAddress, ignoreCase = true)
+    }
+    val decimals = selectedToken?.decimals ?: 18
+    val symbol = selectedToken?.symbol ?: chain.symbol
+
+    LaunchedEffect(chain.chainId, fromAddress) {
+        if (fromAddress == null) return@LaunchedEffect
+        nativeBalance = wallet.nativeBalanceWei(chain.chainId, fromAddress)
+        val owner = fromAddress
+        val balances = mutableMapOf<String, BigInteger>()
+        chainTokens.forEach { token ->
+            wallet.tokenBalance(chain.chainId, token.address, owner)
+                ?.let { balances[token.address] = it }
+        }
+        tokenBalances = balances
+    }
+
+    if (scanning) {
+        QrScannerView(
+            onResult = { text ->
+                scanning = false
+                val parsed = parseScannedQr(text)
+                if (parsed != null) {
+                    recipient = parsed
+                    vm.message = UiMessage("Address scanned — check it before reviewing")
+                } else {
+                    vm.message = UiMessage("That QR code isn't a wallet address")
+                }
+            },
+            onClose = { scanning = false },
+        )
+        return
+    }
+
+    Row(Modifier.padding(horizontal = CARD_MARGIN, vertical = 8.dp)) {
+        EvoButton("Back to wallet", onBack, Modifier.weight(1f))
+    }
+    SectionHeader("Send")
+    if (active?.watchOnly == true) {
+        Note(
+            "The active account is watch-only and can't send. Switch to a " +
+                "wallet account in the Accounts section first.",
+        )
+        return
+    }
+    if (fromAddress == null) {
+        Note("No wallet address yet.")
+        return
+    }
+    Note(
+        "Review every amount and fee first — EVO signs and broadcasts only " +
+            "after you tap Confirm & send. Always check the network too.",
+    )
+
+    ListRow(
+        chain.symbol,
+        subtitle = "Native coin \u00B7 " + (nativeBalance?.let {
+            "${formatUnits(it, 18)} available"
+        } ?: "balance unknown"),
+        glyph = Glyphs.Wallet,
+        value = if (selectedToken == null) "Selected" else null,
+        onClick = { selectedTokenAddress = null },
+    )
+    chainTokens.forEach { token ->
+        ListRow(
+            token.symbol,
+            subtitle = token.name.ifBlank { shortAddressText(token.address) } + " \u00B7 " +
+                (tokenBalances[token.address]?.let {
+                    "${formatUnits(it, token.decimals)} available"
+                } ?: "balance unknown"),
+            glyph = Glyphs.Key,
+            value = if (selectedTokenAddress.equals(token.address, ignoreCase = true)) {
+                "Selected"
+            } else {
+                null
+            },
+            onClick = { selectedTokenAddress = token.address },
+        )
+    }
+
+    EvoTextField(
+        recipient, { recipient = it }, "Recipient address (0x\u2026)",
+        Modifier.cell(), singleLine = false,
+    )
+    val recipientNow = recipient.trim()
+    val recipientProblem = if (recipientNow.isEmpty()) {
+        null
+    } else {
+        recipientError(recipientNow)
+    }
+    if (recipientProblem != null) Note(recipientProblem)
+    Row(Modifier.padding(horizontal = CARD_MARGIN, vertical = 8.dp)) {
+        EvoButton(
+            "Scan QR code", { scanning = true }, Modifier.weight(1f),
+            glyph = Glyphs.Camera,
+        )
+    }
+    EvoTextField(amountText, { amountText = it }, "Amount ($symbol)", Modifier.cell())
+    val amountBase = parseTokenAmount(amountText, decimals)
+    if (amountText.isNotBlank() && amountBase == null) {
+        Note("That amount isn't a valid number for $symbol")
+    }
+    val fingerprint = "${chain.chainId}|$selectedTokenAddress|$recipientNow|$amountText"
+    val currentQuote = quote.takeIf { quotedFor == fingerprint }
+
+    Row(Modifier.padding(horizontal = CARD_MARGIN, vertical = 8.dp)) {
+        EvoButton(
+            "Max",
+            {
+                scope.launch {
+                    busy = true
+                    val available = if (selectedToken == null) {
+                        val reserve = currentQuote?.maxFeeTotal(1) ?: BigInteger.ZERO
+                        nativeBalance?.minus(reserve)
+                            ?.takeIf { it.signum() > 0 } ?: BigInteger.ZERO
+                    } else {
+                        tokenBalances[selectedToken.address] ?: BigInteger.ZERO
+                    }
+                    amountText = formatUnits(available, decimals, maxFraction = decimals)
+                    busy = false
+                }
+            },
+            Modifier.weight(1f),
+            enabled = !busy,
+        )
+    }
+    Row(Modifier.padding(horizontal = CARD_MARGIN, vertical = 8.dp)) {
+        EvoButton(
+            if (busy) "Preparing\u2026" else "Review transaction",
+            {
+                scope.launch {
+                    busy = true
+                    val base = amountBase ?: BigInteger.ZERO
+                    val valueWei = if (selectedToken == null) base else BigInteger.ZERO
+                    val dataHex = if (selectedToken != null) {
+                        erc20TransferData(recipientNow, base)
+                    } else {
+                        "0x"
+                    }
+                    val fresh = wallet.feeQuote(
+                        chainId = chain.chainId,
+                        from = fromAddress,
+                        to = selectedToken?.address ?: recipientNow,
+                        valueWei = valueWei,
+                        dataHex = dataHex,
+                    )
+                    quote = fresh
+                    quotedFor = fingerprint
+                    busy = false
+                    if (fresh == null) {
+                        vm.message = UiMessage("Couldn't estimate gas for this transaction")
+                    }
+                }
+            },
+            Modifier.weight(1f),
+            emphasis = ButtonEmphasis.PRIMARY,
+            enabled = !busy && recipientProblem == null && recipientNow.isNotEmpty() &&
+                amountBase != null && amountBase.signum() > 0,
+        )
+    }
+
+    val preview = currentQuote
+    val previewAmount = amountBase
+    if (preview != null && previewAmount != null) {
+        SectionHeader("Review")
+        ListRow(
+            "To",
+            subtitle = recipientNow,
+            glyph = Glyphs.Send,
+        )
+        ListRow(
+            "Amount",
+            subtitle = "${formatUnits(previewAmount, decimals)} $symbol",
+            glyph = Glyphs.Wallet,
+        )
+        ListRow(
+            "Network",
+            subtitle = "${chain.name} \u00B7 chain ${chain.chainId}",
+            glyph = Glyphs.Globe,
+        )
+        if (preview.baseFeePerGas != null) {
+            Row(Modifier.padding(horizontal = CARD_MARGIN, vertical = 8.dp)) {
+                listOf("Slow", "Standard", "Fast").forEachIndexed { level, label ->
+                    EvoButton(
+                        label,
+                        { feeLevel = level },
+                        Modifier.weight(1f),
+                        emphasis = if (feeLevel == level) {
+                            ButtonEmphasis.PRIMARY
+                        } else {
+                            ButtonEmphasis.TONAL
+                        },
+                    )
+                    if (level < 2) Spacer(Modifier.width(12.dp))
+                }
+            }
+        }
+        val feeTotal = preview.maxFeeTotal(feeLevel)
+        ListRow(
+            "Network fee (max)",
+            subtitle = "${formatUnits(feeTotal, 18)} ${chain.symbol} \u00B7 gas ${preview.gasLimit}",
+            glyph = Glyphs.Gauge,
+        )
+        val balanceNow = nativeBalance
+        val insufficientNative = selectedToken == null && balanceNow != null &&
+            previewAmount.add(feeTotal) > balanceNow
+        if (selectedToken == null) {
+            ListRow(
+                "Total (max)",
+                subtitle = "${formatUnits(previewAmount.add(feeTotal), 18)} ${chain.symbol}",
+                glyph = Glyphs.Info,
+            )
+            if (insufficientNative) {
+                Note(
+                    "This exceeds your ${chain.symbol} balance including the max " +
+                        "network fee. Lower the amount or the fee level.",
+                )
+            }
+        }
+        Row(Modifier.padding(horizontal = CARD_MARGIN, vertical = 8.dp)) {
+            EvoButton(
+                "Cancel",
+                {
+                    quote = null
+                    quotedFor = ""
+                },
+                Modifier.weight(1f),
+            )
+            Spacer(Modifier.width(12.dp))
+            EvoButton(
+                if (busy) "Sending\u2026" else "Confirm & send",
+                {
+                    scope.launch {
+                        busy = true
+                        val token = selectedToken
+                        val result = if (token == null) {
+                            wallet.sendPrepared(
+                                chainId = chain.chainId,
+                                to = recipientNow,
+                                valueWei = previewAmount,
+                                dataHex = "0x",
+                                maxFeePerGas = if (preview.baseFeePerGas != null) {
+                                    preview.maxFeeFor(feeLevel)
+                                } else {
+                                    null
+                                },
+                                maxPriorityFeePerGas = preview.maxPriorityFeePerGas,
+                                legacyGasPrice = preview.legacyGasPrice,
+                                gasLimit = preview.gasLimit,
+                            )
+                        } else {
+                            wallet.sendToken(
+                                chain.chainId, token, recipientNow, previewAmount,
+                                preview, feeLevel,
+                            )
+                        }
+                        busy = false
+                        result.fold(
+                            onSuccess = { hash ->
+                                vm.message = UiMessage(
+                                    "Transaction sent: ${hash.take(14)}\u2026",
+                                )
+                                quote = null
+                                quotedFor = ""
+                                onBack()
+                            },
+                            onFailure = {
+                                vm.message = UiMessage(it.message ?: "Send failed")
+                            },
+                        )
+                    }
+                },
+                Modifier.weight(1f),
+                emphasis = ButtonEmphasis.PRIMARY,
+                glyph = Glyphs.Check,
+                enabled = !busy && insufficientNative != true,
+            )
+        }
+    }
+}
+
+/**
+ * Camera QR scanner (CameraX preview + analysis, ZXing decode on the
+ * luminance plane). Requests the camera permission in-app; denial falls back
+ * to the paste field on the Send screen.
+ */
+@Composable
+private fun QrScannerView(onResult: (String) -> Unit, onClose: () -> Unit) {
+    val context = LocalContext.current
+    val owner = context as? ComponentActivity
+    var granted by remember {
+        mutableStateOf(
+            ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
+                PackageManager.PERMISSION_GRANTED,
+        )
+    }
+    val launcher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted = it }
+    LaunchedEffect(Unit) {
+        if (!granted) launcher.launch(Manifest.permission.CAMERA)
+    }
+    if (owner == null) {
+        Note("QR scanning isn't available here.")
+        Row(Modifier.padding(horizontal = CARD_MARGIN, vertical = 8.dp)) {
+            EvoButton("Back", onClose, Modifier.weight(1f))
+        }
+        return
+    }
+    if (!granted) {
+        Note(
+            "Camera permission is needed to scan a QR code. You can also " +
+                "paste the recipient address instead.",
+        )
+        Row(Modifier.padding(horizontal = CARD_MARGIN, vertical = 8.dp)) {
+            EvoButton("Back", onClose, Modifier.weight(1f))
+        }
+        return
+    }
+    val previewView = remember { PreviewView(context) }
+    val delivered = remember { AtomicBoolean(false) }
+    DisposableEffect(previewView, owner) {
+        val providerFuture = ProcessCameraProvider.getInstance(context)
+        providerFuture.addListener(
+            {
+                val provider = providerFuture.get()
+                val preview = Preview.Builder().build().also {
+                    it.setSurfaceProvider(previewView.surfaceProvider)
+                }
+                val analysis = ImageAnalysis.Builder()
+                    .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                    .build()
+                analysis.setAnalyzer(ContextCompat.getMainExecutor(context)) { image ->
+                    try {
+                        if (!delivered.get()) {
+                            decodeQrImage(image)?.let { text ->
+                                if (delivered.compareAndSet(false, true)) onResult(text)
+                            }
+                        }
+                    } finally {
+                        image.close()
+                    }
+                }
+                provider.unbindAll()
+                provider.bindToLifecycle(
+                    owner, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis,
+                )
+            },
+            ContextCompat.getMainExecutor(context),
+        )
+        onDispose {
+            runCatching {
+                if (providerFuture.isDone) providerFuture.get().unbindAll()
+            }
+        }
+    }
+    Note("Point the camera at the recipient's QR code.")
+    Box(Modifier.fillMaxWidth().height(420.dp)) {
+        AndroidView(
+            previewView,
+            Modifier.fillMaxWidth().fillMaxHeight(),
+        )
+        Row(
+            Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .padding(horizontal = CARD_MARGIN, vertical = 8.dp),
+        ) {
+            EvoButton("Cancel", onClose, Modifier.weight(1f))
+        }
+    }
+}
+
+/** Decodes the first QR code in an analysis frame's luminance plane. */
+private fun decodeQrImage(image: ImageProxy): String? {
+    val plane = image.planes.firstOrNull() ?: return null
+    val width = image.width
+    val height = image.height
+    val rowStride = plane.rowStride
+    val packed = ByteArray(width * height)
+    val copy = plane.buffer.duplicate()
+    for (row in 0 until height) {
+        copy.position(row * rowStride)
+        copy.get(packed, row * width, width)
+    }
+    val source = PlanarYUVLuminanceSource(packed, width, height, 0, 0, width, height, false)
+    val bitmap = BinaryBitmap(HybridBinarizer(source))
+    val hints = mapOf(DecodeHintType.POSSIBLE_FORMATS to listOf(BarcodeFormat.QR_CODE))
+    return runCatching { MultiFormatReader().decode(bitmap, hints).text }.getOrNull()
 }

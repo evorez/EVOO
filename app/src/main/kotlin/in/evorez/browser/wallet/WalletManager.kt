@@ -179,6 +179,30 @@ class WalletRpcException(message: String, val code: Int = -32603) : Exception(me
 /** A native-coin price quote (USD + INR per coin). */
 data class TokenPrice(val usd: Double, val inr: Double)
 
+/** Fee inputs for one send. [baseFeePerGas] is null on pre-1559 chains. */
+data class FeeQuote(
+    val baseFeePerGas: BigInteger?,
+    val maxPriorityFeePerGas: BigInteger,
+    val legacyGasPrice: BigInteger,
+    val gasLimit: BigInteger,
+) {
+    /** maxFeePerGas for Slow(0) / Standard(1) / Fast(2); legacy price if no base fee. */
+    fun maxFeeFor(level: Int): BigInteger {
+        val base = baseFeePerGas ?: return legacyGasPrice
+        val multiplier = when (level) {
+            0 -> 100L
+            1 -> 115L
+            else -> 140L
+        }
+        return base.multiply(BigInteger.valueOf(multiplier))
+            .divide(BigInteger.valueOf(100L))
+            .add(maxPriorityFeePerGas)
+    }
+
+    /** Worst-case fee spend at [level]: gasLimit x effective gas price. */
+    fun maxFeeTotal(level: Int): BigInteger = gasLimit.multiply(maxFeeFor(level))
+}
+
 /** "0x"-stripped, 64-hex left-padded address word for ABI encoding. */
 internal fun abiAddressWord(address: String): String =
     Hex.encode(Hex.decode(address), prefix = false).lowercase().padStart(64, '0')
@@ -658,6 +682,149 @@ class WalletManager(context: Context, private val scope: CoroutineScope) {
         if (fetched != null) priceCache[coinId] = fetched to System.currentTimeMillis()
         return fetched
     }
+
+    // ---- Sending (user-confirmed in the Send screen) ------------------------
+
+    /**
+     * Prepares fee inputs for a send: priority fee, base fee (when the chain
+     * has one), legacy gas price and an estimated gas limit. Returns null
+     * when the gas limit can't be estimated (the UI then blocks the send).
+     */
+    suspend fun feeQuote(
+        chainId: Long,
+        from: String,
+        to: String?,
+        valueWei: BigInteger,
+        dataHex: String,
+    ): FeeQuote? {
+        val target = chains[chainId] ?: return null
+        val priority = runCatching {
+            parseUint(rpc(target, "eth_maxPriorityFeePerGas", JsonArray(emptyList())))
+        }.getOrElse { BigInteger.valueOf(1_500_000_000L) }
+        val baseFee = runCatching {
+            val block = rpc(
+                target, "eth_getBlockByNumber",
+                buildJsonArray {
+                    add(JsonPrimitive("latest"))
+                    add(JsonPrimitive(false))
+                },
+            ).jsonObject
+            block["baseFeePerGas"]?.let { parseUint(it) }
+        }.getOrNull()
+        val legacy = runCatching {
+            parseUint(rpc(target, "eth_gasPrice", JsonArray(emptyList())))
+        }.getOrElse { priority }
+        val estimate = runCatching {
+            parseUint(
+                rpc(target, "eth_estimateGas", buildJsonArray {
+                    add(buildJsonObject {
+                        put("from", JsonPrimitive(from))
+                        if (to != null) put("to", JsonPrimitive(to))
+                        put("value", JsonPrimitive("0x" + valueWei.toString(16)))
+                        put("data", JsonPrimitive(dataHex))
+                    })
+                }),
+            )
+        }.getOrNull()
+        val gasLimit = estimate?.takeIf { it.signum() > 0 }
+            ?: if (to != null && dataHex == "0x") {
+                BigInteger.valueOf(21_000)
+            } else {
+                return null
+            }
+        return FeeQuote(baseFee, priority, legacy, gasLimit)
+    }
+
+    /**
+     * Signs and broadcasts a transaction the user just confirmed in the Send
+     * screen. EIP-1559 when [maxFeePerGas] is set, legacy EIP-155 otherwise.
+     * Records the broadcast locally and returns its hash.
+     */
+    suspend fun sendPrepared(
+        chainId: Long,
+        to: String?,
+        valueWei: BigInteger,
+        dataHex: String,
+        maxFeePerGas: BigInteger?,
+        maxPriorityFeePerGas: BigInteger,
+        legacyGasPrice: BigInteger,
+        gasLimit: BigInteger,
+        tokenSymbol: String? = null,
+        tokenDecimals: Int = 18,
+    ): Result<String> = runCatching {
+        requireUsableKey()
+        val target = chains[chainId] ?: throw IllegalArgumentException("Unknown network")
+        val from = currentAddress()
+        val nonce = parseUint(
+            rpc(target, "eth_getTransactionCount", buildJsonArray {
+                add(JsonPrimitive(from))
+                add(JsonPrimitive("pending"))
+            }),
+        )
+        val data = Hex.decode(dataHex)
+        val toBytes = to?.let { Hex.decode(it) }
+        val raw = withContext(Dispatchers.Default) {
+            val key = currentKey()
+            if (maxFeePerGas != null) {
+                TxSigner.signedRaw1559(
+                    key,
+                    UnsignedTx1559(
+                        chainId = chainId,
+                        nonce = nonce,
+                        maxPriorityFeePerGas = maxPriorityFeePerGas,
+                        maxFeePerGas = maxFeePerGas,
+                        gasLimit = gasLimit,
+                        to = toBytes,
+                        value = valueWei,
+                        data = data,
+                    ),
+                )
+            } else {
+                TxSigner.signedRaw(
+                    key,
+                    UnsignedTx(nonce, legacyGasPrice, gasLimit, toBytes, valueWei, data, chainId),
+                )
+            }
+        }
+        val hash = rpc(
+            target, "eth_sendRawTransaction",
+            buildJsonArray { add(JsonPrimitive(raw)) },
+        ).jsonPrimitive.content
+        recordTx(
+            TxRecord(
+                hash = hash,
+                chainId = chainId,
+                from = from,
+                to = to,
+                valueWei = valueWei.toString(),
+                timestamp = System.currentTimeMillis(),
+                tokenSymbol = tokenSymbol,
+                tokenDecimals = tokenDecimals,
+            ),
+        )
+        hash
+    }
+
+    /** Sends [amountBaseUnits] of [token] to [to] at the quoted fee level. */
+    suspend fun sendToken(
+        chainId: Long,
+        token: TokenAsset,
+        to: String,
+        amountBaseUnits: BigInteger,
+        fee: FeeQuote,
+        level: Int,
+    ): Result<String> = sendPrepared(
+        chainId = chainId,
+        to = token.address,
+        valueWei = BigInteger.ZERO,
+        dataHex = erc20TransferData(to, amountBaseUnits),
+        maxFeePerGas = if (fee.baseFeePerGas != null) fee.maxFeeFor(level) else null,
+        maxPriorityFeePerGas = fee.maxPriorityFeePerGas,
+        legacyGasPrice = fee.legacyGasPrice,
+        gasLimit = fee.gasLimit,
+        tokenSymbol = token.symbol,
+        tokenDecimals = token.decimals,
+    )
 
     // ---- Key lifecycle ----------------------------------------------------
 
