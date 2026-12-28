@@ -159,6 +159,8 @@ sealed interface WalletAction {
         val chain: EvmChain,
     ) : WalletAction
 
+    data class WatchAsset(override val host: String, val token: TokenAsset) : WalletAction
+
     data class SwitchChain(override val host: String, val chain: EvmChain) : WalletAction
     data class AddChain(override val host: String, val chain: EvmChain) : WalletAction
 }
@@ -1023,6 +1025,7 @@ class WalletManager(context: Context, private val scope: CoroutineScope) {
         val chain = mutableChain.value
         return when (method) {
             "eth_chainId" -> syncResult(id, JsonPrimitive(chain.hexChainId()))
+            "web3_clientVersion" -> syncResult(id, JsonPrimitive("EVO-Wallet/0.6.0-legacy.1"))
             "net_version" -> syncResult(id, JsonPrimitive(chain.chainId.toString()))
             "eth_accounts" -> syncResult(
                 id,
@@ -1046,6 +1049,39 @@ class WalletManager(context: Context, private val scope: CoroutineScope) {
                     if (host in mutableHosts.value) add(permissionsObject())
                 },
             )
+            "wallet_revokePermissions" -> {
+                if (host in mutableHosts.value) {
+                    disconnect(host)
+                    emitEvent(session, "accountsChanged", buildJsonArray {})
+                }
+                syncResult(id, JsonNull)
+            }
+            "wallet_watchAsset" -> {
+                requireUsableKey()
+                val requestObject = params.firstOrNull()?.jsonObject
+                    ?: throw WalletException(-32602, "Missing asset parameters")
+                val type = requestObject["type"]?.jsonPrimitive?.contentOrNull
+                if (type != null && type != "ERC20") {
+                    throw WalletException(-32602, "EVO Wallet can only add ERC-20 tokens")
+                }
+                val options = requestObject["options"]?.jsonObject
+                    ?: throw WalletException(-32602, "Missing asset options")
+                val address = options["address"]?.jsonPrimitive?.contentOrNull
+                    ?: throw WalletException(-32602, "Missing token address")
+                if (!Evm.isAddress(address)) {
+                    throw WalletException(-32602, "Invalid token address")
+                }
+                val decimalsNode = options["decimals"]?.jsonPrimitive
+                val token = TokenAsset(
+                    chainId = chain.chainId,
+                    address = Evm.checksum(Hex.decode(address)),
+                    symbol = options["symbol"]?.jsonPrimitive?.contentOrNull ?: "TOKEN",
+                    decimals = decimalsNode?.intOrNull
+                        ?: decimalsNode?.content?.toIntOrNull() ?: 18,
+                    name = options["name"]?.jsonPrimitive?.contentOrNull ?: "",
+                )
+                enqueue(PendingWalletRequest(id, session, WalletAction.WatchAsset(host, token)))
+            }
             "wallet_requestPermissions" -> {
                 requireUsableKey()
                 if (host in mutableHosts.value) {
@@ -1070,6 +1106,11 @@ class WalletManager(context: Context, private val scope: CoroutineScope) {
                     ),
                 )
             }
+            "eth_signTypedData", "eth_signTypedData_v1", "eth_signTypedData_v2",
+            "eth_signTypedData_v3" -> syncError(
+                id, -32601,
+                "EVO Wallet supports eth_signTypedData_v4 only",
+            )
             "eth_signTypedData_v4" -> {
                 requireUsableKey()
                 val node = params.getOrNull(1) ?: throw WalletException(-32602, "Missing typed data")
@@ -1101,7 +1142,11 @@ class WalletManager(context: Context, private val scope: CoroutineScope) {
                 val target = chainIdOf(params) ?: throw WalletException(-32602, "Missing chainId")
                 val known = chains[target]
                     ?: throw WalletException(4902, "Unrecognized chain ID. Add the network first.")
-                enqueue(PendingWalletRequest(id, session, WalletAction.SwitchChain(host, known)))
+                if (known.chainId == chain.chainId) {
+                    syncResult(id, JsonNull)
+                } else {
+                    enqueue(PendingWalletRequest(id, session, WalletAction.SwitchChain(host, known)))
+                }
             }
             "wallet_addEthereumChain" -> {
                 val newChain = parseNewChain(params)
@@ -1165,6 +1210,11 @@ class WalletManager(context: Context, private val scope: CoroutineScope) {
 
     fun reject(request: PendingWalletRequest) {
         if (!pending.remove(request)) return
+        if (request.action is WalletAction.WatchAsset) {
+            // EIP-747: declining to add an asset resolves false, not an error.
+            replyResult(request.session, request.id, JsonPrimitive(false))
+            return
+        }
         replyError(request.session, request.id, WalletException(4001, "User rejected the request"))
     }
 
@@ -1207,6 +1257,22 @@ class WalletManager(context: Context, private val scope: CoroutineScope) {
                     )
                 }
                 replyResult(request.session, request.id, hash)
+            }
+            is WalletAction.WatchAsset -> {
+                addToken(action.token).fold(
+                    onSuccess = {
+                        replyResult(request.session, request.id, JsonPrimitive(true))
+                    },
+                    onFailure = {
+                        replyError(
+                            request.session, request.id,
+                            WalletException(
+                                -32602,
+                                it.message ?: "Could not add the token",
+                            ),
+                        )
+                    },
+                )
             }
             is WalletAction.SwitchChain -> {
                 setCurrentChain(action.chain)

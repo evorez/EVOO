@@ -43,6 +43,7 @@ fun WalletRequestSheet(
         is WalletAction.SignMessage -> "Sign message"
         is WalletAction.SignTypedData -> "Sign typed data"
         is WalletAction.SendTransaction -> "Confirm transaction"
+        is WalletAction.WatchAsset -> "Add token"
         is WalletAction.SwitchChain -> "Switch network"
         is WalletAction.AddChain -> "Add network"
     }
@@ -96,6 +97,23 @@ fun WalletRequestSheet(
                         DetailLabel("Data (contract call)")
                         Detail(Hex.encode(tx.data).take(140))
                     }
+                }
+                is WalletAction.WatchAsset -> {
+                    val token = action.token
+                    val chainName = wallet.allChains()
+                        .firstOrNull { it.chainId == token.chainId }?.name ?: "this network"
+                    Detail(
+                        "Add ${token.symbol} to your wallet on $chainName? " +
+                            "Adding a token doesn't buy it — it only makes it visible and sendable.",
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    RowLine("Token address", shortAddress(token.address))
+                    RowLine("Decimals", token.decimals.toString())
+                    Spacer(Modifier.height(6.dp))
+                    Warning(
+                        "Only add tokens you trust. Anyone can create a token with " +
+                            "any name or symbol — EVO Wallet does not verify this token.",
+                    )
                 }
                 is WalletAction.SwitchChain -> Detail(
                     "Switch this site to ${action.chain.name} (chain ${action.chain.chainId})? " +

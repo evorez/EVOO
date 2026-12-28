@@ -47,7 +47,14 @@ internal object WalletProviderScript {
   window.__evoWalletEvent = function (payload) {
     try {
       var message = JSON.parse(payload);
-      if (message && message.event) emit(message.event, message.data);
+      if (message && message.event) {
+        if (message.event === 'chainChanged') provider.chainId = message.data;
+        if (message.event === 'accountsChanged') {
+          provider.selectedAddress =
+            (message.data && message.data[0]) ? message.data[0] : null;
+        }
+        emit(message.event, message.data);
+      }
     } catch (e) {}
   };
 
@@ -84,6 +91,8 @@ internal object WalletProviderScript {
 
   var provider = {
     isMetaMask: true,
+    chainId: null,
+    selectedAddress: null,
     isEvoWallet: true,
     request: request,
     on: function (event, handler) {
