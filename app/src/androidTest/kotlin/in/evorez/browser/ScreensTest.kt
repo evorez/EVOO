@@ -144,7 +144,16 @@ class ScreensTest : BrowserTest() {
             vm.message = null
             container.updateSettings { it.copy(onboardingDone = false) }
         }
-        waitForText("Get started")
+        try {
+            waitForText("Get started")
+        } catch (e: androidx.compose.ui.test.ComposeTimeoutException) {
+            throw AssertionError(
+                "Welcome never showed. onboardingDone=${container.settings.onboardingDone} " +
+                    "restored=${vm.restored} privateMode=${vm.tabs.value.privateMode} " +
+                    "tabs=${vm.tabs.value.tabs.map { "${it.id}:${it.url}" }}",
+                e,
+            )
+        }
         screenshot("30-welcome")
         tap("Get started")
         waitForText("Choose your look")

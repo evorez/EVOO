@@ -94,6 +94,25 @@ abstract class BrowserTest {
 
     protected fun pageTitle(): String = vm.session.value?.state?.value?.title.orEmpty()
 
+    /** Waits for split view; on timeout the failure carries the VM state that
+     *  produced it (bare condition timeouts hide whether the split was torn
+     *  down, never entered, or its second session never materialized). */
+    protected fun waitForSplitShowing() {
+        try {
+            waitFor("the split to be showing") { vm.splitState != null }
+        } catch (e: ComposeTimeoutException) {
+            val state = vm.tabs.value
+            throw AssertionError(
+                "Split never showed. split=${vm.splitState} " +
+                    "supported=${vm.profilesSupported} restored=${vm.restored} " +
+                    "selected=${state.selectedId} session=${vm.session.value != null} " +
+                    "secondary=${vm.secondarySession.value != null} " +
+                    "tabs=${state.tabs.map { "${it.id}:${it.profileId}:${it.url}" }}",
+                e,
+            )
+        }
+    }
+
     protected fun waitForTitle(title: String) {
         try {
             waitFor("a page titled \"$title\"") { pageTitle() == title }

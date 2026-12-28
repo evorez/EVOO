@@ -58,7 +58,7 @@ class MoveToProfileTest : BrowserTest() {
         ui { vm.select(personalId) }
 
         ui { vm.enterSplit(workTabId, preferSideBySide = false) }
-        waitFor("the split to be showing") { vm.splitState != null }
+        waitForSplitShowing()
 
         // Move the Personal pane tab to Work: the pane keeps its place in the
         // split, now showing the copy in Work; the other pane is untouched.

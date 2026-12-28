@@ -65,7 +65,7 @@ class SplitProfileTest : BrowserTest() {
         try {
             // Personal tab first, Work tab second; the picked tab becomes active.
             ui { vm.enterSplit(fixture.workPaneTab, preferSideBySide = false) }
-            waitFor("the split to be showing") { vm.splitState != null }
+            waitForSplitShowing()
             waitForTitle("Card A")
 
             // Switch the active (second) pane to Personal: it should show
@@ -89,7 +89,7 @@ class SplitProfileTest : BrowserTest() {
         val fixture = setUpProfiles()
         try {
             ui { vm.enterSplit(fixture.workPaneTab, preferSideBySide = false) }
-            waitFor("the split to be showing") { vm.splitState != null }
+            waitForSplitShowing()
             waitForTitle("Card A")
 
             // The toolbar/settings profile switch while split is showing:
