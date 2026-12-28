@@ -13,20 +13,26 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.heading
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -44,6 +50,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -55,13 +63,23 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
+import kotlin.math.abs
+import kotlin.math.roundToInt
 import `in`.evorez.browser.browser.UiMessage
 import `in`.evorez.browser.design.Chip
 import `in`.evorez.browser.design.Evo
@@ -204,6 +222,176 @@ internal fun ThemePicker(selected: ThemeId, accent: AccentColor, modifier: Modif
                 Text(theme.label(), style = Evo.type.caption, color = Evo.colors.text, maxLines = 1)
                 Spacer(Modifier.height(8.dp))
                 RadioMark(chosen)
+            }
+        }
+    }
+}
+
+/** Light, System, Dark in slider order, with their spoken names. */
+private val THEME_STOPS = listOf(
+    ThemeId.LIGHT to "Light",
+    ThemeId.SYSTEM to "System",
+    ThemeId.OBSIDIAN to "Dark",
+)
+
+private val THEME_THUMB = 44.dp
+
+/** The glyph for a stop: sun, moon, or both for the one that follows the system. */
+@Composable
+private fun ThemeStopIcon(theme: ThemeId, tint: Color, size: androidx.compose.ui.unit.Dp) {
+    when (theme) {
+        ThemeId.LIGHT -> EvoIcon(Glyphs.Sun, null, tint = tint, size = size)
+        ThemeId.OBSIDIAN -> EvoIcon(Glyphs.Moon, null, tint = tint, size = size)
+        ThemeId.SYSTEM -> Box(Modifier.size(size)) {
+            EvoIcon(Glyphs.Moon, null, tint = tint, size = size * 0.72f, modifier = Modifier.align(Alignment.BottomStart))
+            EvoIcon(Glyphs.Sun, null, tint = tint, size = size * 0.5f, modifier = Modifier.align(Alignment.TopEnd))
+        }
+    }
+}
+
+/**
+ * The theme as a three-stop slider (EVO-10). While the finger is down the
+ * thumb is set directly from the pointer on every event — no spring, no lag;
+ * the spring runs only when the finger lifts and the thumb settles onto the
+ * nearest stop. The new theme (and with it webpage darkening) is committed
+ * only on that confirmed settle, or on tapping a stop or its label. Cancelling
+ * the gesture glides back to the current theme without committing. With
+ * reduced motion the settle is immediate. Stops mirror in RTL, and the whole
+ * control exposes slider semantics (position + one action per stop).
+ */
+@Composable
+internal fun ThemeModeSlider(
+    selected: ThemeId,
+    reducedMotion: Boolean,
+    modifier: Modifier = Modifier,
+    onSelect: (ThemeId) -> Unit,
+) {
+    val colors = Evo.colors
+    val scope = rememberCoroutineScope()
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val selectedIndex = THEME_STOPS.indexOfFirst { it.first == selected }.coerceIn(0, THEME_STOPS.lastIndex)
+    val thumb = remember { Animatable(selectedIndex / 2f) }
+    var dragging by remember { mutableStateOf(false) }
+    val commit by rememberUpdatedState(onSelect)
+
+    // Arriving here with a different theme (reset, backup import) moves the thumb.
+    LaunchedEffect(selectedIndex) {
+        if (!dragging && abs(thumb.value - selectedIndex / 2f) > 0.001f) {
+            if (reducedMotion) thumb.snapTo(selectedIndex / 2f)
+            else thumb.animateTo(selectedIndex / 2f, spring(stiffness = 300f))
+        }
+    }
+
+    fun settleTo(index: Int, commitSelection: Boolean) {
+        val stop = index.coerceIn(0, THEME_STOPS.lastIndex)
+        val target = stop / 2f
+        scope.launch {
+            if (reducedMotion) thumb.snapTo(target) else thumb.animateTo(target, spring(stiffness = 300f))
+        }
+        if (commitSelection) commit(THEME_STOPS[stop].first)
+    }
+
+    Column(
+        modifier.cell().fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp).selectableGroup(),
+    ) {
+        BoxWithConstraints(
+            Modifier.fillMaxWidth().height(56.dp)
+                .semantics(mergeDescendants = true) {
+                    contentDescription = "Theme"
+                    progressBarRangeInfo = ProgressBarRangeInfo(selectedIndex.toFloat(), 0f..THEME_STOPS.lastIndex.toFloat())
+                    customActions = THEME_STOPS.map { (theme, label) ->
+                        CustomAccessibilityAction(label) { commit(theme); true }
+                    }
+                }
+                .pointerInput(selectedIndex, rtl, reducedMotion) {
+                    val thumbPx = THEME_THUMB.toPx()
+                    fun fractionAt(posX: Float): Float {
+                        val usable = (size.width - thumbPx).coerceAtLeast(1f)
+                        val raw = ((posX - thumbPx / 2) / usable).coerceIn(0f, 1f)
+                        return if (rtl) 1f - raw else raw
+                    }
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        val startFraction = thumb.value
+                        thumb.stop()
+                        var isDragging = false
+                        var cancelled = false
+                        var upX = down.position.x
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == down.id }
+                            if (change == null) {
+                                cancelled = true
+                                break
+                            }
+                            upX = change.position.x
+                            if (!change.pressed) break
+                            if (!isDragging && abs(change.position.x - down.position.x) > viewConfiguration.touchSlop) {
+                                isDragging = true
+                                dragging = true
+                            }
+                            if (isDragging) {
+                                change.consume()
+                                val usable = (size.width - thumbPx).coerceAtLeast(1f)
+                                val delta = (change.position.x - down.position.x) / usable * if (rtl) -1f else 1f
+                                thumb.snapTo((startFraction + delta).coerceIn(0f, 1f))
+                            }
+                        }
+                        dragging = false
+                        when {
+                            cancelled -> settleTo(selectedIndex, commitSelection = false)
+                            isDragging -> {
+                                val nearest = (thumb.value * THEME_STOPS.lastIndex).roundToInt()
+                                settleTo(nearest, commitSelection = nearest != selectedIndex)
+                            }
+                            else -> {
+                                // A tap on the track chooses the nearest stop.
+                                val nearest = (fractionAt(upX) * THEME_STOPS.lastIndex).roundToInt()
+                                settleTo(nearest, commitSelection = nearest != selectedIndex)
+                            }
+                        }
+                    }
+                },
+        ) {
+            val usable = maxWidth - THEME_THUMB
+            Box(Modifier.fillMaxSize().clip(RoundedCornerShape(28.dp)).background(colors.fill))
+            THEME_STOPS.forEachIndexed { index, _ ->
+                val centre = THEME_THUMB / 2 + usable * (index / 2f)
+                Box(
+                    Modifier.offset(x = centre - 3.dp, y = 25.dp).size(6.dp).clip(CircleShape)
+                        .background(if (index == selectedIndex) colors.accent else colors.textMuted.copy(alpha = 0.45f)),
+                )
+            }
+            val fraction = thumb.value
+            val nearestIndex = (fraction * THEME_STOPS.lastIndex).roundToInt().coerceIn(0, THEME_STOPS.lastIndex)
+            val centre = THEME_THUMB / 2 + usable * (if (rtl) 1f - fraction else fraction)
+            Box(
+                Modifier.offset(x = centre - THEME_THUMB / 2, y = 6.dp).size(THEME_THUMB).clip(CircleShape)
+                    .background(colors.accent),
+                contentAlignment = Alignment.Center,
+            ) {
+                ThemeStopIcon(THEME_STOPS[nearestIndex].first, colors.onAccent, 22.dp)
+            }
+        }
+        Row(Modifier.fillMaxWidth().padding(top = 4.dp)) {
+            THEME_STOPS.forEachIndexed { index, (theme, label) ->
+                val chosen = index == selectedIndex
+                Box(
+                    Modifier.weight(1f).heightIn(min = 44.dp)
+                        .selectable(chosen, role = Role.RadioButton) {
+                            settleTo(index, commitSelection = index != selectedIndex)
+                        }
+                        .semantics { this.selected = chosen }
+                        .padding(vertical = 10.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        label,
+                        style = Evo.type.label,
+                        color = if (chosen) colors.text else colors.textMuted,
+                        maxLines = 1,
+                    )
+                }
             }
         }
     }

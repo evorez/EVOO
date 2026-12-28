@@ -251,7 +251,7 @@ private fun LookSection(settings: BrowserSettings, update: Update) {
 private fun ThemeSection(settings: BrowserSettings, update: Update) {
     SectionHeader("Theme")
     val systemDark = isSystemInDarkTheme()
-    ThemePicker(settings.theme, settings.accent) { theme ->
+    ThemeModeSlider(settings.theme, reducedMotion = settings.animationIntensity == AnimationIntensity.NONE) { theme ->
         val dark = when (theme) {
             ThemeId.OBSIDIAN -> true
             ThemeId.LIGHT -> false
