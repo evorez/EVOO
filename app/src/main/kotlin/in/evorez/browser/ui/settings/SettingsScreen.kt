@@ -180,7 +180,7 @@ private val settingsIndex: List<SettingsEntry> = listOf(
     SettingsEntry("Performance and advanced", "advanced", "performance battery saver refresh rate reset settings speed memory javascript user agent", isPage = true),
     SettingsEntry("Backup and restore", "backup", "backup export import restore encrypted file save load", isPage = true),
     SettingsEntry("Evo Wallet", "wallet", "web3 ethereum crypto seed phrase dapp connect wallet evo", isPage = true),
-    SettingsEntry("About EVO", "about", "version legal terms privacy policy copyright github telegram credits", isPage = true),
+    SettingsEntry("About EVO", "about", "version legal terms privacy policy copyright telegram website credits", isPage = true),
     // Individual settings, by their row labels.
     SettingsEntry("Darken light websites", "appearance", "dark mode invert light pages night"),
     SettingsEntry("High contrast", "appearance", "contrast accessibility"),

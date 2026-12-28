@@ -58,6 +58,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -609,7 +610,7 @@ private const val EVO_TELEGRAM_URL = "https://t.me/evorezlabs"
 internal fun AboutSettings(settings: BrowserSettings, update: Update) {
     val context = LocalContext.current
     val scope = app
-    // External links (website, Telegram, GitHub): HTTPS intent with a friendly
+    // External links (website, Telegram): HTTPS intent with a friendly
     // retry message on failure — About must never crash (EVO-17).
     fun openExternal(url: String) {
         runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri())) }
@@ -626,69 +627,51 @@ internal fun AboutSettings(settings: BrowserSettings, update: Update) {
         if (!openedInApp) openExternal(url)
     }
     Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp)) {
-        // Owner profile (EVO-18): the supplied portrait is the single
-        // replaceable asset at res/drawable-nodpi/owner_portrait.jpg.
+        // Unified profile card (EVO-18 correction): the owner's portrait,
+        // name and the app's dynamic version in one centered card. The
+        // portrait asset is res/drawable-nodpi/owner_portrait.jpg.
         Column(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Evo.colors.surface)
                 .border(1.dp, Evo.colors.separator, RoundedCornerShape(24.dp))
-                .padding(vertical = 24.dp),
+                .padding(vertical = 28.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Image(
-                painterResource(R.drawable.owner_portrait),
-                contentDescription = "Portrait of Evorez",
-                modifier = Modifier.size(96.dp).clip(CircleShape),
-                contentScale = ContentScale.Crop,
-            )
-            Spacer(Modifier.height(14.dp))
-            Text("Evorez", style = Evo.type.title, color = Evo.colors.text)
-            Spacer(Modifier.height(4.dp))
-            Text("Founder & Developer", style = Evo.type.body, color = Evo.colors.textMuted)
-            Spacer(Modifier.height(2.dp))
-            Text("EVOREZ LABS", style = Evo.type.overline, color = Evo.colors.textMuted)
-            Spacer(Modifier.height(16.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                AboutRoundButton(Glyphs.Globe, "Website") { openExternal(EVO_WEBSITE_URL) }
-                AboutRoundButton(Glyphs.Send, "Telegram") { openExternal(EVO_TELEGRAM_URL) }
-            }
-        }
-        Spacer(Modifier.height(24.dp))
-        // The app: the latest launcher artwork in a circle, the name, and the version.
-        Box(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Evo.colors.surface)
-                .border(1.dp, Evo.colors.separator, RoundedCornerShape(24.dp))
-                .padding(vertical = 24.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Box(
-                    Modifier.size(96.dp).clip(CircleShape).background(Color.Black),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Image(
-                        painterResource(R.drawable.evo_logo),
-                        contentDescription = null,
-                        modifier = Modifier.fillMaxSize().padding(14.dp),
-                        contentScale = ContentScale.Fit,
-                    )
-                }
-                Spacer(Modifier.height(16.dp))
-                Text("Evo", style = Evo.type.title, color = Evo.colors.text)
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    "Version ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
-                    style = Evo.type.caption,
-                    maxLines = 1,
-                    softWrap = false,
-                    color = Evo.colors.textMuted,
-                    modifier = Modifier.clip(RoundedCornerShape(50)).background(Evo.colors.surfaceRaised)
-                        .padding(horizontal = 14.dp, vertical = 6.dp),
+            Box(
+                Modifier.size(108.dp).border(1.dp, Evo.colors.accent, CircleShape)
+                    .padding(4.dp).clip(CircleShape),
+            ) {
+                Image(
+                    painterResource(R.drawable.owner_portrait),
+                    contentDescription = "Portrait of Evorez",
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop,
                 )
             }
+            Spacer(Modifier.height(16.dp))
+            Text(
+                "EVOREZ",
+                style = Evo.type.title.copy(fontWeight = FontWeight.Bold),
+                color = Evo.colors.text,
+            )
+            Spacer(Modifier.height(10.dp))
+            Text(
+                "Version ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
+                style = Evo.type.caption,
+                maxLines = 1,
+                softWrap = false,
+                color = Evo.colors.textMuted,
+                modifier = Modifier.clip(RoundedCornerShape(50)).background(Evo.colors.surfaceRaised)
+                    .padding(horizontal = 14.dp, vertical = 6.dp),
+            )
         }
-        Spacer(Modifier.height(24.dp))
-        Row(Modifier.align(Alignment.CenterHorizontally), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            AboutRoundButton(Glyphs.Globe, "GitHub") { openExternal("https://github.com/evorez/EVOO") }
+        Spacer(Modifier.height(20.dp))
+        // Outside the card, centered: Telegram (left) and Website (right).
+        Row(
+            Modifier.align(Alignment.CenterHorizontally),
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            AboutRoundButton(Glyphs.Send, "Telegram") { openExternal(EVO_TELEGRAM_URL) }
+            AboutRoundButton(Glyphs.Globe, "Website") { openExternal(EVO_WEBSITE_URL) }
         }
         Spacer(Modifier.height(24.dp))
         Row(
