@@ -287,6 +287,7 @@ fun CheckRow(
     onSelect: () -> Unit,
     modifier: Modifier = Modifier,
     subtitle: String? = null,
+    value: String? = null,
     enabled: Boolean = true,
     glyph: Glyph? = null,
     actions: @Composable (RowScope.() -> Unit)? = null,
@@ -298,6 +299,7 @@ fun CheckRow(
             role = Role.RadioButton
         },
         subtitle = subtitle,
+        value = value,
         glyph = glyph,
         enabled = enabled,
         onClick = onSelect,

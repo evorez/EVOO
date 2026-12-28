@@ -132,6 +132,7 @@ internal fun DnsSettings(settings: BrowserSettings, update: Update) {
     val status = remember(resumed) { privateDns(context) }
     val results = remember { mutableStateMapOf<String, String>() }
     var adding by remember { mutableStateOf(false) }
+    var showRoutingInfo by remember { mutableStateOf(false) }
 
     val dns = app.container.dns
     val routing by dns.state.collectAsStateWithLifecycle()
@@ -148,13 +149,13 @@ internal fun DnsSettings(settings: BrowserSettings, update: Update) {
             else -> "System-managed: Android resolves names, using Private DNS if it is set up."
         },
     )
-    CheckRow("Android's DNS", subtitle = "System-managed", selected = chosen == null, onSelect = {
+    CheckRow("Android's DNS", value = "System-managed", selected = chosen == null, onSelect = {
         update { it.copy(encryptedDnsProfileId = null) }
     })
     profiles.forEach { profile ->
         CheckRow(
             profile.name,
-            subtitle = results[profile.id] ?: if (profile.dohUrl != null) "Applied by EVO over DNS-over-HTTPS" else "Applied by EVO over DNS-over-TLS",
+            value = results[profile.id] ?: if (profile.dohUrl != null) "DoH" else "DoT",
             selected = chosen?.id == profile.id,
             enabled = dns.supported,
             onSelect = { update { it.copy(encryptedDnsProfileId = profile.id) } },
@@ -185,28 +186,38 @@ internal fun DnsSettings(settings: BrowserSettings, update: Update) {
         )
     }
     ListRow("Add a resolver", titleColor = Evo.colors.accent, onClick = { adding = true })
-    Note(
-        "While a resolver is chosen, EVO passes pages through a small proxy on this phone that only this app can use. " +
-            "Pages stay encrypted end to end, but HTTP/3 is not used, and names on your local network still go to Android. " +
-            "Tests look up example.com with the resolver directly, so they show whether this network lets you reach it.",
+    ListRow(
+        "How EVO routes names", glyph = Glyphs.Info, opensPage = true,
+        onClick = { showRoutingInfo = true },
     )
+    if (showRoutingInfo) {
+        EvoDialog("How EVO routes names", onDismiss = { showRoutingInfo = false }, confirmText = "Done", onConfirm = { showRoutingInfo = false }) {
+            Text(
+                "While a resolver is chosen, EVO passes pages through a small proxy on this phone that only this app can use. " +
+                    "Pages stay encrypted end to end, but HTTP/3 is not used, and names on your local network still go to Android. " +
+                    "Tests look up example.com with the resolver directly, so they show whether this network lets you reach it.\n\n" +
+                    "Setting Android Private DNS: paste a resolver's hostname under Private DNS in Android's network settings.",
+                style = Evo.type.body, color = Evo.colors.text,
+            )
+        }
+    }
 
     SectionHeader("Android Private DNS (all apps)")
     ListRow(
         "Private DNS on this network",
-        subtitle = when {
-            Build.VERSION.SDK_INT < 28 -> "Android 9 or newer is needed for Private DNS"
+        value = when {
+            Build.VERSION.SDK_INT < 28 -> "Needs Android 9+"
             status.server != null -> {
                 val known = DnsProfiles.forDotHost(status.server, settings.customDnsProfiles)?.name
-                "System-managed: encrypted with ${status.server}" + (known?.let { " ($it)" } ?: "")
+                status.server + (known?.let { " ($it)" } ?: "")
             }
-            status.active -> "System-managed: encrypted because this network's resolver supports it"
-            else -> "System-managed: not encrypted"
+            status.active -> "Encrypted"
+            else -> "Not encrypted"
         },
         glyph = if (status.active) Glyphs.ShieldCheck else Glyphs.Shield,
         tile = if (status.active) Tiles.Green else Tiles.Grey,
     )
-    ListRow("Open Android network settings", subtitle = "Configuration only: paste a resolver's hostname under Private DNS", opensPage = true, onClick = {
+    ListRow("Open Android network settings", opensPage = true, onClick = {
         runCatching { context.startActivity(Intent(Settings.ACTION_WIRELESS_SETTINGS)) }
             .onFailure { vm.message = UiMessage("Open Settings, then Network & internet") }
     })
