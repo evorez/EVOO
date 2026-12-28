@@ -822,7 +822,6 @@ private fun SplitPane(
                 profileName = if (tab.isPrivate) "Private" else profile.name,
                 private = tab.isPrivate,
                 onSearch = { onActivate(); onEdit() },
-                onProfile = { profileSheet = true },
             )
             else -> WebContent(session, vm, settings.edgeHistorySwipe, Modifier.fillMaxSize())
         }
@@ -873,8 +872,6 @@ private fun SplitPane(
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                 }
-                Spacer(Modifier.width(2.dp))
-                EvoIcon(Glyphs.Down, "Change profile", tint = colors.textMuted, size = 15.dp)
                 if (active) {
                     Spacer(Modifier.width(4.dp))
                     Box(Modifier.size(7.dp).clip(CircleShape).background(colors.accent))
@@ -913,7 +910,6 @@ private fun SplitPaneNewTab(
     profileName: String,
     private: Boolean,
     onSearch: () -> Unit,
-    onProfile: () -> Unit,
 ) {
     val colors = Evo.colors
     Column(
@@ -952,14 +948,6 @@ private fun SplitPaneNewTab(
                 Text("Search or enter address", style = Evo.type.body, color = colors.textMuted, maxLines = 1)
             }
         }
-        Spacer(Modifier.height(12.dp))
-        Text(
-            "Tap to change this pane's profile",
-            style = Evo.type.caption,
-            color = colors.accent,
-            modifier = Modifier.clickable(role = Role.Button, onClickLabel = "Change profile") { onProfile() }
-                .padding(6.dp),
-        )
     }
 }
 
@@ -1023,17 +1011,21 @@ private fun SplitProfileSheet(paneId: SplitPaneId, tab: Tab, onDismiss: () -> Un
                     EvoIcon(Glyphs.Check, null, tint = colors.accent, size = 18.dp)
                 }
             } else {
+                Text(
+                    "Profiles can't be changed while split view is on.",
+                    style = Evo.type.caption, color = colors.textMuted,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                )
                 settings.profiles.forEach { profile ->
                     val selected = profile.id == tab.profileId
                     Row(
+                        // Profile switching is disabled in split view: the
+                        // rows are display-only, so no tap can disturb
+                        // either pane (switching crashed the split browser).
                         Modifier.fillMaxWidth()
-                            .clickable(role = Role.Button, onClickLabel = "Browse in ${profile.name}") {
-                                vm.setSplitProfile(paneId, profile.id)
-                                dismiss()
-                            }
                             .semantics(mergeDescendants = true) {
                                 contentDescription = if (selected) "${profile.name}, this pane's profile"
-                                    else "Browse this pane in ${profile.name}"
+                                    else "${profile.name}"
                             }
                             .padding(horizontal = 10.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,

@@ -564,16 +564,16 @@ class BrowserViewModel @Inject constructor(
         if (!profilesSupported) return
         val target = settings.profiles.firstOrNull { it.id == id }?.id ?: return
         if (target == activeProfileId() && !mutableTabs.value.privateMode) return
-        captureThumbnail()
-        container.updateSettings { it.copy(activeProfileId = target) }
-        val split = splitState
-        if (split != null) {
-            // In split view a global switch applies to the active pane; the
-            // other pane keeps browsing in its own profile. (switchTo would
-            // leave the split pointing at the previous profile's tabs.)
-            setSplitProfile(split.activePane, target)
+        if (splitState != null) {
+            // Profile switching is disabled while split view is on: each
+            // pane keeps the profile it was opened with. Routing a global
+            // switch into a pane crashed the split browser, so refuse here
+            // as a backstop for every remaining caller.
+            message = UiMessage("Close split view to switch profiles")
             return
         }
+        captureThumbnail()
+        container.updateSettings { it.copy(activeProfileId = target) }
         mutableTabs.update { ProfileTabs.switchTo(it, target) }
         activate()
     }

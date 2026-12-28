@@ -350,7 +350,7 @@ fun ToolbarPopup(
                         if (ToolbarShortcut.PRIVATE_DNS in shownShortcuts) row("Private DNS", Glyphs.Server, value = dnsName, chevron = true) { dnsOpen = true }
 
                         if (ToolbarShortcut.SETTINGS in shownShortcuts) row("Settings", Glyphs.Settings) { open(Screen.Settings()) }
-                        if (ToolbarShortcut.PROFILES in shownShortcuts) row(
+                        if (ToolbarShortcut.PROFILES in shownShortcuts && vm.splitState == null) row(
                             "Profiles", Glyphs.Layers,
                             value = settings.activeProfile.name, chevron = true,
                         ) {

@@ -291,6 +291,10 @@ fun TabOverview(forPane: String? = null) {
     // (the visible list is then a filtered subset, so positions mislead).
     val dragHolder = remember { TabDragHolder() }
     val dragEnabled = forPane == null && query.isBlank()
+    // Profile switching is disabled while split view is on (and in the pane
+    // tab picker): each pane keeps the profile it was opened with, and no
+    // chip tap can disturb the split panes.
+    val profileLocked = forPane != null || tabs.split != null
     val listRoot = remember { mutableStateOf(Offset.Zero) }
     val gridRoot = remember { mutableStateOf(Offset.Zero) }
 
@@ -550,7 +554,21 @@ fun TabOverview(forPane: String? = null) {
                 EvoIconButton(Glyphs.Plus, if (tabs.privateMode) "New private tab" else "New tab", ::newTab, size = BAR_HEIGHT)
             }
             GlassSurface(Modifier.weight(1f), cornerRadius = Evo.glass.corner(28.dp), backdrop = background, minFill = BAR_FILL) {
-                if (vm.profilesSupported) {
+                if (profileLocked) {
+                    Box(
+                        Modifier.height(BAR_HEIGHT - 8.dp).fillMaxWidth().padding(horizontal = 12.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            if (tabs.privateMode) "Private"
+                            else if (vm.profilesSupported) settings.profiles.firstOrNull { it.id == tabs.activeProfileId }?.name ?: "Personal"
+                            else if (tabs.normalTabs.size == 1) "1 tab" else "${tabs.normalTabs.size} tabs",
+                            style = Evo.type.body,
+                            color = if (tabs.privateMode) Evo.colors.privateAccent else Evo.colors.textMuted,
+                            maxLines = 1,
+                        )
+                    }
+                } else if (vm.profilesSupported) {
                     ProfileSelectorBar(
                         profiles = settings.profiles,
                         tabs = tabs,
