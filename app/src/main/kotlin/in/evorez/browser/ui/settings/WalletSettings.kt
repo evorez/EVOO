@@ -1,12 +1,15 @@
 package `in`.evorez.browser.ui.settings
 
+import android.app.Activity
 import android.content.Intent
+import android.view.WindowManager
 import android.net.Uri
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -47,6 +50,19 @@ private val DAPP_SHORTCUTS = listOf(
     "Uniswap" to "https://app.uniswap.org",
     "Aave" to "https://app.aave.com",
 )
+
+/** Blocks screenshots/recording while [active] (secret entry/display screens). */
+@Composable
+internal fun SecureScreenEffect(active: Boolean) {
+    val context = LocalContext.current
+    DisposableEffect(active) {
+        val window = (context as? Activity)?.window
+        if (active) window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        onDispose {
+            if (active) window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        }
+    }
+}
 
 /**
  * Two ways to use web3 in EVO:
@@ -102,6 +118,10 @@ internal fun WalletSettings() {
         NetworkManagerSection(onBack = { networksOpen = false })
         return
     }
+
+    // Recovery phrases and typed private keys must never reach screenshots,
+    // screen recordings or the recents thumbnail.
+    SecureScreenEffect(recovery != null || importText.isNotBlank())
 
     SectionHeader("EVO Wallet")
     if (!created) {

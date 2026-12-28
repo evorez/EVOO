@@ -447,7 +447,10 @@ class BrowserViewModel @Inject constructor(
     }
 
     override fun onCleared() {
-        sessions.values.toList().forEach { it.destroy() }
+        sessions.values.toList().forEach {
+            wallet.invalidateSession(it)
+            it.destroy()
+        }
         sessions.clear()
         engine.serviceWorkerInterceptor = null
     }
@@ -1072,6 +1075,7 @@ class BrowserViewModel @Inject constructor(
             val tab = mutableTabs.value.tab(tabId)
             if (tab != null) session.saveState()?.let { savedStates[tabId] = tab.url to it }
         }
+        wallet.invalidateSession(session)
         forget(session)
         session.destroy()
     }

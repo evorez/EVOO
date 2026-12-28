@@ -66,6 +66,14 @@ fun WalletRequestSheet(
                         "send transactions. You approve every one of those separately."
                 )
                 is WalletAction.SignMessage -> {
+                    if (action.rawHash) {
+                        Warning(
+                            "This signs a raw 32-byte hash (eth_sign) with no message " +
+                                "prefix. Only approve if you fully trust this site — " +
+                                "a signature like this can be reused to impersonate you elsewhere.",
+                        )
+                        Spacer(Modifier.height(8.dp))
+                    }
                     DetailLabel("Message")
                     Detail(action.messageText)
                 }
@@ -128,6 +136,11 @@ fun WalletRequestSheet(
             Spacer(Modifier.height(28.dp))
         }
     }
+}
+
+@Composable
+private fun Warning(text: String) {
+    Text(text, style = Evo.type.body, color = Evo.colors.warning)
 }
 
 @Composable

@@ -114,6 +114,8 @@ sealed interface WalletAction {
         override val host: String,
         val messageText: String,
         val digest: ByteArray,
+        /** True for eth_sign (signs a raw hash, no EIP-191 prefix) — the sheet warns. */
+        val rawHash: Boolean = false,
     ) : WalletAction
 
     data class SignTypedData(
@@ -407,7 +409,12 @@ class WalletManager(context: Context, private val scope: CoroutineScope) {
                 } else {
                     Evm.personalDigest(messageBytes(message))
                 }
-                enqueue(PendingWalletRequest(id, session, WalletAction.SignMessage(host, text, digest)))
+                enqueue(
+                    PendingWalletRequest(
+                        id, session,
+                        WalletAction.SignMessage(host, text, digest, rawHash = method == "eth_sign"),
+                    ),
+                )
             }
             "eth_signTypedData_v4" -> {
                 requireUsableKey()
@@ -468,12 +475,37 @@ class WalletManager(context: Context, private val scope: CoroutineScope) {
 
     fun approve(request: PendingWalletRequest) {
         if (!pending.remove(request)) return
+        // The page may have navigated while the sheet was up: never sign for a
+        // host other than the one that asked. (Tab close is handled eagerly by
+        // invalidateSession; this covers in-page navigation to another host.)
+        val nowHost = hostOf(request.session.state.value.url).orEmpty()
+        if (nowHost != request.host) {
+            replyError(
+                request.session, request.id,
+                WalletException(4900, "The page changed since this request was made"),
+            )
+            return
+        }
         scope.launch {
             try {
                 completeApproved(request)
             } catch (e: Exception) {
                 replyError(request.session, request.id, e)
             }
+        }
+    }
+
+    /**
+     * Drops every pending request belonging to [session] (its tab closed or was
+     * released). The waiting page promise rejects with 4900 (disconnected).
+     * Called by the browser when a session is destroyed.
+     */
+    fun invalidateSession(session: EngineSession) {
+        val mine = pending.filter { it.session === session }
+        if (mine.isEmpty()) return
+        pending.removeAll(mine)
+        mine.forEach {
+            replyError(it.session, it.id, WalletException(4900, "The requesting page is gone"))
         }
     }
 
@@ -967,7 +999,7 @@ class WalletManager(context: Context, private val scope: CoroutineScope) {
         const val SEPOLIA_CHAIN_ID = 11155111L
         const val MAX_TX_RECORDS = 200
         const val USER_AGENT =
-            "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36"
+            "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36 EVO-Wallet/0.6.0"
 
         val ETHEREUM = EvmChain(
             1, "Ethereum", "https://eth.llamarpc.com", "ETH", "https://etherscan.io",
