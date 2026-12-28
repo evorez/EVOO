@@ -2,6 +2,7 @@ package `in`.evorez.browser.ui
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
@@ -101,8 +102,8 @@ internal fun DownloadIsland(active: Boolean, modifier: Modifier = Modifier) {
     val dismissExtraPx = with(density) { 48.dp.toPx() }
     val dismissThresholdPx = with(density) { 72.dp.toPx() }
 
-    val offset = remember { Animatable(0f) }
-    val alpha = remember { Animatable(0f) }
+    val offsetAnim = remember { Animatable(0f) }
+    val alphaAnim = remember { Animatable(0f) }
     var islandHeightPx by remember { mutableIntStateOf(0) }
     var pressed by remember { mutableStateOf(false) }
     val pressScale by animateFloatAsState(
@@ -124,8 +125,8 @@ internal fun DownloadIsland(active: Boolean, modifier: Modifier = Modifier) {
                     stiffness = motionNow.stiffness,
                 )
             }
-            launch { alpha.animateTo(0f, motionNow.effects()) }
-            offset.animateTo(target, spec, initialVelocity = velocityPxPerSecond)
+            launch { alphaAnim.animateTo(0f, motionNow.effects()) }
+            offsetAnim.animateTo(target, spec, initialVelocity = velocityPxPerSecond)
             dismissed.add(id)
         }
     }
@@ -133,8 +134,8 @@ internal fun DownloadIsland(active: Boolean, modifier: Modifier = Modifier) {
     fun settleBack(velocityPxPerSecond: Float) {
         val motionNow = currentMotion
         animScope.launch {
-            launch { alpha.animateTo(1f, motionNow.effects()) }
-            offset.animateTo(0f, motionNow.spatial(), initialVelocity = velocityPxPerSecond)
+            launch { alphaAnim.animateTo(1f, motionNow.effects()) }
+            offsetAnim.animateTo(0f, motionNow.spatial(), initialVelocity = velocityPxPerSecond)
         }
     }
 
@@ -143,10 +144,10 @@ internal fun DownloadIsland(active: Boolean, modifier: Modifier = Modifier) {
     LaunchedEffect(shownId) {
         if (shownId == null) return@LaunchedEffect
         val motionNow = currentMotion
-        offset.snapTo(-enterTravelPx)
-        alpha.snapTo(0f)
-        launch { alpha.animateTo(1f, motionNow.effects()) }
-        offset.animateTo(0f, motionNow.spatial())
+        offsetAnim.snapTo(-enterTravelPx)
+        alphaAnim.snapTo(0f)
+        launch { alphaAnim.animateTo(1f, motionNow.effects()) }
+        offsetAnim.animateTo(0f, motionNow.spatial())
     }
 
     Box(
@@ -168,8 +169,8 @@ internal fun DownloadIsland(active: Boolean, modifier: Modifier = Modifier) {
                 .widthIn(max = 372.dp)
                 .onSizeChanged { islandHeightPx = it.height }
                 .graphicsLayer {
-                    translationY = offset.value
-                    alpha = alpha.value.coerceIn(0f, 1f)
+                    translationY = offsetAnim.value
+                    alpha = alphaAnim.value.coerceIn(0f, 1f)
                     scaleX = pressScale
                     scaleY = pressScale
                 }
@@ -188,7 +189,7 @@ internal fun DownloadIsland(active: Boolean, modifier: Modifier = Modifier) {
                         pressed = true
                         val startY = down.position.y
                         var dragging = false
-                        var baseOffset = offset.value
+                        var baseOffset = offsetAnim.value
                         val samples = mutableListOf(down.uptimeMillis to down.position.y)
                         while (true) {
                             val event = awaitPointerEvent()
@@ -199,7 +200,7 @@ internal fun DownloadIsland(active: Boolean, modifier: Modifier = Modifier) {
                                 if (!dragging && abs(dy) > viewConfiguration.touchSlop) {
                                     dragging = true
                                     // Grab from the presentation value, not the target.
-                                    baseOffset = offset.value
+                                    baseOffset = offsetAnim.value
                                 }
                                 if (dragging) {
                                     val raw = baseOffset + dy
@@ -208,7 +209,7 @@ internal fun DownloadIsland(active: Boolean, modifier: Modifier = Modifier) {
                                     } else {
                                         rubberBand(raw, islandHeightPx.coerceAtLeast(1))
                                     }
-                                    offset.snapTo(target)
+                                    animScope.launch { offsetAnim.snapTo(target) }
                                 }
                                 samples += change.uptimeMillis to change.position.y
                                 if (samples.size > 6) samples.removeAt(0)
@@ -219,7 +220,7 @@ internal fun DownloadIsland(active: Boolean, modifier: Modifier = Modifier) {
                                 } else {
                                     val velocity = gestureVelocity(samples)
                                     // Project where the flick is going, then decide (exponential decay).
-                                    val projected = offset.value + (velocity / 1000f) * (0.998f / (1f - 0.998f))
+                                    val projected = offsetAnim.value + (velocity / 1000f) * (0.998f / (1f - 0.998f))
                                     if (projected < -dismissThresholdPx) dismissCurrent(velocity) else settleBack(velocity)
                                 }
                                 change.consume()

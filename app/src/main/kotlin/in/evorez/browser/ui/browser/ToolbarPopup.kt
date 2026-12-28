@@ -358,7 +358,7 @@ fun ToolbarPopup(
                         }
                         if (ToolbarShortcut.ALL_TABS in shownShortcuts) row("All tabs", Glyphs.Tabs, value = tabs.visibleTabs.size.toString()) {
                             vm.captureThumbnail()
-                            open(Screen.Tabs)
+                            open(Screen.Tabs())
                         }
                         if (ToolbarShortcut.READING_LIST in shownShortcuts) row("Reading list", Glyphs.Reader) { open(Screen.ReadingList) }
                         if (ToolbarShortcut.PIN_TAB in shownShortcuts) row("Pin tab", Glyphs.Pin, checked = tab?.pinned == true, enabled = tab != null) {
