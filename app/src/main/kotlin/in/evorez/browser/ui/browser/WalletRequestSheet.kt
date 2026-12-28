@@ -57,7 +57,7 @@ fun WalletRequestSheet(
             Text(request.host, style = Evo.type.title, color = Evo.colors.text)
             Spacer(Modifier.height(4.dp))
             Text(
-                "From EVO Wallet${accountLabel(activeAccount)}${address?.let { " · ${shortAddress(it)}" } ?: ""}",
+                "From Evo Wallet${accountLabel(activeAccount)}${address?.let { " · ${shortAddress(it)}" } ?: ""}",
                 style = Evo.type.caption, color = Evo.colors.textMuted,
             )
             Spacer(Modifier.height(14.dp))
@@ -121,12 +121,12 @@ fun WalletRequestSheet(
                     Spacer(Modifier.height(6.dp))
                     Warning(
                         "Only add tokens you trust. Anyone can create a token with " +
-                            "any name or symbol — EVO Wallet does not verify this token.",
+                            "any name or symbol — Evo Wallet does not verify this token.",
                     )
                 }
                 is WalletAction.SwitchChain -> Detail(
                     "Switch this site to ${action.chain.name} (chain ${action.chain.chainId})? " +
-                        "EVO Wallet is currently on ${currentChain.name}."
+                        "Evo Wallet is currently on ${currentChain.name}."
                 )
                 is WalletAction.AddChain -> {
                     Detail(
@@ -230,6 +230,13 @@ private fun ContractCallSummary(
     contractAddress: String?,
     tokens: List<`in`.evorez.browser.wallet.TokenAsset>,
 ) {
+    if (contractAddress == null) {
+        // Deployment init code is not a contract call — label it honestly.
+        Spacer(Modifier.height(8.dp))
+        DetailLabel("Contract creation · ${data.size} bytes")
+        Detail(Hex.encode(data).take(140))
+        return
+    }
     if (data.size < 4) return
     val token = tokens.firstOrNull {
         it.chainId == chainId && it.address.equals(contractAddress, ignoreCase = true)

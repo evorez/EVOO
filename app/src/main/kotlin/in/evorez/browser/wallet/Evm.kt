@@ -7,9 +7,12 @@ internal object Evm {
     /** EIP-55 checksummed address for a 32-byte private key. */
     fun addressOf(privateKey: ByteArray): String {
         val key = Secp256k1.privateKeyOrNull(privateKey) ?: throw IllegalArgumentException("Invalid private key")
-        val point = Secp256k1.publicKey(key)
-        return checksum(Keccak256.hash(Secp256k1.uncompressed(point)).copyOfRange(12, 32))
+        return addressOfPublicKey(Secp256k1.publicKey(key))
     }
+
+    /** Checksummed address for a public point (used to verify recovered signers). */
+    fun addressOfPublicKey(point: Secp256k1.Point): String =
+        checksum(Keccak256.hash(Secp256k1.uncompressed(point)).copyOfRange(12, 32))
 
     fun checksum(bytes20: ByteArray): String {
         require(bytes20.size == 20) { "An address is 20 bytes" }
@@ -45,6 +48,27 @@ internal object Evm {
 
     fun signPersonal(privateKey: ByteArray, message: ByteArray): String =
         signHash(privateKey, personalDigest(message))
+
+    /**
+     * Splits personal_sign/eth_sign params into (message, requested address).
+     * Wallets receive both orders in the wild: [message, address] (viem,
+     * MetaMask) and [address, message] (legacy eth_sign style). The shape
+     * decides, not just our current address: an address-shaped parameter is
+     * the address even when it names a different account (the caller then
+     * refuses instead of silently signing for the wrong account — the
+     * OpenRouter "Incorrect signature" failure mode).
+     */
+    fun splitSignMessageParams(first: String?, second: String?, ours: String?): Pair<String, String?> {
+        fun isOurs(value: String?): Boolean =
+            value != null && ours != null && value.equals(ours, ignoreCase = true)
+        return when {
+            isOurs(second) -> (first ?: "") to second
+            isOurs(first) -> (second ?: "") to first
+            isAddress(second) -> (first ?: "") to second
+            isAddress(first) -> (second ?: "") to first
+            else -> (first ?: "") to second
+        }
+    }
 
     fun toBigInteger(bytes: ByteArray): BigInteger =
         if (bytes.isEmpty()) BigInteger.ZERO else BigInteger(1, bytes)

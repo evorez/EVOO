@@ -908,7 +908,7 @@ class WalletManager(
      * Never includes keys, phrases, signatures or request payloads.
      */
     fun diagnosticsJson(): String = buildJsonObject {
-        put("wallet", JsonPrimitive("EVO Wallet 0.6.0-legacy.1"))
+        put("wallet", JsonPrimitive("Evo Wallet 0.6.0-legacy.1"))
         put("currentChainId", JsonPrimitive(mutableChain.value.chainId))
         put("strongProtection", JsonPrimitive(mutableAuthBound.value))
         // Pre-CI correction 4: unaudited custom crypto blocks production release.
@@ -1385,7 +1385,7 @@ class WalletManager(
         if (!mutableCreated.value) {
             throw WalletException(
                 -32000,
-                "No EVO wallet yet. Create one in Settings > Wallet, then reload this page.",
+                "No Evo Wallet yet. Create one in Settings > Wallet, then reload this page.",
             )
         }
         if (mutableActiveAccount.value?.watchOnly == true) {
@@ -1398,14 +1398,14 @@ class WalletManager(
         if (sessionKey == null) {
             throw WalletException(
                 -32000,
-                "EVO Wallet is locked. Unlock it in Settings > Wallet, then try again.",
+                "Evo Wallet is locked. Unlock it in Settings > Wallet, then try again.",
             )
         }
     }
 
     private fun currentKey(): ByteArray = sessionKey ?: throw WalletException(
         -32000,
-        "EVO Wallet is locked. Unlock it in Settings > Wallet, then try again.",
+        "Evo Wallet is locked. Unlock it in Settings > Wallet, then try again.",
     )
 
     private fun currentAddress(): String = signingAddress()
@@ -1415,7 +1415,7 @@ class WalletManager(
                 "The active account is watch-only and can't sign. " +
                     "Switch to a wallet account in Settings > Wallet."
             } else {
-                "No EVO wallet yet. Create one in Settings > Wallet."
+                "No Evo Wallet yet. Create one in Settings > Wallet."
             },
         )
 
@@ -1502,7 +1502,7 @@ class WalletManager(
                     ?: throw WalletException(-32602, "Missing asset parameters")
                 val type = requestObject["type"]?.jsonPrimitive?.contentOrNull
                 if (type != null && type != "ERC20") {
-                    throw WalletException(-32602, "EVO Wallet can only add ERC-20 tokens")
+                    throw WalletException(-32602, "Evo Wallet can only add ERC-20 tokens")
                 }
                 val options = requestObject["options"]?.jsonObject
                     ?: throw WalletException(-32602, "Missing asset options")
@@ -1539,7 +1539,8 @@ class WalletManager(
                             "Settings > Wallet > Security only for sites you fully trust.",
                     )
                 }
-                val (message, _) = signMessageParams(params)
+                val (message, requestedAddress) = signMessageParams(params)
+                requireRequestedAccount(requestedAddress)
                 val text = messageText(message)
                 val digest = if (method == "eth_sign") {
                     Hex.decode(message)
@@ -1556,10 +1557,14 @@ class WalletManager(
             "eth_signTypedData", "eth_signTypedData_v1", "eth_signTypedData_v2",
             "eth_signTypedData_v3" -> syncError(
                 id, -32601,
-                "EVO Wallet supports eth_signTypedData_v4 only",
+                "Evo Wallet supports eth_signTypedData_v4 only",
             )
             "eth_signTypedData_v4" -> {
                 requireUsableKey()
+                requireRequestedAccount(
+                    params.getOrNull(0)?.jsonPrimitive?.contentOrNull
+                        ?.takeIf { Evm.isAddress(it) },
+                )
                 val node = params.getOrNull(1) ?: throw WalletException(-32602, "Missing typed data")
                 val raw = if (node is JsonObject) node.toString() else node.jsonPrimitive.contentOrNull
                     ?: throw WalletException(-32602, "Typed data must be a JSON string or object")
@@ -1596,11 +1601,18 @@ class WalletManager(
                 }
             }
             "wallet_addEthereumChain" -> {
-                val newChain = parseNewChain(params)
-                enqueue(PendingWalletRequest(id, session, WalletAction.AddChain(host, newChain)))
+                val known = chainIdOf(params)?.let { chains[it] }
+                when {
+                    known == null -> {
+                        val newChain = parseNewChain(params)
+                        enqueue(PendingWalletRequest(id, session, WalletAction.AddChain(host, newChain)))
+                    }
+                    known.chainId == chain.chainId -> syncResult(id, JsonNull)
+                    else -> enqueue(PendingWalletRequest(id, session, WalletAction.SwitchChain(host, known)))
+                }
             }
             "eth_subscribe", "eth_unsubscribe" -> syncError(
-                id, -32601, "Subscriptions are not supported by EVO Wallet",
+                id, -32601, "Subscriptions are not supported by Evo Wallet",
             )
             in FORWARDED_METHODS -> {
                 scope.launch {
@@ -1686,15 +1698,22 @@ class WalletManager(
                 approveHost(action.host)
                 val address = currentAddress()
                 broadcastAccountsChanged()
+                broadcastChainChanged(mutableChain.value)
                 replyResult(request.session, request.id, buildJsonArray { add(JsonPrimitive(address)) })
             }
             is WalletAction.SignMessage -> {
                 val signature = withContext(Dispatchers.Default) { Evm.signHash(currentKey(), action.digest) }
-                replyResult(request.session, request.id, JsonPrimitive(signature))
+                replyResult(
+                    request.session, request.id,
+                    JsonPrimitive(verifiedSignatureHex(action.digest, signature)),
+                )
             }
             is WalletAction.SignTypedData -> {
                 val signature = withContext(Dispatchers.Default) { Evm.signHash(currentKey(), action.digest) }
-                replyResult(request.session, request.id, JsonPrimitive(signature))
+                replyResult(
+                    request.session, request.id,
+                    JsonPrimitive(verifiedSignatureHex(action.digest, signature)),
+                )
             }
             is WalletAction.SendTransaction -> {
                 val raw = withContext(Dispatchers.Default) {
@@ -1755,6 +1774,27 @@ class WalletManager(
     private suspend fun prepareTx(obj: JsonObject): PreparedTx {
         val chain = mutableChain.value
         val address = currentAddress()
+        val fromText = (obj["from"] as? JsonPrimitive)?.contentOrNull
+            ?.takeIf { Evm.isAddress(it) }
+        if (fromText != null && !fromText.equals(address, ignoreCase = true)) {
+            throw WalletException(
+                -32602,
+                "This transaction sends from a different account than the active " +
+                    "Evo Wallet account. Switch accounts in Settings > Wallet, " +
+                    "then try again.",
+            )
+        }
+        obj["chainId"]?.let { requested ->
+            val wanted = parseUint(requested)
+            if (wanted != BigInteger.valueOf(chain.chainId)) {
+                throw WalletException(
+                    -32602,
+                    "This transaction is for chain $wanted, but Evo Wallet is on " +
+                        "${chain.name} (chain ${chain.chainId}). Switch networks, " +
+                        "then try again.",
+                )
+            }
+        }
         val toText = obj["to"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotEmpty() }
         if (toText != null && !Evm.isAddress(toText)) {
             throw WalletException(-32602, "Invalid recipient address")
@@ -1808,8 +1848,27 @@ class WalletManager(
                 }),
             )
         } catch (e: WalletRpcException) {
-            if (to != null && data.isEmpty()) BigInteger.valueOf(21_000)
-            else throw WalletException(-32603, "Could not estimate gas: ${e.message}")
+            when {
+                to != null && data.isEmpty() -> BigInteger.valueOf(21_000)
+                to == null -> {
+                    // Contract creation: some endpoints reject the estimate
+                    // when the `from` balance cannot cover value+gas. Retry
+                    // with the bare creation payload before failing.
+                    runCatching {
+                        parseUint(
+                            rpc(chain, "eth_estimateGas", buildJsonArray {
+                                add(buildJsonObject {
+                                    put("value", JsonPrimitive("0x" + value.toString(16)))
+                                    put("data", JsonPrimitive(dataText))
+                                })
+                            }),
+                        )
+                    }.getOrElse {
+                        throw WalletException(-32603, "Could not estimate gas: ${e.message}")
+                    }
+                }
+                else -> throw WalletException(-32603, "Could not estimate gas: ${e.message}")
+            }
         }
     }
 
@@ -2003,22 +2062,68 @@ class WalletManager(
 
     // ---- Parameter helpers --------------------------------------------------
 
-    /** personal_sign/eth_sign params arrive as [message, address] (MetaMask order) or reversed. */
-    private fun signMessageParams(params: JsonArray): Pair<String, String?> {
-        val first = params.getOrNull(0)?.jsonPrimitive?.contentOrNull ?: ""
-        val second = params.getOrNull(1)?.jsonPrimitive?.contentOrNull
-        val ours = mutableAddress.value
-        fun isOurs(value: String?): Boolean =
-            value != null && ours != null && value.equals(ours, ignoreCase = true)
-        return when {
-            isOurs(second) -> first to second
-            isOurs(first) -> (second ?: "") to first
-            else -> first to second
+    /**
+     * personal_sign/eth_sign params arrive as [message, address] (viem /
+     * MetaMask order) or reversed. The split itself lives in
+     * [Evm.splitSignMessageParams] so it is unit-testable without Android.
+     */
+    private fun signMessageParams(params: JsonArray): Pair<String, String?> =
+        Evm.splitSignMessageParams(
+            params.getOrNull(0)?.jsonPrimitive?.contentOrNull,
+            params.getOrNull(1)?.jsonPrimitive?.contentOrNull,
+            mutableAddress.value,
+        )
+
+    /**
+     * A sign/send request may name the account it wants. When it names one
+     * that is not the active signing account, refuse loudly instead of
+     * signing with the active key: the signature would recover to an address
+     * the site never asked about (OpenRouter's "Incorrect signature").
+     */
+    private fun requireRequestedAccount(requested: String?) {
+        if (requested == null || !Evm.isAddress(requested)) return
+        val active = signingAddress() ?: return
+        if (!requested.equals(active, ignoreCase = true)) {
+            throw WalletException(
+                -32000,
+                "This request names a different signing account than the active " +
+                    "Evo Wallet account. Switch accounts in Settings > Wallet, " +
+                    "then try again.",
+            )
         }
     }
 
+    /**
+     * Defense in depth before any signature leaves the wallet: recover the
+     * signer from the signature just produced and compare it with the active
+     * account. A mismatch (stale key, wrong derivation) becomes an honest
+     * error instead of an invalid signature handed to the site.
+     */
+    private fun verifiedSignatureHex(digest: ByteArray, signatureHex: String): String {
+        val expected = signingAddress() ?: return signatureHex
+        val bytes = runCatching { Hex.decode(signatureHex) }.getOrNull()
+        if (bytes == null || bytes.size != 65) {
+            throw WalletException(-32603, "Signature verification failed")
+        }
+        val recovered = runCatching {
+            val point = Secp256k1.recover(
+                digest,
+                Secp256k1.Signature(
+                    BigInteger(1, bytes.copyOfRange(0, 32)),
+                    BigInteger(1, bytes.copyOfRange(32, 64)),
+                    (bytes[64].toInt() and 0xff) - 27,
+                ),
+            )
+            Evm.addressOfPublicKey(point)
+        }.getOrNull()
+        if (recovered == null || !recovered.equals(expected, ignoreCase = true)) {
+            throw WalletException(-32603, "Signature verification failed")
+        }
+        return signatureHex
+    }
+
     private fun messageBytes(message: String): ByteArray =
-        if (message.startsWith("0x") && message.length % 2 == 0 &&
+        if ((message.startsWith("0x") || message.startsWith("0X")) && message.length % 2 == 0 &&
             message.drop(2).all { Character.digit(it, 16) >= 0 }
         ) {
             Hex.decode(message)

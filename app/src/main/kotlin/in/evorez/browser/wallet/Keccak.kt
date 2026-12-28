@@ -27,11 +27,19 @@ internal object Keccak256 {
     private const val RATE = 136 // bytes: (1600 - 2*256) / 8
 
     fun hash(input: ByteArray): ByteArray {
-        val padded = ArrayList<Byte>(input.size + RATE)
-        for (byte in input) padded.add(byte)
-        padded.add(0x01)
-        while (padded.size % RATE != RATE - 1) padded.add(0x00)
-        padded.add(0x80.toByte())
+        // pad10*1 with the Keccak domain byte 0x01. When exactly one byte of
+        // block space remains, that byte carries both padding bits (0x81);
+        // the previous loop spilled into an extra block and hashed such
+        // inputs (length % RATE == RATE - 1) incorrectly.
+        val padLength = RATE - (input.size % RATE)
+        val padded = ByteArray(input.size + padLength)
+        input.copyInto(padded)
+        padded[input.size] = 0x01.toByte()
+        if (padLength == 1) {
+            padded[input.size] = (0x01 or 0x80).toByte()
+        } else {
+            padded[padded.lastIndex] = 0x80.toByte()
+        }
 
         val state = LongArray(25)
         var offset = 0
