@@ -69,6 +69,18 @@ data class WalletAccount(
     val watchOnly: Boolean = false,
 )
 
+/** A user-known ERC-20 token on a chain (imported, or added by a site). */
+@Serializable
+data class TokenAsset(
+    val chainId: Long,
+    val address: String,
+    val symbol: String,
+    val decimals: Int,
+    val name: String = "",
+    val hidden: Boolean = false,
+    val spam: Boolean = false,
+)
+
 /** One broadcast transaction, remembered locally for the Activity list. */
 @Serializable
 data class TxRecord(
@@ -79,6 +91,9 @@ data class TxRecord(
     val valueWei: String,
     val timestamp: Long,
     val status: String = "pending",
+    /** Set for ERC-20 sends: how Activity should render the amount. */
+    val tokenSymbol: String? = null,
+    val tokenDecimals: Int = 18,
 )
 
 /** Result of probing a chain's RPC with eth_blockNumber. */
@@ -163,6 +178,49 @@ class WalletRpcException(message: String, val code: Int = -32603) : Exception(me
 
 /** A native-coin price quote (USD + INR per coin). */
 data class TokenPrice(val usd: Double, val inr: Double)
+
+/** "0x"-stripped, 64-hex left-padded address word for ABI encoding. */
+internal fun abiAddressWord(address: String): String =
+    Hex.encode(Hex.decode(address), prefix = false).lowercase().padStart(64, '0')
+
+/** ERC-20 balanceOf(owner) call data. */
+internal fun erc20BalanceOfData(owner: String): String =
+    "0x70a08231" + abiAddressWord(owner)
+
+/** ERC-20 transfer(to, amount) call data. */
+internal fun erc20TransferData(to: String, amount: BigInteger): String =
+    "0xa9059cbb" + abiAddressWord(to) +
+        Hex.encode(Secp256k1.toBytes32(amount), prefix = false)
+
+/** ERC-20 approve(spender, amount) call data. */
+internal fun erc20ApproveData(spender: String, amount: BigInteger): String =
+    "0x095ea7b3" + abiAddressWord(spender) +
+        Hex.encode(Secp256k1.toBytes32(amount), prefix = false)
+
+/** Decodes an ABI uint256 hex result, or null when malformed. */
+internal fun abiDecodeUint(hexResult: String): BigInteger? {
+    val bytes = runCatching { Hex.decode(hexResult) }.getOrNull() ?: return null
+    if (bytes.isEmpty()) return null
+    return BigInteger(1, bytes)
+}
+
+/** Decodes an ABI dynamic string (symbol()/name() results), or null. */
+internal fun abiDecodeString(hexResult: String): String? {
+    val bytes = runCatching { Hex.decode(hexResult) }.getOrNull() ?: return null
+    if (bytes.size < 64) return null
+    fun word(offset: Int): BigInteger = BigInteger(1, bytes.copyOfRange(offset, offset + 32))
+    val offsetWord = word(0)
+    if (offsetWord.bitLength() > 31) return null
+    val bodyOffset = offsetWord.toInt()
+    if (bodyOffset + 32 > bytes.size) return null
+    val lengthWord = word(bodyOffset)
+    if (lengthWord.bitLength() > 31) return null
+    val length = lengthWord.toInt()
+    if (length < 0 || bodyOffset + 32 + length > bytes.size) return null
+    return runCatching {
+        String(bytes.copyOfRange(bodyOffset + 32, bodyOffset + 32 + length), Charsets.UTF_8)
+    }.getOrNull()
+}
 
 /** Base units → decimal string with at most [maxFraction] fraction digits. */
 internal fun formatUnits(value: BigInteger, decimals: Int, maxFraction: Int = 6): String {
@@ -250,6 +308,113 @@ class WalletManager(context: Context, private val scope: CoroutineScope) {
     private val mutableTxHistory = MutableStateFlow(loadTxHistory())
     /** Transactions broadcast from this device, newest first. Local records only. */
     val txHistory: StateFlow<List<TxRecord>> = mutableTxHistory.asStateFlow()
+
+    private val mutableTokens = MutableStateFlow(loadTokens())
+    /** User-known ERC-20 tokens: manually imported, or added via wallet_watchAsset. */
+    val tokens: StateFlow<List<TokenAsset>> = mutableTokens.asStateFlow()
+
+    fun tokensForChain(chainId: Long): List<TokenAsset> =
+        mutableTokens.value.filter { it.chainId == chainId }
+
+    /** ERC-20 balanceOf(owner) on [chainId], or null when the RPC can't answer. */
+    suspend fun tokenBalance(chainId: Long, tokenAddress: String, owner: String): BigInteger? {
+        val target = chains[chainId] ?: return null
+        return runCatching {
+            val result = rpc(target, "eth_call", buildJsonArray {
+                add(buildJsonObject {
+                    put("to", JsonPrimitive(tokenAddress))
+                    put("data", JsonPrimitive(erc20BalanceOfData(owner)))
+                })
+                add(JsonPrimitive("latest"))
+            })
+            abiDecodeUint(result.jsonPrimitive.content)
+        }.getOrNull()
+    }
+
+    /** Reads symbol()/decimals() from the contract; (symbol, decimals) or null. */
+    suspend fun readTokenMetadata(chainId: Long, tokenAddress: String): Pair<String, Int>? {
+        val target = chains[chainId] ?: return null
+        suspend fun call(data: String): String? = runCatching {
+            rpc(target, "eth_call", buildJsonArray {
+                add(buildJsonObject {
+                    put("to", JsonPrimitive(tokenAddress))
+                    put("data", JsonPrimitive(data))
+                })
+                add(JsonPrimitive("latest"))
+            }).jsonPrimitive.content
+        }.getOrNull()
+        val symbol = call("0x95d89b41")?.let { abiDecodeString(it) }
+        val decimals = call("0x313ce567")?.let { abiDecodeUint(it)?.toInt() }
+        return if (!symbol.isNullOrBlank() && decimals != null && decimals in 0..36) {
+            symbol to decimals
+        } else {
+            null
+        }
+    }
+
+    /** Adds or updates a token. Address is checksummed; duplicates update. */
+    fun addToken(asset: TokenAsset): Result<Unit> = runCatching {
+        require(Evm.isAddress(asset.address)) { "That isn't a valid token address" }
+        require(asset.chainId in chains) { "Unknown network" }
+        require(asset.symbol.isNotBlank()) { "Token symbol is required" }
+        require(asset.decimals in 0..36) { "Decimals must be between 0 and 36" }
+        val normalized = asset.copy(
+            address = Evm.checksum(Hex.decode(asset.address)),
+            symbol = asset.symbol.trim().take(20),
+            name = asset.name.trim().take(80),
+        )
+        val exists = mutableTokens.value.any {
+            it.chainId == normalized.chainId &&
+                it.address.equals(normalized.address, ignoreCase = true)
+        }
+        mutableTokens.value = if (exists) {
+            mutableTokens.value.map {
+                if (it.chainId == normalized.chainId &&
+                    it.address.equals(normalized.address, ignoreCase = true)
+                ) {
+                    normalized.copy(hidden = it.hidden, spam = it.spam)
+                } else {
+                    it
+                }
+            }
+        } else {
+            mutableTokens.value + normalized
+        }
+        persistTokens()
+    }
+
+    fun setTokenHidden(chainId: Long, address: String, hidden: Boolean) =
+        updateToken(chainId, address) { it.copy(hidden = hidden) }
+
+    fun setTokenSpam(chainId: Long, address: String, spam: Boolean) =
+        updateToken(chainId, address) { it.copy(spam = spam) }
+
+    fun removeToken(chainId: Long, address: String) {
+        mutableTokens.value = mutableTokens.value.filterNot {
+            it.chainId == chainId && it.address.equals(address, ignoreCase = true)
+        }
+        persistTokens()
+    }
+
+    private fun updateToken(chainId: Long, address: String, transform: (TokenAsset) -> TokenAsset) {
+        mutableTokens.value = mutableTokens.value.map {
+            if (it.chainId == chainId && it.address.equals(address, ignoreCase = true)) {
+                transform(it)
+            } else {
+                it
+            }
+        }
+        persistTokens()
+    }
+
+    private fun persistTokens() {
+        prefs.edit { putString(KEY_TOKENS, json.encodeToString(mutableTokens.value)) }
+    }
+
+    private fun loadTokens(): List<TokenAsset> = runCatching {
+        val text = prefs.getString(KEY_TOKENS, null) ?: return@runCatching emptyList()
+        json.decodeFromString<List<TokenAsset>>(text)
+    }.getOrDefault(emptyList())
 
     /** Pages that have talked to the provider; used to fan out chainChanged. */
     private val sessions: MutableSet<EngineSession> =
@@ -576,6 +741,7 @@ class WalletManager(context: Context, private val scope: CoroutineScope) {
         mutableAccounts.value = emptyList()
         mutableActiveAccount.value = null
         mutableCanDerive.value = false
+        mutableTokens.value = emptyList()
     }
 
     fun disconnect(host: String) {
@@ -1317,6 +1483,7 @@ class WalletManager(context: Context, private val scope: CoroutineScope) {
         const val KEY_HIDE_BALANCE = "hideBalance"
         const val KEY_ACCOUNTS = "accounts"
         const val KEY_ACTIVE_ACCOUNT = "activeAccount"
+        const val KEY_TOKENS = "tokens"
         const val PRICE_CACHE_MS = 120_000L
 
         /** Chain id → CoinGecko coin id for fiat quotes (free public API). */

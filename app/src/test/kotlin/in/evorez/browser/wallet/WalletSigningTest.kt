@@ -48,6 +48,26 @@ class WalletSigningTest {
     }
 
     @Test
+    fun `eip1559 type-2 raw transaction matches eth-account`() {
+        val tx = UnsignedTx1559(
+            chainId = 11155111L,
+            nonce = BigInteger.valueOf(5),
+            maxPriorityFeePerGas = BigInteger.valueOf(1_500_000_000L),
+            maxFeePerGas = BigInteger.valueOf(30_000_000_000L),
+            gasLimit = BigInteger.valueOf(50_000),
+            to = Hex.decode("0x9858EfFD232B4033E47d90003D41EC34EcaEda94"),
+            value = BigInteger("250000000000000000"),
+            data = ByteArray(0),
+        )
+        assertEquals(
+            "0x02f87683aa36a7058459682f008506fc23ac0082c350949858effd232b4033e47d90003d41ec34ecaeda94" +
+                "8803782dace9d9000080c001a00b6a54710f65de30e6fcde9526192b75e906314964a446fa874f8b42dd123e6d" +
+                "a04dda889a6e3fc8470c2c971240e3be8f676c5ed11e5b33fd0536f9b7feace431",
+            TxSigner.signedRaw1559(keyBytes, tx),
+        )
+    }
+
+    @Test
     fun `eip155 legacy raw transaction matches eth-account`() {
         val tx = UnsignedTx(
             nonce = BigInteger.valueOf(5),

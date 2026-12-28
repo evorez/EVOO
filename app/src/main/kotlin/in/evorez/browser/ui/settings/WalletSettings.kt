@@ -740,8 +740,13 @@ private fun ActivitySection(onBack: () -> Unit) {
             } else {
                 record.hash
             },
-            subtitle = "${formatUnits(value, 18)} ${chain?.symbol.orEmpty()} \u00B7 " +
-                "$whenText \u00B7 ${record.status}",
+            subtitle = if (record.tokenSymbol != null) {
+                "${formatUnits(value, record.tokenDecimals)} ${record.tokenSymbol} \u00B7 " +
+                    "$whenText \u00B7 ${record.status}"
+            } else {
+                "${formatUnits(value, 18)} ${chain?.symbol.orEmpty()} \u00B7 " +
+                    "$whenText \u00B7 ${record.status}"
+            },
             glyph = Glyphs.History,
             value = chain?.name,
             onClick = {
