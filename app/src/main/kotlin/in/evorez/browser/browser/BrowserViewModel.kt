@@ -868,19 +868,64 @@ class BrowserViewModel @Inject constructor(
         activate()
     }
 
-    /** Opens a copy of [id] in another profile and switches to it, so the tab is usable there. */
-    fun openInProfile(id: String, profileId: String) {
-        val tab = mutableTabs.value.tab(id) ?: return
-        if (tab.isPrivate || !profilesSupported) return
-        if (settings.profiles.none { it.id == profileId }) return
+    /**
+     * Moves a tab to another profile: a fresh copy opens there (its own cookies
+     * and storage, so sign-ins start clean), and only once that copy's session
+     * exists is the original closed. Private tabs never move — they have no
+     * profile to move to, and their data must not cross into one. Returns false
+     * (leaving everything as it was) when the destination cannot be created.
+     */
+    fun openInProfile(id: String, profileId: String): Boolean {
+        val tab = mutableTabs.value.tab(id) ?: return false
+        if (tab.isPrivate || !profilesSupported) return false
+        val destination = settings.profiles.firstOrNull { it.id == profileId } ?: return false
+        if (tab.profileId == profileId) return false
         captureThumbnail()
         val copyId = newId()
         mutableTabs.update { TabReducer.duplicate(it, id, copyId, System.currentTimeMillis()) }
         mutableTabs.update { state ->
-            state.copy(tabs = state.tabs.map { if (it.id == copyId) it.copy(profileId = profileId, groupId = null) else it })
+            state.copy(
+                tabs = state.tabs.map {
+                    if (it.id == copyId) it.copy(profileId = profileId, groupId = null, openerId = null) else it
+                },
+            )
         }
-        switchProfile(profileId)
+        val copy = mutableTabs.value.tab(copyId) ?: return false
+
+        // Prove the destination first: create its session under the destination
+        // profile's store before anything is taken away from the original.
+        if (needsSession(copy) && createSessionFor(copy) == null) {
+            release(copyId, keepState = false)
+            mutableTabs.update { state ->
+                state.copy(
+                    tabs = state.tabs.filter { it.id != copyId },
+                    selectedNormalId = if (state.selectedNormalId == copyId) id else state.selectedNormalId,
+                )
+            }
+            if (mutableTabs.value.selectedId == copyId || mutableTabs.value.activeProfileId != tab.profileId) {
+                if (mutableTabs.value.activeProfileId != tab.profileId) {
+                    container.updateSettings { it.copy(activeProfileId = tab.profileId) }
+                    mutableTabs.update { it.copy(activeProfileId = tab.profileId) }
+                }
+                select(id)
+            } else {
+                activate()
+            }
+            message = UiMessage("Couldn't move this tab to ${destination.name}")
+            return false
+        }
+
+        // The copy is live in the destination profile; only now close the original.
+        closeTab(id, announce = false)
+        savedStates.remove(id)
+        files.forgetTab(id)
+        if (mutableTabs.value.activeProfileId != profileId) {
+            container.updateSettings { it.copy(activeProfileId = profileId) }
+            mutableTabs.update { it.copy(activeProfileId = profileId) }
+        }
         select(copyId)
+        message = UiMessage("Moved to ${destination.name}")
+        return true
     }
 
     /** Opens [url] in a new tab grouped together with its opener under a fresh group. */

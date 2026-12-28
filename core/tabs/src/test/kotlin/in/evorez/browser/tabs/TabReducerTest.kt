@@ -85,6 +85,29 @@ class TabReducerTest {
         assertTrue(s.groups.isEmpty())
     }
 
+    @Test fun duplicateForProfileMoveKeepsPageButNotSession() {
+        // The copy a profile move creates: same page and title, fresh session
+        // identity, and the destination profile's id (the ViewModel repoints it).
+        var s = state("a", "b")
+        val titled = Tab(
+            id = "a", url = "https://example.com/inbox", title = "Inbox",
+            createdAt = 1, lastActiveAt = 2, desktopMode = true, profileId = "", pinned = true,
+        )
+        s = s.copy(tabs = s.tabs.map { if (it.id == "a") titled else it })
+        s = TabReducer.duplicate(s, "a", "a-work", 99)
+        val copy = s.tab("a-work")!!
+        assertEquals("https://example.com/inbox", copy.url)
+        assertEquals("Inbox", copy.title)
+        assertTrue(copy.desktopMode)
+        // A moved tab starts unpinned with no opener back into the old profile.
+        assertFalse(copy.pinned)
+        assertEquals("a", copy.openerId)
+        assertEquals(99L, copy.createdAt)
+        // The source tab is untouched until the move's destination has proven itself.
+        assertEquals("Inbox", s.tab("a")!!.title)
+        assertTrue(s.tab("a")!!.pinned)
+    }
+
     @Test fun tabLimitClosesLeastRecentlyUsed() {
         var s = state("a", "b", "c", "d")
         s = TabReducer.select(s, "a", ++clock)

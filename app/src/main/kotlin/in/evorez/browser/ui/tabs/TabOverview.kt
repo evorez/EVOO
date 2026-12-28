@@ -56,6 +56,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
@@ -100,6 +101,7 @@ import `in`.evorez.browser.design.rememberBackdrop
 import `in`.evorez.browser.model.HomeBackdrop
 import `in`.evorez.browser.model.TabOverviewStyle
 import `in`.evorez.browser.navigation.UrlDisplay
+import `in`.evorez.browser.model.ProfileInfo
 import `in`.evorez.browser.tabs.SplitPaneId
 import `in`.evorez.browser.tabs.Tab
 import `in`.evorez.browser.tabs.TabGroup
@@ -491,6 +493,7 @@ private fun TabActions(state: TabsState, id: String, onDismiss: () -> Unit) {
     val tab = state.tab(id) ?: return
     val context = scope.activity
     var naming by remember { mutableStateOf(false) }
+    var pickingProfile by remember { mutableStateOf(false) }
     val mode = state.tabsOf(tab.isPrivate)
     val profiles = settingsState().profiles
     val index = mode.indexOfFirst { it.id == id }
@@ -500,6 +503,19 @@ private fun TabActions(state: TabsState, id: String, onDismiss: () -> Unit) {
             vm.createGroup(name, id)
             onDismiss()
         }
+        return
+    }
+    if (pickingProfile) {
+        MoveToProfileSheet(
+            tab = tab,
+            profiles = profiles,
+            onDismiss = onDismiss,
+            onPick = { profile ->
+                val moved = vm.openInProfile(id, profile.id)
+                onDismiss()
+                if (moved) scope.nav.back()
+            },
+        )
         return
     }
     EvoSheet(UrlDisplay.titleOr(tab.title, tab.url), onDismiss) { dismiss ->
@@ -546,12 +562,15 @@ private fun TabActions(state: TabsState, id: String, onDismiss: () -> Unit) {
             }
         }
         if (!tab.isPrivate && vm.profilesSupported) {
-            profiles.filter { it.id != tab.profileId }.forEach { profile ->
-                ListRow(
-                    "Open in ${profile.name}", glyph = Glyphs.Layers,
-                    onClick = { run { vm.openInProfile(id, profile.id); scope.nav.back() } },
-                )
-            }
+            val current = profiles.firstOrNull { it.id == tab.profileId }
+                ?: profiles.firstOrNull { it.id.isEmpty() }
+            ListRow(
+                "Move to Profile",
+                glyph = Glyphs.Layers,
+                subtitle = current?.name,
+                value = "›",
+                onClick = { pickingProfile = true },
+            )
         }
         if (web) {
             GroupBreak(12.dp)
@@ -695,5 +714,108 @@ private fun NameDialog(title: String, initial: String, onDismiss: () -> Unit, on
         onConfirm = { if (name.isNotBlank()) onSave(name.trim()) },
     ) {
         EvoTextField(name, { name = it }, "Group name")
+    }
+}
+
+private val MOVE_AVATAR_COLORS: List<Color> = listOf(
+    Color(0xFF7C6CF0), Color(0xFF30D158), Color(0xFFFF9F0A), Color(0xFF64D2FF),
+    Color(0xFFFF375F), Color(0xFFBF5AF2), Color(0xFF40C8E0), Color(0xFFFFD60A),
+)
+
+/** A profile's avatar tint, stable for its id+name (same recipe as the switchers). */
+private fun moveProfileColor(profile: ProfileInfo): Color {
+    val seed = (profile.id.ifEmpty { "personal" } + profile.name).hashCode()
+    return MOVE_AVATAR_COLORS[(seed and 0x7fffffff) % MOVE_AVATAR_COLORS.size]
+}
+
+/**
+ * The compact Liquid Glass profile switcher for moving a tab: the destination
+ * profiles with avatars and names, a checkmark on the tab's current profile.
+ * Picking one recreates the tab there with that profile's own cookies and
+ * storage — nothing (no cookies, no sign-in) is carried across.
+ */
+@Composable
+private fun MoveToProfileSheet(
+    tab: Tab,
+    profiles: List<ProfileInfo>,
+    onDismiss: () -> Unit,
+    onPick: (ProfileInfo) -> Unit,
+) {
+    val colors = Evo.colors
+    EvoSheet(UrlDisplay.titleOr(tab.title, tab.url), onDismiss) { dismiss ->
+        Column(
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+                .padding(horizontal = 12.dp, vertical = 4.dp),
+        ) {
+            Row(
+                Modifier.fillMaxWidth()
+                    .clickable(role = Role.Button, onClickLabel = "Back") { dismiss() }
+                    .semantics(mergeDescendants = true) { contentDescription = "Back to tab actions" }
+                    .padding(horizontal = 10.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                EvoIcon(Glyphs.Back, null, tint = colors.accent, size = 18.dp)
+                Spacer(Modifier.width(10.dp))
+                Text(
+                    "Move to Profile",
+                    style = Evo.type.headline,
+                    color = colors.text,
+                    maxLines = 1,
+                )
+            }
+            profiles.forEach { profile ->
+                val current = profile.id == tab.profileId
+                Row(
+                    Modifier.fillMaxWidth()
+                        .clickable(
+                            enabled = !current,
+                            role = Role.Button,
+                            onClickLabel = if (current) "${profile.name}, current profile" else "Move to ${profile.name}",
+                        ) { onPick(profile) }
+                        .semantics(mergeDescendants = true) {
+                            contentDescription = if (current) "${profile.name}, current profile"
+                                else "Move this tab to ${profile.name}"
+                        }
+                        .alpha(if (current) 0.55f else 1f)
+                        .padding(horizontal = 10.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        Modifier.size(40.dp).clip(CircleShape).background(moveProfileColor(profile)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            profile.name.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "?",
+                            style = Evo.type.body.copy(fontWeight = FontWeight.SemiBold),
+                            color = Color.White,
+                        )
+                    }
+                    Spacer(Modifier.width(14.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            profile.name,
+                            style = Evo.type.body,
+                            color = colors.text,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            if (current) "Current profile" else "Opens fresh here — sign-in not carried",
+                            style = Evo.type.caption,
+                            color = colors.textMuted,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    if (current) EvoIcon(Glyphs.Check, null, tint = colors.accent, size = 18.dp)
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "The tab keeps its page and title; its history here stays behind.",
+                style = Evo.type.caption,
+                color = colors.textMuted,
+                modifier = Modifier.padding(horizontal = 10.dp),
+            )
+            Spacer(Modifier.height(14.dp))
+        }
     }
 }
