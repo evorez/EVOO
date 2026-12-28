@@ -1713,7 +1713,6 @@ private fun SendSection(onBack: () -> Unit) {
             ListRow(
                 "Total (max)",
                 subtitle = "${formatUnits(previewAmount.add(feeTotal), 18)} ${chain.symbol}",
-                glyph = Glyphs.Info,
             )
             if (insufficientNative) {
                 Note(

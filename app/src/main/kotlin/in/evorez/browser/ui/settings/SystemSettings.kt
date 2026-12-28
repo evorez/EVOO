@@ -190,7 +190,7 @@ internal fun DnsSettings(settings: BrowserSettings, update: Update) {
     }
     ListRow("Add a resolver", titleColor = Evo.colors.accent, onClick = { adding = true })
     ListRow(
-        "How EVO routes names", glyph = Glyphs.Info, opensPage = true,
+        "How EVO routes names", opensPage = true,
         onClick = { showRoutingInfo = true },
     )
     if (showRoutingInfo) {
@@ -706,7 +706,7 @@ internal fun AboutSettings(settings: BrowserSettings, update: Update) {
         Spacer(Modifier.height(12.dp))
         LegalCard(
             title = "Terms of use",
-            glyph = Glyphs.Info,
+            glyph = Glyphs.Reader,
             summary = "EVO is provided as-is, without warranty of any kind. Websites and their content belong to their respective owners, and you are responsible for how you use EVO. Evo Wallet keys stay encrypted on this device and every signature needs your approval; EVOREZ is not a party to any transaction and cannot reverse one.",
             onOpenDocument = { openDocument(EVO_TERMS_URL) },
         )

@@ -77,7 +77,7 @@ private val pages = listOf(
     Page("advanced", "Performance and advanced", Glyphs.Settings, Tiles.Grey) { s, u -> AdvancedSettings(s, u) },
     Page("backup", "Backup and restore", Glyphs.Upload, Tiles.Purple) { s, u -> BackupSettings(s, u) },
     Page("wallet", "Evo Wallet", Glyphs.Wallet, Tiles.Purple) { _, _ -> WalletSettings() },
-    Page("about", "About EVO", Glyphs.Info, Tiles.Black) { s, u -> AboutSettings(s, u) },
+    Page("about", "About EVO", Glyphs.Star, Tiles.Black) { s, u -> AboutSettings(s, u) },
 )
 
 /** Where a new card starts in the list: looks, browsing, privacy, the rest. */
@@ -175,7 +175,7 @@ private val settingsIndex: List<SettingsEntry> = listOf(
     SettingsEntry("Media", "media", "video background play picture in picture pip floating landscape", isPage = true),
     SettingsEntry("Privacy and security", "privacy", "private tabs incognito lock cookies tracking https clear data do not track screenshots clipboard protection dns", isPage = true),
     SettingsEntry("Profiles", "profiles", "switch profile accounts multi profile new profile", isPage = true),
-    SettingsEntry("EVO Ad Blocker", "blocking", "adblock ads block trackers popups filter lists cosmetic", isPage = true),
+    SettingsEntry("EVO Ad Blocker", "blocking", "adblock ads block trackers popups cosmetic", isPage = true),
     SettingsEntry("Site permissions", "sites", "camera microphone location permissions site settings ask block allow", isPage = true),
     SettingsEntry("Performance and advanced", "advanced", "performance battery saver refresh rate reset settings speed memory javascript user agent", isPage = true),
     SettingsEntry("Backup and restore", "backup", "backup export import restore encrypted file save load", isPage = true),
@@ -229,7 +229,6 @@ private val settingsIndex: List<SettingsEntry> = listOf(
     SettingsEntry("Block third-party cookies", "blocking", "cookies third party cross site"),
     SettingsEntry("Block third-party scripts", "blocking", "scripts third party"),
     SettingsEntry("Block third-party frames", "blocking", "frames embeds iframes third party"),
-    SettingsEntry("Filter lists", "blocking", "lists easylist add list by address rules subscriptions"),
     SettingsEntry("Cosmetic filtering", "blocking", "cosmetic hide elements sponsored"),
     SettingsEntry("Hide empty ad spaces", "blocking", "empty spaces placeholders gaps cosmetic"),
     SettingsEntry("Remove tracking parameters from links", "blocking", "strip tracking parameters utm links clean url"),
@@ -325,7 +324,7 @@ internal fun SwitchRow(
 @Composable
 internal fun InfoRow(title: String, body: String) {
     var open by remember { mutableStateOf(false) }
-    ListRow(title, glyph = Glyphs.Info, opensPage = true, onClick = { open = true })
+    ListRow(title, opensPage = true, onClick = { open = true })
     if (open) {
         EvoDialog(title, onDismiss = { open = false }, confirmText = "Done", onConfirm = { open = false }) {
             Text(body, style = Evo.type.body, color = Evo.colors.text)

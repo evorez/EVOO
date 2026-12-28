@@ -22,7 +22,6 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import `in`.evorez.browser.blocker.FilterListCatalog
 import `in`.evorez.browser.blocker.isSupportedFilterRule
 import `in`.evorez.browser.blocking.BlockerManager
 import `in`.evorez.browser.blocking.ListStatus
@@ -47,7 +46,6 @@ import `in`.evorez.browser.design.SectionHeader
 import `in`.evorez.browser.design.cell
 import `in`.evorez.browser.model.BrowserSettings
 import `in`.evorez.browser.model.ClearableData
-import `in`.evorez.browser.model.CustomFilterList
 import `in`.evorez.browser.model.HttpsMode
 import `in`.evorez.browser.model.PermissionDecision
 import `in`.evorez.browser.model.PrivacyToggles
@@ -305,59 +303,21 @@ internal fun BlockingSettings(settings: BrowserSettings, update: Update) {
     val updating by blocker.updating.collectAsStateWithLifecycle()
     val siteMap by scope.container.siteMap.collectAsStateWithLifecycle()
     val engine by blocker.engine.collectAsStateWithLifecycle()
-    var adding by remember { mutableStateOf(false) }
     var rules by remember(settings.userRules) { mutableStateOf(settings.userRules) }
     var allow by remember { mutableStateOf("") }
-    // One list's detail at a time; the rows themselves stay one line each.
-    var openSource by remember { mutableStateOf<String?>(null) }
     var showExceptions by remember { mutableStateOf(false) }
-    var showLimits by remember { mutableStateOf(false) }
-
-    fun setEnabled(id: String, on: Boolean) {
-        scope.container.scope.launch {
-            scope.container.settingsStore.update { it.copy(enabledFilterLists = if (on) it.enabledFilterLists + id else it.enabledFilterLists - id) }
-            if (on) blocker.updateNow()
-        }
-    }
 
     // Unified summary (EVO-03): unique enforced rules, not downloaded lines —
     // a rule count is a coverage fact, never a protection score.
     val activeRules = engine.activeRuleCount
     val lastUpdated = status.values.filter { it.updatedAt > 0 }.maxOfOrNull { it.updatedAt } ?: 0L
-    val builtInOn = FilterListCatalog.BASELINE in settings.enabledFilterLists
-    val builtInStats = listOf(FilterListCatalog.BASELINE + "-ads", FilterListCatalog.BASELINE + "-trackers")
-        .mapNotNull { engine.statsBySource[it] }
-        .reduceOrNull { acc, stats -> acc + stats }
     val allowed = (settings.allowlist + siteMap.values.filter { it.blockingEnabled == false }.map { it.host }).sorted()
-
-    @Composable
-    fun sourceDetail(id: String, lines: Int, parsed: Int, skipped: Int) {
-        Column(Modifier.cell().fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 10.dp)) {
-            val state = status[id]
-            when {
-                state?.error != null -> DetailLine("Status", state.error, danger = true)
-                state != null && state.updatedAt > 0 -> DetailLine("Status", "Up to date")
-                id == FilterListCatalog.BASELINE -> DetailLine("Status", "Built into EVO")
-                else -> DetailLine("Status", "Not downloaded yet")
-            }
-            if (lines > 0) DetailLine("Downloaded", "${"%,d".format(lines)} lines")
-            if (parsed > 0) DetailLine("Rules parsed", "%,d".format(parsed))
-            if (skipped > 0) DetailLine("Skipped (unsupported syntax)", "%,d".format(skipped))
-            if (state != null && state.updatedAt > 0) DetailLine("Last updated", formatRelative(state.updatedAt))
-            if (state?.error != null) {
-                EvoButton(
-                    "Try again", { blocker.updateList(id) }, Modifier.padding(top = 6.dp),
-                    emphasis = ButtonEmphasis.PLAIN, glyph = Glyphs.Reload,
-                )
-            }
-        }
-    }
 
     ListRow(
         "Evo Adblocker",
         glyph = Glyphs.ShieldCheck,
         tile = Tiles.Red,
-        value = if (activeRules > 0) "${"%,d".format(activeRules)} active rules" else "Preparing rules\u2026",
+        value = if (activeRules > 0) "${"%,d".format(activeRules)} rules" else "Preparing rules\u2026",
     )
     ListRow(
         "Protection level",
@@ -376,94 +336,6 @@ internal fun BlockingSettings(settings: BrowserSettings, update: Update) {
         if (updating) "Updating\u2026" else "Update now", titleColor = Evo.colors.accent, enabled = !updating,
         onClick = { blocker.updateNow() },
     )
-    ListRow(
-        "Built-in rules",
-        value = when {
-            !builtInOn -> "Off"
-            builtInStats != null -> "${"%,d".format(builtInStats.network + builtInStats.cosmetic)} rules"
-            else -> "Preparing\u2026"
-        },
-        onClick = { openSource = if (openSource == FilterListCatalog.BASELINE) null else FilterListCatalog.BASELINE },
-        trailing = { EvoSwitch(builtInOn, null, label = "Built-in rules") },
-    )
-    if (openSource == FilterListCatalog.BASELINE) {
-        sourceDetail(
-            FilterListCatalog.BASELINE, 0,
-            (builtInStats?.network ?: 0) + (builtInStats?.cosmetic ?: 0),
-            builtInStats?.unsupported ?: 0,
-        )
-    }
-    ListRow(
-        "How blocking works",
-        glyph = Glyphs.Info,
-        opensPage = true,
-        onClick = { showLimits = true },
-    )
-    if (showLimits) {
-        EvoDialog("How blocking works", onDismiss = { showLimits = false }, confirmText = "Done", onConfirm = { showLimits = false }) {
-            Text(
-                "EVO stops ad and tracker requests before they load, using the lists above plus " +
-                    "rules that hide ad containers on the page.\n\n" +
-                    "Limits worth knowing: matches are by pattern, so one useful request can " +
-                    "occasionally be caught too — exceptions below fix that per site. Requests " +
-                    "WebView cannot see (such as some live-stream segments) are not filtered, " +
-                    "and WebSocket connections cannot be intercepted.\n\n" +
-                    "Rule counts describe coverage, not a protection score.",
-                style = Evo.type.body, color = Evo.colors.text,
-            )
-        }
-    }
-
-    SectionHeader("Filter lists")
-    FilterListCatalog.lists.filter { it.url != null }.forEach { list ->
-        val on = list.id in settings.enabledFilterLists
-        val state = status[list.id]
-        val stats = engine.statsBySource[list.id]
-        ListRow(
-            list.name,
-            value = state?.error?.let { "Needs attention" }
-                ?: if (on && state != null && state.updatedAt > 0) "${"%,d".format(state.ruleCount)} rules"
-                else if (on) "Downloading\u2026" else null,
-            onClick = { openSource = if (openSource == list.id) null else list.id },
-            trailing = { EvoSwitch(on, null, label = list.name) },
-        )
-        if (openSource == list.id) {
-            sourceDetail(
-                list.id, state?.downloadedLines ?: 0,
-                (stats?.network ?: 0) + (stats?.cosmetic ?: 0),
-                stats?.unsupported ?: 0,
-            )
-        }
-    }
-    SectionHeader("Your lists")
-    settings.customFilterLists.forEach { list ->
-        val on = list.id in settings.enabledFilterLists
-        val state = status[list.id]
-        val stats = engine.statsBySource[list.id]
-        ListRow(
-            list.name,
-            value = state?.error?.let { "Needs attention" }
-                ?: if (on && state != null && state.updatedAt > 0) "${"%,d".format(state.ruleCount)} rules"
-                else if (on) "Downloading\u2026" else null,
-            onClick = { openSource = if (openSource == list.id) null else list.id },
-            trailing = {
-                EvoSwitch(on, null, label = list.name)
-                EvoIconButton(Glyphs.Trash, "Remove ${list.name}", {
-                    update { s -> s.copy(customFilterLists = s.customFilterLists - list, enabledFilterLists = s.enabledFilterLists - list.id) }
-                    blocker.delete(list.id)
-                }, iconSize = 16.dp)
-            },
-        )
-        if (openSource == list.id) {
-            sourceDetail(
-                list.id, state?.downloadedLines ?: 0,
-                (stats?.network ?: 0) + (stats?.cosmetic ?: 0),
-                stats?.unsupported ?: 0,
-            )
-        }
-    }
-    ListRow("Add a list by address", titleColor = Evo.colors.accent, onClick = { adding = true })
-
     SectionHeader("Your rules")
     EvoTextField(rules, { rules = it.take(20_000) }, "Your filter rules", Modifier.cell(), singleLine = false, plain = true)
     Row(Modifier.padding(horizontal = CARD_MARGIN, vertical = 8.dp)) {
@@ -517,51 +389,6 @@ internal fun BlockingSettings(settings: BrowserSettings, update: Update) {
                 }
             }, emphasis = ButtonEmphasis.PLAIN, enabled = allow.isNotBlank())
         }
-    }
-    if (adding) AddFilterList(onDismiss = { adding = false }) { name, url ->
-        adding = false
-        val list = CustomFilterList("custom-" + UUID.randomUUID(), name, url)
-        scope.container.scope.launch {
-            scope.container.settingsStore.update {
-                it.copy(customFilterLists = it.customFilterLists + list, enabledFilterLists = it.enabledFilterLists + list.id)
-            }
-            blocker.updateNow()
-        }
-    }
-}
-
-/** One label/value line inside a list's expanded detail. */
-@Composable
-private fun DetailLine(label: String, value: String, danger: Boolean = false) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, style = Evo.type.caption, color = Evo.colors.textMuted, modifier = Modifier.weight(1f))
-        Text(
-            value,
-            style = Evo.type.caption,
-            color = if (danger) Evo.colors.danger else Evo.colors.text,
-            maxLines = 2,
-        )
-    }
-}
-
-@Composable
-private fun AddFilterList(onDismiss: () -> Unit, onAdd: (String, String) -> Unit) {
-    var name by remember { mutableStateOf("") }
-    var url by remember { mutableStateOf("") }
-    var error by remember { mutableStateOf<String?>(null) }
-    EvoDialog("Add filter list", onDismiss, confirmText = "Add", onConfirm = {
-        val address = url.trim()
-        error = when {
-            !address.startsWith("https://") -> "Use an https:// address"
-            hostOf(address) == null -> "That address isn't valid"
-            else -> null
-        }
-        if (error == null) onAdd(name.trim().ifEmpty { hostOf(address).orEmpty() }, address)
-    }) {
-        EvoTextField(name, { name = it }, "Name (optional)")
-        Spacer(Modifier.height(8.dp))
-        EvoTextField(url, { url = it }, "https://…/list.txt", keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false))
-        error?.let { Text(it, style = Evo.type.caption, color = Evo.colors.danger) }
     }
 }
 

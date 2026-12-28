@@ -256,7 +256,7 @@ internal fun securityIcon(state: AddressBarState): Pair<Glyph, Color>? = when {
     state.security == SecurityLevel.SECURE -> null
     state.security == SecurityLevel.INSECURE -> Glyphs.Warning to Evo.colors.warning
     state.security == SecurityLevel.DANGEROUS -> Glyphs.Warning to Evo.colors.danger
-    else -> Glyphs.Info to Evo.colors.textMuted
+    else -> null
 }
 
 @OptIn(ExperimentalFoundationApi::class)
