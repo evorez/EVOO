@@ -431,8 +431,8 @@ fun TabOverview(forPane: String? = null) {
                                                             val top = gridRoot.value.y + info.viewportStartOffset
                                                             val bottom = gridRoot.value.y + info.viewportEndOffset
                                                             when {
-                                                                pointer.y < top + 90f -> scope.container.scope.launch { grid.scrollBy(-16f) }
-                                                                pointer.y > bottom - 90f -> scope.container.scope.launch { grid.scrollBy(16f) }
+                                                                pointer.y < top + 90f -> scope.container.scope.launch { grid.animateScrollBy(-16f) }
+                                                                pointer.y > bottom - 90f -> scope.container.scope.launch { grid.animateScrollBy(16f) }
                                                             }
                                                         },
                                                         onReorder = { commitReorder(entry.tab.id, it) },
@@ -503,8 +503,8 @@ fun TabOverview(forPane: String? = null) {
                                                             val top = listRoot.value.y + info.viewportStartOffset
                                                             val bottom = listRoot.value.y + info.viewportEndOffset
                                                             when {
-                                                                pointer.y < top + 90f -> scope.container.scope.launch { state.scrollBy(-16f) }
-                                                                pointer.y > bottom - 90f -> scope.container.scope.launch { state.scrollBy(16f) }
+                                                                pointer.y < top + 90f -> scope.container.scope.launch { state.animateScrollBy(-16f) }
+                                                                pointer.y > bottom - 90f -> scope.container.scope.launch { state.animateScrollBy(16f) }
                                                             }
                                                         },
                                                         onReorder = { commitReorder(entry.tab.id, it) },
