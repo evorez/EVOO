@@ -7,6 +7,11 @@ name: Stability dump (temporary)
 
 on:
   workflow_dispatch:
+  # workflow_dispatch cannot be resolved for a workflow that only exists on a
+  # feature branch, so a push touching this file also starts the dump.
+  push:
+    branches: [arena/c6434edf-evoo]
+    paths: [.github/workflows/stability-dump.yml]
 
 permissions:
   contents: write
