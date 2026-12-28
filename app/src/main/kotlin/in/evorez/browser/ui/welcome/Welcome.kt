@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -59,7 +60,10 @@ import `in`.evorez.browser.model.BrowserSettings
 import `in`.evorez.browser.model.GlassPreset
 import `in`.evorez.browser.model.AddressBarStyle
 import `in`.evorez.browser.navigation.SearchEngines
-import `in`.evorez.browser.ui.AppMark
+import androidx.compose.foundation.Image
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import `in`.evorez.browser.R
 import `in`.evorez.browser.ui.app
 import `in`.evorez.browser.ui.settings.ChoiceRow
 import `in`.evorez.browser.ui.settings.DefaultBrowserRow
@@ -162,26 +166,33 @@ private fun Heading(text: String) {
 @Composable
 private fun Introduction() {
     Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        AppMark(92.dp)
-        Spacer(Modifier.height(22.dp))
+        // The latest red wing logo (full color; the bottom navigation uses
+        // its monochrome cut). The foreground art carries its own padding,
+        // so size the box wider than the mark should appear.
+        Image(
+            painterResource(R.mipmap.ic_launcher_foreground),
+            contentDescription = null,
+            modifier = Modifier.size(190.dp),
+            contentScale = ContentScale.Fit,
+        )
+        Spacer(Modifier.height(10.dp))
         Text(
-            "Welcome to EVO", style = Evo.type.display, color = Evo.colors.text, textAlign = TextAlign.Center,
+            "Welcome to Project Evo", style = Evo.type.display, color = Evo.colors.text, textAlign = TextAlign.Center,
             modifier = Modifier.semantics { heading() },
         )
-        Spacer(Modifier.height(4.dp))
-        Text("Browse Evolved.", style = Evo.type.body, color = Evo.colors.textMuted)
+        Spacer(Modifier.height(22.dp))
     }
     GroupedList {
-        Feature(Glyphs.ShieldCheck, EvoPalette.Tiles.Blue, "Blocks ads and trackers", "Built-in filter lists, with a count for every page")
-        Feature(Glyphs.Private, EvoPalette.Tiles.Purple, "Private tabs", "Pages you open in them are not kept in history")
-        Feature(Glyphs.Server, EvoPalette.Tiles.Green, "Encrypted DNS", "Look up addresses through a resolver you choose")
-        Feature(Glyphs.Glass, EvoPalette.Tiles.Orange, "Yours to shape", "Glass, address bar, gestures and motion are all adjustable")
+        Feature(Glyphs.ShieldCheck, EvoPalette.Tiles.Blue, "Blocks ads and trackers")
+        Feature(Glyphs.Private, EvoPalette.Tiles.Purple, "Private tabs")
+        Feature(Glyphs.Server, EvoPalette.Tiles.Green, "Encrypted DNS")
+        Feature(Glyphs.Glass, EvoPalette.Tiles.Orange, "Yours to shape")
     }
 }
 
 @Composable
-private fun Feature(glyph: Glyph, color: Color, title: String, text: String) {
-    ListRow(title, subtitle = text, leading = { IconTile(glyph, color, size = LEADING_SIZE) })
+private fun Feature(glyph: Glyph, color: Color, title: String) {
+    ListRow(title, leading = { IconTile(glyph, color, size = LEADING_SIZE) })
 }
 
 @Composable
