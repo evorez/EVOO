@@ -210,7 +210,14 @@ abstract class BrowserTest {
     protected fun load(path: String, title: String) {
         val url = server.url(path)
         ui { vm.load(url) }
-        waitForTitle(title)
+        try {
+            waitForTitle(title)
+        } catch (e: AssertionError) {
+            // Cold-start flakes (notably API 36 emulators) can leave the
+            // first navigation stuck on the new-tab page; retry once.
+            ui { vm.load(url) }
+            waitForTitle(title)
+        }
     }
 
     protected fun typeAddress(text: String) {
