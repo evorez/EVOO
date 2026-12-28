@@ -26,11 +26,15 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -580,15 +584,60 @@ private suspend fun restore(
         ?.forEach { vm.newTab(it.url, private = false, select = false) }
 }
 
+private const val EVO_WEBSITE_URL = "https://evorez.in"
+private const val EVO_PRIVACY_URL = "https://evorez.in/evo/privacy"
+private const val EVO_TERMS_URL = "https://evorez.in/evo/terms"
+private const val EVO_TELEGRAM_URL = "https://t.me/evorezlabs"
+
 @Composable
 internal fun AboutSettings(settings: BrowserSettings, update: Update) {
     val context = LocalContext.current
-    var legal by remember { mutableStateOf<String?>(null) }
-    fun open(url: String) {
+    val scope = app
+    // External links (website, Telegram, GitHub): HTTPS intent with a friendly
+    // retry message on failure — About must never crash (EVO-17).
+    fun openExternal(url: String) {
         runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri())) }
+            .onFailure { scope.vm.message = UiMessage("Couldn't open that link. Check your connection and try again.") }
+    }
+    // The legal documents live on evorez.in: open them in a browser tab first,
+    // with the system browser as fallback; failures degrade to the same message.
+    fun openDocument(url: String) {
+        val openedInApp = runCatching {
+            scope.vm.load(url)
+            scope.nav.home()
+            true
+        }.getOrDefault(false)
+        if (!openedInApp) openExternal(url)
     }
     Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp)) {
-        // The latest app icon in a circle, the name, and the version — nothing else competes.
+        // Owner profile (EVO-18): the supplied portrait is the single
+        // replaceable asset at res/drawable-nodpi/owner_portrait.jpg.
+        Column(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Evo.colors.surface)
+                .border(1.dp, Evo.colors.separator, RoundedCornerShape(24.dp))
+                .padding(vertical = 24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Image(
+                painterResource(R.drawable.owner_portrait),
+                contentDescription = "Portrait of Evorez",
+                modifier = Modifier.size(96.dp).clip(CircleShape),
+                contentScale = ContentScale.Crop,
+            )
+            Spacer(Modifier.height(14.dp))
+            Text("Evorez", style = Evo.type.title, color = Evo.colors.text)
+            Spacer(Modifier.height(4.dp))
+            Text("Founder & Developer", style = Evo.type.body, color = Evo.colors.textMuted)
+            Spacer(Modifier.height(2.dp))
+            Text("EVOREZ LABS", style = Evo.type.overline, color = Evo.colors.textMuted)
+            Spacer(Modifier.height(16.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                AboutRoundButton(Glyphs.Globe, "Website") { openExternal(EVO_WEBSITE_URL) }
+                AboutRoundButton(Glyphs.Send, "Telegram") { openExternal(EVO_TELEGRAM_URL) }
+            }
+        }
+        Spacer(Modifier.height(24.dp))
+        // The app: the latest launcher artwork in a circle, the name, and the version.
         Box(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Evo.colors.surface)
                 .border(1.dp, Evo.colors.separator, RoundedCornerShape(24.dp))
@@ -608,7 +657,7 @@ internal fun AboutSettings(settings: BrowserSettings, update: Update) {
                     )
                 }
                 Spacer(Modifier.height(16.dp))
-                Text("EVOREZ", style = Evo.type.title, color = Evo.colors.text)
+                Text("Evo", style = Evo.type.title, color = Evo.colors.text)
                 Spacer(Modifier.height(8.dp))
                 Text(
                     "Version ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
@@ -623,8 +672,7 @@ internal fun AboutSettings(settings: BrowserSettings, update: Update) {
         }
         Spacer(Modifier.height(24.dp))
         Row(Modifier.align(Alignment.CenterHorizontally), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            AboutRoundButton(Glyphs.Send, "Telegram") { open("https://t.me/Evorezlabs") }
-            AboutRoundButton(Glyphs.Globe, "GitHub") { open("https://github.com/evorez/EVOO") }
+            AboutRoundButton(Glyphs.Globe, "GitHub") { openExternal("https://github.com/evorez/EVOO") }
         }
         Spacer(Modifier.height(24.dp))
         Row(
@@ -639,7 +687,7 @@ internal fun AboutSettings(settings: BrowserSettings, update: Update) {
                 Modifier.clip(RoundedCornerShape(50))
                     .border(1.dp, Evo.colors.accent.copy(alpha = 0.45f), RoundedCornerShape(50))
                     .heightIn(min = 48.dp)
-                    .clickable(role = Role.Button, onClickLabel = "Message EVOREZ on Telegram") { open("https://t.me/Evorezlabs") }
+                    .clickable(role = Role.Button, onClickLabel = "Message EVOREZ on Telegram") { openExternal(EVO_TELEGRAM_URL) }
                     .padding(horizontal = 16.dp),
                 contentAlignment = Alignment.Center,
             ) {
@@ -647,17 +695,22 @@ internal fun AboutSettings(settings: BrowserSettings, update: Update) {
             }
         }
         Spacer(Modifier.height(24.dp))
-        Column(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Evo.colors.surface)
-                .border(1.dp, Evo.colors.separator, RoundedCornerShape(20.dp)),
-        ) {
-            LegalRow("Privacy policy") { legal = "privacy" }
-            LegalDivider()
-            LegalRow("Terms of use") { legal = "terms" }
-        }
-        if (legal != null) {
-            LegalSheet(legal!!) { legal = null }
-        }
+        // Legal documents (EVO-17): expandable cards with a short summary and a
+        // button to the full document on evorez.in. No legal text is invented
+        // here beyond these summaries; the documents themselves are canonical.
+        LegalCard(
+            title = "Privacy policy",
+            glyph = Glyphs.ShieldCheck,
+            summary = "EVO has no accounts, analytics or advertising SDKs. Your history, bookmarks, tabs and settings stay on this device, and EVOREZ cannot see or recover them. Private tabs keep no history, cookies or site data after they close.",
+            onOpenDocument = { openDocument(EVO_PRIVACY_URL) },
+        )
+        Spacer(Modifier.height(12.dp))
+        LegalCard(
+            title = "Terms of use",
+            glyph = Glyphs.Info,
+            summary = "EVO is provided as-is, without warranty of any kind. Websites and their content belong to their respective owners, and you are responsible for how you use EVO. Evo Wallet keys stay encrypted on this device and every signature needs your approval; EVOREZ is not a party to any transaction and cannot reverse one.",
+            onOpenDocument = { openDocument(EVO_TERMS_URL) },
+        )
     }
 }
 
@@ -674,58 +727,37 @@ private fun AboutRoundButton(glyph: Glyph, label: String, onClick: () -> Unit) {
     }
 }
 
+/** A legal document row that unfolds to its summary and the full-document button. */
 @Composable
-private fun LegalRow(title: String, onClick: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = title, onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
+private fun LegalCard(title: String, glyph: Glyph, summary: String, onOpenDocument: () -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    val rotation by animateFloatAsState(if (open) 180f else 0f, spring(stiffness = 300f), label = "legalChevron")
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Evo.colors.surface)
+            .border(1.dp, Evo.colors.separator, RoundedCornerShape(20.dp))
+            .animateContentSize(),
     ) {
-        Text(title, style = Evo.type.body, color = Evo.colors.text, modifier = Modifier.weight(1f))
-        EvoIcon(Glyphs.Forward, null, tint = Evo.colors.textMuted.copy(alpha = 0.55f), size = 18.dp)
-    }
-}
-
-@Composable
-private fun LegalDivider() {
-    Box(Modifier.fillMaxWidth().padding(start = 16.dp).height(1.dp).background(Evo.colors.separator))
-}
-
-@Composable
-private fun LegalSheet(kind: String, onDismiss: () -> Unit) {
-    val (title, sections) = legalSections(kind)
-    EvoSheet(title, onDismiss) {
-        Column(
-            Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 8.dp),
+        Row(
+            Modifier.fillMaxWidth()
+                .clickable(role = Role.Button, onClickLabel = if (open) "Collapse $title" else "Expand $title") { open = !open }
+                .semantics { heading() }
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            sections.forEachIndexed { index, (heading, body) ->
-                if (index > 0) Spacer(Modifier.height(18.dp))
-                Text(heading, style = Evo.type.overline, color = Evo.colors.textMuted)
-                Spacer(Modifier.height(6.dp))
-                Text(body, style = Evo.type.body, color = Evo.colors.text)
+            EvoIcon(glyph, null, tint = Evo.colors.accent, size = 20.dp)
+            Spacer(Modifier.width(10.dp))
+            Text(title, style = Evo.type.body, color = Evo.colors.text, modifier = Modifier.weight(1f))
+            EvoIcon(
+                Glyphs.Down, null, tint = Evo.colors.textMuted.copy(alpha = 0.55f), size = 18.dp,
+                modifier = Modifier.graphicsLayer(rotationZ = rotation),
+            )
+        }
+        if (open) {
+            Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp)) {
+                Text(summary, style = Evo.type.body, color = Evo.colors.textMuted)
+                Spacer(Modifier.height(12.dp))
+                EvoButton("Open full document", onOpenDocument, Modifier.fillMaxWidth(), glyph = Glyphs.Globe)
             }
-            Spacer(Modifier.height(24.dp))
         }
     }
-}
-
-private fun legalSections(kind: String): Pair<String, List<Pair<String, String>>> {
-    val privacy = listOf(
-        "The short version" to "EVO has no accounts, no analytics and no advertising SDKs. Your history, bookmarks, tabs and settings stay on this device. EVOREZ Labs cannot see or recover them.",
-        "What leaves the device" to "Only what browsing needs: the websites you open receive a normal web request, like in any browser, and filter-list updates (when enabled) are fetched directly from each list's publisher. EVO runs no server of its own, so nothing passes through EVOREZ Labs.",
-        "Private tabs" to "Private tabs keep no history, cookies or site data after they close.",
-        "Passwords and autofill" to "EVO does not save passwords or payment details. Pages stay visible to Android's autofill service, so a password manager you installed can still fill logins through the system.",
-        "Websites and permissions" to "Websites store their own cookies and data on this device, and save per-site permissions and site settings. You can block or allow them per site, and clear browsing data at any time in Settings.",
-        "Wallet" to "EVO never holds wallet keys, seed phrases or funds. Wallet apps handle signing; the in-app wallet shortcuts only open the wallet app, or a dapp link you choose.",
-        "Your control" to "Everything is local and yours to delete: clear browsing data in Settings, or remove the app to erase its on-device data. Filter lists you added stop updating once you remove them.",
-    )
-    val terms = listOf(
-        "As-is" to "EVO is provided as-is, without warranty of any kind. It is personal software made by EVOREZ Labs for browsing the public web.",
-        "Your use" to "Websites and their content belong to their respective owners. You are responsible for how you use EVO and for following the terms of the websites you visit and the laws that apply to you.",
-        "Blocking and wallet" to "The built-in blocker stops requests by pattern and may occasionally stop something a site needs; exceptions you add apply only on your device. Wallet actions are between you, your wallet app and the network: EVO is not a party to any transaction and cannot reverse one.",
-        "Copyright" to "© EVOREZ Labs. EVO, its name and logo, and its built-in filter lists are works of EVOREZ Labs. All rights reserved. EVO is offered by EVOREZ Labs directly.",
-        "Changes" to "These terms and the Privacy policy may be updated over time. The current versions are always in Settings > About, and on evorez.in.",
-    )
-    return if (kind == "terms") "Terms of use" to terms else "Privacy policy" to privacy
 }

@@ -128,7 +128,9 @@ fun BrowserScreen() {
     // Progress ticks only move the border draws, so they don't recompose the whole screen.
     val page by remember(pageState) { derivedStateOf { pageState.value.copy(progress = 0) } }
     val session by vm.session.collectAsStateWithLifecycle()
-    val secondarySession by vm.secondarySession.collectAsStateWithLifecycle()
+    // Split panes read one atomic pair; two separate flows could both point
+    // at the same WebView for one frame during a pane swap (EVO-13).
+    val splitSessions by vm.splitSessions.collectAsStateWithLifecycle()
     val split by vm.split.collectAsStateWithLifecycle()
     val blockedTick = vm.blockedTick.collectAsStateWithLifecycle()
     val siteMap by scope.container.siteMap.collectAsStateWithLifecycle()
@@ -369,8 +371,8 @@ fun BrowserScreen() {
                 )
                 SplitContent(
                     split = activeSplit,
-                    activeSession = session,
-                    secondarySession = secondarySession,
+                    activeSession = splitSessions.first,
+                    secondarySession = splitSessions.second,
                     onEdit = { editing = true },
                     onOpenTabs = { pane ->
                         vm.setActivePane(pane)
@@ -902,8 +904,10 @@ private fun SplitPane(
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                 }
+                Spacer(Modifier.width(2.dp))
+                EvoIcon(Glyphs.Down, "Change profile", tint = colors.textMuted, size = 15.dp)
                 if (active) {
-                    Spacer(Modifier.width(6.dp))
+                    Spacer(Modifier.width(4.dp))
                     Box(Modifier.size(7.dp).clip(CircleShape).background(colors.accent))
                     Spacer(Modifier.width(2.dp))
                 }

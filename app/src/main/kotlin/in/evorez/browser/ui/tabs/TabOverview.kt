@@ -190,9 +190,12 @@ fun TabOverview(forPane: String? = null) {
             }
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 if (visible.isEmpty()) {
+                    val activeProfileName = settings.profiles.firstOrNull { it.id == tabs.activeProfileId }?.name
                     EmptyState(
                         if (tabs.privateMode) Glyphs.Private else Glyphs.TabSquare,
-                        if (query.isNotBlank()) "No matching tabs" else if (tabs.privateMode) "No private tabs" else "No tabs",
+                        if (query.isNotBlank()) "No matching tabs"
+                        else if (tabs.privateMode) "No private tabs"
+                        else if (activeProfileName != null) "No tabs in $activeProfileName" else "No tabs",
                         if (query.isNotBlank()) "Try another search." else if (tabs.privateMode) "What you do in private tabs isn't kept." else "Open one with the plus button.",
                         Modifier.align(Alignment.Center).padding(bottom = below),
                     )
@@ -287,13 +290,22 @@ fun TabOverview(forPane: String? = null) {
                 EvoIconButton(Glyphs.Plus, if (tabs.privateMode) "New private tab" else "New tab", ::newTab, size = BAR_HEIGHT)
             }
             GlassSurface(Modifier.weight(1f), cornerRadius = Evo.glass.corner(28.dp), backdrop = background, minFill = BAR_FILL) {
-                val count = tabs.normalTabs.size
-                SegmentedControl(
-                    listOf(true to "Private", false to if (count == 1) "1 tab" else "$count tabs"),
-                    tabs.privateMode, vm::setPrivateMode, Modifier.padding(4.dp), height = BAR_HEIGHT - 8.dp,
-                    // White on glass over white pages would not show which one is chosen.
-                    track = Color.Transparent, pane = Evo.colors.fill,
-                )
+                if (vm.profilesSupported) {
+                    ProfileSelectorBar(
+                        profiles = settings.profiles,
+                        tabs = tabs,
+                        onPrivate = { vm.setPrivateMode(true) },
+                        onProfile = { vm.switchProfile(it) },
+                    )
+                } else {
+                    val count = tabs.normalTabs.size
+                    SegmentedControl(
+                        listOf(true to "Private", false to if (count == 1) "1 tab" else "$count tabs"),
+                        tabs.privateMode, vm::setPrivateMode, Modifier.padding(4.dp), height = BAR_HEIGHT - 8.dp,
+                        // White on glass over white pages would not show which one is chosen.
+                        track = Color.Transparent, pane = Evo.colors.fill,
+                    )
+                }
             }
             GlassSurface(cornerRadius = Evo.glass.corner(28.dp), backdrop = background, minFill = BAR_FILL) {
                 Box(
@@ -312,6 +324,61 @@ fun TabOverview(forPane: String? = null) {
     }
     if (recentlyClosed) RecentlyClosedSheet(tabs) { recentlyClosed = false }
     editingGroup?.let { group -> GroupDialog(group) { editingGroup = null } }
+}
+
+/** The tab overview's profile selector: Private first, then every profile by
+ * its real name with its live tab count, scrolling sideways when they overflow.
+ * Counts come from the tab list itself, so renames/deletes in Profiles are
+ * reflected immediately; tabs shown are always [TabsState.visibleTabs], which
+ * is already filtered to the active profile — no other profile's page or
+ * thumbnail can appear here. */
+@Composable
+private fun ProfileSelectorBar(
+    profiles: List<ProfileInfo>,
+    tabs: TabsState,
+    onPrivate: () -> Unit,
+    onProfile: (String) -> Unit,
+) {
+    Row(
+        Modifier.height(BAR_HEIGHT).horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        ProfileSelectorChip(
+            label = "Private",
+            selected = tabs.privateMode,
+            accentText = Evo.colors.privateAccent,
+            onClick = onPrivate,
+        )
+        profiles.forEach { profile ->
+            val count = tabs.tabs.count { !it.isPrivate && it.profileId == profile.id }
+            ProfileSelectorChip(
+                label = "${profile.name} \u00B7 $count",
+                selected = !tabs.privateMode && tabs.activeProfileId == profile.id,
+                accentText = Evo.colors.text,
+                onClick = { onProfile(profile.id) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun ProfileSelectorChip(label: String, selected: Boolean, accentText: Color, onClick: () -> Unit) {
+    Box(
+        Modifier.height(BAR_HEIGHT - 8.dp).clip(CircleShape)
+            .background(if (selected) Evo.colors.fill else Color.Transparent)
+            .clickable(role = Role.Button, onClickLabel = label, onClick = onClick)
+            .semantics { this.selected = selected }
+            .padding(horizontal = 14.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            label,
+            style = Evo.type.label,
+            color = if (selected) accentText else Evo.colors.textMuted,
+            maxLines = 1,
+        )
+    }
 }
 
 private fun groupColor(state: TabsState, tab: Tab): Color? =

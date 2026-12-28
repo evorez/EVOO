@@ -215,6 +215,21 @@ class BrowserViewModel @Inject constructor(
     private val mutableSecondarySession = MutableStateFlow<EngineSession?>(null)
     val secondarySession: StateFlow<EngineSession?> = mutableSecondarySession.asStateFlow()
 
+    /**
+     * Both split-pane sessions as ONE value. Publishing the primary and the
+     * secondary through two flows let a recomposition run while both panes
+     * still pointed at the same session (activate sets the primary first),
+     * so one WebView was hosted by two panes at once — the split browser
+     * could freeze or crash when a pane (e.g. its profile chip) was tapped.
+     * The split UI reads only this pair, which is published complete.
+     */
+    private val mutableSplitSessions = MutableStateFlow<Pair<EngineSession?, EngineSession?>>(null to null)
+    val splitSessions: StateFlow<Pair<EngineSession?, EngineSession?>> = mutableSplitSessions.asStateFlow()
+
+    private fun publishSplitSessions() {
+        mutableSplitSessions.value = mutableSession.value to mutableSecondarySession.value
+    }
+
     /** The two split panes, or null while the browser is single-pane. */
     val split: StateFlow<SplitState?> = mutableTabs
         .map { it.split }.distinctUntilChanged()
@@ -730,6 +745,16 @@ class BrowserViewModel @Inject constructor(
 
     /** Browses [pane] in [profileId]: its latest tab there, or a fresh one. */
     fun setSplitProfile(pane: SplitPaneId, profileId: String) {
+        // Tapping a profile must never take the split browser down: any
+        // failure is reported and both panes keep browsing as they were.
+        try {
+            setSplitProfileNow(pane, profileId)
+        } catch (t: Throwable) {
+            message = UiMessage("Couldn't change this pane's profile")
+        }
+    }
+
+    private fun setSplitProfileNow(pane: SplitPaneId, profileId: String) {
         val split = splitState ?: return
         if (!profilesSupported || settings.profiles.none { it.id == profileId }) return
         val paneTab = mutableTabs.value.tab(split.tabId(pane))
@@ -821,19 +846,28 @@ class BrowserViewModel @Inject constructor(
 
     /** Creates (or finds) the inactive pane's session without selecting its tab. */
     private fun ensureSecondarySession() {
-        val split = splitState ?: run { mutableSecondarySession.value = null; return }
+        val split = splitState
+        if (split == null) {
+            mutableSecondarySession.value = null
+            publishSplitSessions()
+            return
+        }
         val tab = mutableTabs.value.tab(split.inactiveTabId)
         if (tab == null || (UrlDisplay.isNewTab(tab.url) && tab.id !in savedStates)) {
             mutableSecondarySession.value = sessions[tab?.id]
+            publishSplitSessions()
             return
         }
         val existing = sessions[tab.id]
         if (existing != null) {
             mutableSecondarySession.value = existing
+            publishSplitSessions()
             return
         }
         mutableSecondarySession.value = createSessionFor(tab)
         suspendExcess()
+        // Publish after suspension so the pair never points at a released session.
+        publishSplitSessions()
     }
 
     /** Drops a pane whose tab vanished, keeping the other one selected. */
@@ -978,48 +1012,60 @@ class BrowserViewModel @Inject constructor(
         if (tab.profileId == profileId) return false
         captureThumbnail()
         val copyId = newId()
-        mutableTabs.update { TabReducer.duplicate(it, id, copyId, System.currentTimeMillis()) }
-        mutableTabs.update { state ->
-            state.copy(
-                tabs = state.tabs.map {
-                    if (it.id == copyId) it.copy(profileId = profileId, groupId = null, openerId = null) else it
-                },
-            )
-        }
-        val copy = mutableTabs.value.tab(copyId) ?: return false
+        val sourceProfileId = tab.profileId
+        // The whole move is failure-proof (EVO-12): the destination session is
+        // proven before the original is touched, and any failure after that
+        // rolls the copy back — the original tab, its session and its profile
+        // survive exactly as they were, and nothing here may crash browsing.
+        try {
+            mutableTabs.update { TabReducer.duplicate(it, id, copyId, System.currentTimeMillis()) }
+            mutableTabs.update { state ->
+                state.copy(
+                    tabs = state.tabs.map {
+                        if (it.id == copyId) it.copy(profileId = profileId, groupId = null, openerId = null) else it
+                    },
+                )
+            }
+            val copy = mutableTabs.value.tab(copyId) ?: return false
+            if (needsSession(copy) && createSessionFor(copy) == null) {
+                rollbackMove(id, copyId, sourceProfileId)
+                message = UiMessage("Couldn't move this tab to ${destination.name}")
+                return false
+            }
 
-        // Prove the destination first: create its session under the destination
-        // profile's store before anything is taken away from the original. Any
-        // failure here (including a throw halfway through session setup) rolls
-        // the copy back and leaves the original exactly as it was.
-        val proven = try {
-            !needsSession(copy) || createSessionFor(copy) != null
+            // If the original is showing in a pane, the copy takes its place there
+            // so the split survives the move, now browsing in the destination profile.
+            splitState?.paneOf(id)?.let { pane ->
+                mutableTabs.update { it.copy(split = it.split?.withTab(pane, copyId)) }
+            }
+
+            // The copy is live in the destination profile; only now close the original.
+            closeTab(id, announce = false)
+            savedStates.remove(id)
+            files.forgetTab(id)
+            if (mutableTabs.value.activeProfileId != profileId) {
+                container.updateSettings { it.copy(activeProfileId = profileId) }
+                mutableTabs.update { it.copy(activeProfileId = profileId) }
+            }
+            select(copyId)
+            message = UiMessage("Moved to ${destination.name}")
+            return true
         } catch (t: Throwable) {
-            false
-        }
-        if (!proven) {
-            rollbackMove(id, copyId, tab.profileId)
-            message = UiMessage("Couldn't move this tab to ${destination.name}")
+            val originalThere = mutableTabs.value.tab(id) != null
+            val copyThere = mutableTabs.value.tab(copyId) != null
+            if (originalThere && copyThere) {
+                runCatching { rollbackMove(id, copyId, sourceProfileId) }
+                message = UiMessage("Couldn't move this tab to ${destination.name}")
+            } else if (copyThere) {
+                // The original already closed; the proven copy is live — land on it.
+                runCatching { select(copyId) }
+                message = UiMessage("Moved to ${destination.name}")
+                return true
+            } else {
+                message = UiMessage("Couldn't move this tab to ${destination.name}")
+            }
             return false
         }
-
-        // If the original is showing in a pane, the copy takes its place there
-        // so the split survives the move, now browsing in the destination profile.
-        splitState?.paneOf(id)?.let { pane ->
-            mutableTabs.update { it.copy(split = it.split?.withTab(pane, copyId)) }
-        }
-
-        // The copy is live in the destination profile; only now close the original.
-        closeTab(id, announce = false)
-        savedStates.remove(id)
-        files.forgetTab(id)
-        if (mutableTabs.value.activeProfileId != profileId) {
-            container.updateSettings { it.copy(activeProfileId = profileId) }
-            mutableTabs.update { it.copy(activeProfileId = profileId) }
-        }
-        select(copyId)
-        message = UiMessage("Moved to ${destination.name}")
-        return true
     }
 
     /** Undoes a failed move: drops the copy and puts selection and profile back on the original. */
@@ -1140,11 +1186,14 @@ class BrowserViewModel @Inject constructor(
         val session = sessions.remove(tabId) ?: return
         if (keepState) {
             val tab = mutableTabs.value.tab(tabId)
-            if (tab != null) session.saveState()?.let { savedStates[tabId] = tab.url to it }
+            // A state save that fails loses only the saved scroll/form state,
+            // never the tab operations (close, move) driving through here.
+            if (tab != null) runCatching { session.saveState() }
+                .getOrNull()?.let { savedStates[tabId] = tab.url to it }
         }
         invalidateWalletSession(session)
         forget(session)
-        session.destroy()
+        runCatching { session.destroy() }
     }
 
     private fun forget(session: EngineSession) {
