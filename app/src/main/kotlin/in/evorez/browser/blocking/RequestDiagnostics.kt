@@ -1,6 +1,7 @@
 package `in`.evorez.browser.blocking
 
 import android.content.Context
+import androidx.core.content.edit
 import java.io.File
 import java.util.ArrayDeque
 
@@ -32,8 +33,9 @@ object RequestDiagnostics {
 
     fun setEnabled(context: Context, on: Boolean) {
         enabled = on
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-            .putBoolean(KEY_ENABLED, on).apply()
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit {
+            putBoolean(KEY_ENABLED, on)
+        }
     }
 
     fun record(
