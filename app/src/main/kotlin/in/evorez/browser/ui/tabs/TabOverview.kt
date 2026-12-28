@@ -431,8 +431,15 @@ fun TabOverview(forPane: String? = null) {
                                                             val top = gridRoot.value.y + info.viewportStartOffset
                                                             val bottom = gridRoot.value.y + info.viewportEndOffset
                                                             when {
-                                                                pointer.y < top + 90f -> scope.container.scope.launch { grid.animateScrollBy(-16f) }
-                                                                pointer.y > bottom - 90f -> scope.container.scope.launch { grid.animateScrollBy(16f) }
+                                                                pointer.y < top + 90f -> scope.container.scope.launch {
+                                                                    val first = grid.layoutInfo.visibleItemsInfo.firstOrNull()?.index ?: return@launch
+                                                                    if (first > 0) grid.scrollToItem(first - 1)
+                                                                }
+                                                                pointer.y > bottom - 90f -> scope.container.scope.launch {
+                                                                    val items = grid.layoutInfo
+                                                                    val last = items.visibleItemsInfo.lastOrNull()?.index ?: return@launch
+                                                                    if (last < items.totalItemsCount - 1) grid.scrollToItem(last + 1)
+                                                                }
                                                             }
                                                         },
                                                         onReorder = { commitReorder(entry.tab.id, it) },
@@ -503,8 +510,15 @@ fun TabOverview(forPane: String? = null) {
                                                             val top = listRoot.value.y + info.viewportStartOffset
                                                             val bottom = listRoot.value.y + info.viewportEndOffset
                                                             when {
-                                                                pointer.y < top + 90f -> scope.container.scope.launch { state.animateScrollBy(-16f) }
-                                                                pointer.y > bottom - 90f -> scope.container.scope.launch { state.animateScrollBy(16f) }
+                                                                pointer.y < top + 90f -> scope.container.scope.launch {
+                                                                    val first = state.layoutInfo.visibleItemsInfo.firstOrNull()?.index ?: return@launch
+                                                                    if (first > 0) state.scrollToItem(first - 1)
+                                                                }
+                                                                pointer.y > bottom - 90f -> scope.container.scope.launch {
+                                                                    val items = state.layoutInfo
+                                                                    val last = items.visibleItemsInfo.lastOrNull()?.index ?: return@launch
+                                                                    if (last < items.totalItemsCount - 1) state.scrollToItem(last + 1)
+                                                                }
                                                             }
                                                         },
                                                         onReorder = { commitReorder(entry.tab.id, it) },
