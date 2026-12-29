@@ -17,8 +17,10 @@
    every nested Settings screen, incl. rapid repeated back.
 3. FIX-05: two live pages in split, alternate touches/scrolls, video in one
    pane while scrolling the other.
-4. FIX-09/06: create group, add tabs, drag between groups, restart app,
-   confirm groups/tabs intact.
+4. FIX-09/06: create group ("Work"), add tabs (menu + drag across),
+   collapse/expand via header tap, long-press-drag a header to reorder
+   (LIST), rename/recolor via Edit, Close group → confirm → Undo restores
+   the group intact; restart app, confirm groups/tabs/collapsed intact.
 5. FIX-07: download a large file (note speed + connections), pause/resume,
    kill app mid-download, resume; Wi-Fi-only toggle on mobile data.
 6. FIX-02/11: start download on a page → Island shows; open Downloads →
