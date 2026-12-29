@@ -19,7 +19,14 @@ data class Tab(
 )
 
 @Serializable
-data class TabGroup(val id: String, val name: String, val colorIndex: Int = 0, val isPrivate: Boolean = false)
+data class TabGroup(
+    val id: String,
+    val name: String,
+    val colorIndex: Int = 0,
+    val isPrivate: Boolean = false,
+    /** Collapsed groups render only their header in the overview (FIX-06). */
+    val collapsed: Boolean = false,
+)
 
 @Serializable
 data class ClosedTab(val tab: Tab, val index: Int, val closedAt: Long)
@@ -38,6 +45,12 @@ data class TabsState(
     val recentlyClosed: List<ClosedTab> = emptyList(),
     /** The last destructive batch, for one-step undo. Never persisted for private tabs. */
     val undoStack: List<ClosedTab> = emptyList(),
+    /**
+     * Group definitions pruned by the last close (FIX-06): undoing a group
+     * close restores the tabs INTO their group instead of stripping groupId.
+     * Cleared together with [undoStack].
+     */
+    val closedGroups: List<TabGroup> = emptyList(),
     /** The profile whose normal tabs are shown; private tabs are shown in private mode. */
     val activeProfileId: String = "",
     /** The split browser, when two panes are open; null in the usual single pane. */

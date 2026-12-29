@@ -54,4 +54,43 @@ class TabEntriesTest {
         val keys = result.map { if (it is Entry.Header) "g" + it.group.id else it.tab.id }
         assertEquals(keys.size, keys.toSet().size)
     }
+    @Test
+    fun collapsedGroupShowsOnlyItsHeader() {
+        val group = TabGroup("g", "Work", collapsed = true)
+        val tabs = listOf(tab("a"), tab("b", "g"), tab("c", "g"), tab("d"))
+        val state = TabsState(tabs = tabs, groups = listOf(group))
+        val result = entries(tabs, state)
+        assertEquals(1, result.count { it is Entry.Header })
+        assertEquals(2, result.filterIsInstance<Entry.Header>().single().count)
+        assertEquals(listOf("a", "d"), result.filterIsInstance<Entry.Item>().map { it.tab.id })
+    }
+
+    @Test
+    fun collapsedGroupStillSearchableWhenCollapseNotHonored() {
+        val group = TabGroup("g", "Work", collapsed = true)
+        val tabs = listOf(tab("a"), tab("b", "g"))
+        val state = TabsState(tabs = tabs, groups = listOf(group))
+        val result = entries(tabs, state, honorCollapse = false)
+        assertEquals(listOf("a", "b"), result.filterIsInstance<Entry.Item>().map { it.tab.id })
+    }
+
+    @Test
+    fun blockIndexAndTargetFollowEntriesOrder() {
+        val g1 = TabGroup("g1", "One")
+        val g2 = TabGroup("g2", "Two")
+        val tabs = listOf(tab("p"), tab("a", "g1"), tab("b", "g1"), tab("c"), tab("d", "g2"))
+        val state = TabsState(tabs = tabs, groups = listOf(g1, g2))
+        val result = entries(tabs, state)
+        // Blocks: p(0) | g1(1) | c(2) | g2(3)
+        assertEquals(1, groupBlockIndex(result, "g1"))
+        assertEquals(3, groupBlockIndex(result, "g2"))
+        assertEquals(-1, groupBlockIndex(result, "missing"))
+        // Dropping g1 below the last entry targets post-removal index 3 (the end).
+        assertEquals(3, groupBlockTarget(result, result.size, "g1"))
+        // Dropping g1 at the very top targets 0.
+        assertEquals(0, groupBlockTarget(result, 0, "g1"))
+        // Dropping g2 right after p (entry index of g1 header is 1) targets 1.
+        assertEquals(1, groupBlockTarget(result, 1, "g2"))
+    }
+
 }

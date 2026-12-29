@@ -20,5 +20,9 @@ object ProfileTabs {
         tabs = state.tabs.filterNot { it.profileId == profileId && !it.isPrivate },
         recentlyClosed = state.recentlyClosed.filterNot { it.tab.profileId == profileId },
         undoStack = state.undoStack.filterNot { it.tab.profileId == profileId },
+        // Closed-group definitions belong to the profile of their (now gone) tabs.
+        closedGroups = state.closedGroups.filterNot { closed ->
+            state.tabs.any { it.profileId == profileId && !it.isPrivate && it.groupId == closed.id }
+        },
     )
 }

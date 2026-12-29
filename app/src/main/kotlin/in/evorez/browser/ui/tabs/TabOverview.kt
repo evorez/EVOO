@@ -152,15 +152,53 @@ internal sealed interface Entry {
  * any present or future path, or restored legacy state) must still emit a
  * single header — two headers shared one Lazy key and crashed the overview.
  */
-internal fun entries(tabs: List<Tab>, state: TabsState): List<Entry> = buildList {
+internal fun entries(tabs: List<Tab>, state: TabsState, honorCollapse: Boolean = true): List<Entry> = buildList {
     val emitted = mutableSetOf<String>()
     for (tab in tabs) {
         val group = state.groups.firstOrNull { it.id == tab.groupId }
         if (group != null && emitted.add(group.id)) {
             add(Entry.Header(group, tabs.count { it.groupId == group.id }))
         }
-        add(Entry.Item(tab))
+        // FIX-06: a collapsed group contributes only its header (the count in
+        // it stays accurate). Search passes honorCollapse = false so matches
+        // inside collapsed groups still show.
+        if (group == null || !honorCollapse || !group.collapsed) add(Entry.Item(tab))
     }
+}
+
+/**
+ * Block ordinal of [groupId]'s header within [entries]: one block per group
+ * header and per ungrouped item (FIX-06 group reorder, dialog moves).
+ * Returns -1 when the header is absent.
+ */
+internal fun groupBlockIndex(entries: List<Entry>, groupId: String): Int {
+    var block = -1
+    for (entry in entries) {
+        when (entry) {
+            is Entry.Header -> {
+                block++
+                if (entry.group.id == groupId) return block
+            }
+            is Entry.Item -> if (entry.tab.groupId == null) block++
+        }
+    }
+    return -1
+}
+
+/**
+ * Post-removal block index for dropping [draggedGroupId]'s block at
+ * [dropEntryIndex] (FIX-06 header drag): counts block starts before the drop
+ * entry, excluding the dragged group's own header.
+ */
+internal fun groupBlockTarget(entries: List<Entry>, dropEntryIndex: Int, draggedGroupId: String): Int {
+    var blocks = 0
+    for (i in 0 until dropEntryIndex.coerceIn(0, entries.size)) {
+        when (val entry = entries[i]) {
+            is Entry.Header -> if (entry.group.id != draggedGroupId) blocks++
+            is Entry.Item -> if (entry.tab.groupId == null) blocks++
+        }
+    }
+    return blocks
 }
 
 /** Chip key for the Private segment of the profile selector (drop target). */
@@ -180,6 +218,15 @@ private class TabDragHolder {
     var hoveredChip by mutableStateOf<String?>(null)
     /** Screen-space bounds of each profile chip, recorded while composed. */
     val chipBounds = mutableStateMapOf<String, Rect>()
+    // FIX-06 group drag + tab-drag group highlight.
+    var draggedGroupId by mutableStateOf<String?>(null)
+    var groupTotalDrag by mutableStateOf(Offset.Zero)
+    var groupStartLocal by mutableStateOf(Offset.Zero)
+    var groupStartRoot by mutableStateOf(Offset.Zero)
+    var groupStartRect by mutableStateOf<Rect?>(null)
+    var hoveredGroupId by mutableStateOf<String?>(null)
+    /** Root-space bounds of each group header, recorded while composed. */
+    val headerRects = mutableStateMapOf<String, Rect>()
 }
 
 /**
@@ -224,6 +271,7 @@ private fun Modifier.tabDragOrder(
                     holder.startRoot = itemRoot
                     holder.startRect = draggedRectNow()
                     holder.hoveredChip = null
+                    holder.hoveredGroupId = null
                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                 },
                 onDrag = { change, amount ->
@@ -235,6 +283,11 @@ private fun Modifier.tabDragOrder(
                         holder.hoveredChip = chip
                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     }
+                    val group = holder.headerRects.entries.firstOrNull { (_, bounds) -> pointerRoot in bounds }?.key
+                    if (group != holder.hoveredGroupId) {
+                        holder.hoveredGroupId = group
+                        if (group != null) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    }
                     autoScrollNow(pointerRoot)
                 },
                 onDragEnd = {
@@ -244,6 +297,7 @@ private fun Modifier.tabDragOrder(
                     holder.draggedId = null
                     holder.totalDrag = Offset.Zero
                     holder.hoveredChip = null
+                    holder.hoveredGroupId = null
                     when {
                         chip != null -> dropNow(chip)
                         total.getDistance() < viewConfiguration.touchSlop -> longPressNow()
@@ -257,6 +311,69 @@ private fun Modifier.tabDragOrder(
                     holder.draggedId = null
                     holder.totalDrag = Offset.Zero
                     holder.hoveredChip = null
+                    holder.hoveredGroupId = null
+                },
+            )
+        }
+}
+
+/**
+ * Long-press drag for one group header (FIX-06 group reorder, LIST): drag the
+ * header up/down, drop it and the whole block moves. A long-press released
+ * without moving opens the group editor (same contract as tab drag). The
+ * caller supplies the entry index under the drop centre via
+ * [dropEntryIndexProvider], computed from the same layout info the tab drag
+ * uses, so both gestures share one coordinate system.
+ */
+@Composable
+private fun Modifier.groupDragOrder(
+    groupId: String,
+    holder: TabDragHolder,
+    enabled: Boolean,
+    draggedRectProvider: () -> Rect?,
+    dropEntryIndexProvider: (Offset) -> Int,
+    autoScroll: (Offset) -> Unit,
+    onMoveGroup: (dropEntryIndex: Int) -> Unit,
+    onLongPressOnly: () -> Unit,
+): Modifier {
+    val haptics = LocalHapticFeedback.current
+    var itemRoot by remember(groupId) { mutableStateOf(Offset.Zero) }
+    val draggedRectNow by rememberUpdatedState(draggedRectProvider)
+    val dropIndexNow by rememberUpdatedState(dropEntryIndexProvider)
+    val autoScrollNow by rememberUpdatedState(autoScroll)
+    val moveNow by rememberUpdatedState(onMoveGroup)
+    val longPressNow by rememberUpdatedState(onLongPressOnly)
+    if (!enabled) return this
+    return this
+        .onGloballyPositioned { itemRoot = it.positionInRoot() }
+        .pointerInput(groupId) {
+            detectDragGesturesAfterLongPress(
+                onDragStart = { local ->
+                    holder.draggedGroupId = groupId
+                    holder.groupTotalDrag = Offset.Zero
+                    holder.groupStartLocal = local
+                    holder.groupStartRoot = itemRoot
+                    holder.groupStartRect = draggedRectNow()
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                },
+                onDrag = { change, amount ->
+                    change.consume()
+                    holder.groupTotalDrag += amount
+                    autoScrollNow(holder.groupStartRoot + holder.groupStartLocal + holder.groupTotalDrag)
+                },
+                onDragEnd = {
+                    val total = holder.groupTotalDrag
+                    val start = holder.groupStartRect
+                    holder.draggedGroupId = null
+                    holder.groupTotalDrag = Offset.Zero
+                    when {
+                        total.getDistance() < viewConfiguration.touchSlop -> longPressNow()
+                        start != null -> moveNow(dropIndexNow(start.center + total))
+                    }
+                },
+                onDragCancel = {
+                    holder.draggedGroupId = null
+                    holder.groupTotalDrag = Offset.Zero
                 },
             )
         }
@@ -304,16 +421,40 @@ fun TabOverview(forPane: String? = null) {
     val listRoot = remember { mutableStateOf(Offset.Zero) }
     val gridRoot = remember { mutableStateOf(Offset.Zero) }
 
-    /** Commits a drag reorder: [targetAmongOthers] counts the other visible tabs before the drop point. */
+    /**
+     * Commits a tab drag drop (FIX-06): [targetAmongOthers] counts the shown
+     * (expanded) tabs before the drop point. The tab also takes the group of
+     * the tab below the drop point (or above it at the very end), so dragging
+     * across groups joins the new group and dragging out to ungrouped tabs
+     * ungroups — atomically, via [TabReducer.place]. Dropping back between
+     * the same neighbours is a no-op and keeps the current group.
+     */
     fun commitReorder(tabId: String, targetAmongOthers: Int) {
         val tabNow = tabs.tab(tabId) ?: return
-        val current = tabs.visibleTabs.indexOfFirst { it.id == tabId }
-        if (current < 0 || targetAmongOthers == current) return
-        val others = tabs.visibleTabs.filter { it.id != tabId }
-        val mode = tabs.tabsOf(tabNow.isPrivate).filter { it.id != tabId }
+        val shown = entries(visible, tabs, honorCollapse = query.isBlank())
+            .filterIsInstance<Entry.Item>().map { it.tab }
+        val currentAt = shown.indexOfFirst { it.id == tabId }
+        val others = shown.filter { it.id != tabId }
         val next = others.getOrNull(targetAmongOthers)
-        val insertAt = if (next == null) mode.size else mode.indexOfFirst { it.id == next.id }.coerceAtLeast(0)
-        vm.moveTab(tabId, insertAt)
+        val prev = others.getOrNull(targetAmongOthers - 1)
+        if (currentAt >= 0 && next?.id == shown.getOrNull(currentAt + 1)?.id &&
+            prev?.id == shown.getOrNull(currentAt - 1)?.id
+        ) return
+        vm.placeTab(tabId, beforeId = next?.id, groupId = next?.groupId ?: prev?.groupId)
+    }
+
+    /** Commits a group-header drag (FIX-06): [dropEntryIndex] is in entries coordinates. */
+    fun commitGroupDrag(groupId: String, dropEntryIndex: Int) {
+        val current = entries(visible, tabs, honorCollapse = query.isBlank())
+        val target = groupBlockTarget(current, dropEntryIndex, groupId)
+        if (target != groupBlockIndex(current, groupId)) vm.moveGroup(groupId, target)
+    }
+
+    /** Dialog move earlier/later (FIX-06): block index ±1 (post-removal semantics). */
+    fun moveGroupBy(groupId: String, delta: Int) {
+        val current = entries(visible, tabs, honorCollapse = query.isBlank())
+        val index = groupBlockIndex(current, groupId)
+        if (index >= 0) vm.moveGroup(groupId, index + delta)
     }
 
     /** Commits a drop on a profile chip (or the Private segment). */
@@ -359,7 +500,7 @@ fun TabOverview(forPane: String? = null) {
                         Modifier.align(Alignment.Center).padding(bottom = below),
                     )
                 } else {
-                    val list = entries(visible, tabs)
+                    val list = entries(visible, tabs, honorCollapse = query.isBlank())
                     when (settings.tabOverviewStyle) {
                         TabOverviewStyle.GRID -> {
                             val selectedIndex = list.indexOfFirst { it is Entry.Item && it.tab.id == tabs.selectedId }
@@ -382,7 +523,17 @@ fun TabOverview(forPane: String? = null) {
                                     span = { entry -> if (entry is Entry.Header) GridItemSpan(maxLineSpan) else GridItemSpan(1) },
                                 ) { entry ->
                                     when (entry) {
-                                        is Entry.Header -> GroupHeader(entry) { editingGroup = entry.group }
+                                        is Entry.Header -> GroupHeader(
+                                            entry,
+                                            modifier = Modifier.animateItem().onGloballyPositioned { coords ->
+                                                dragHolder.headerRects[entry.group.id] = Rect(
+                                                    coords.positionInRoot(),
+                                                    Size(coords.size.width.toFloat(), coords.size.height.toFloat()),
+                                                )
+                                            },
+                                            highlighted = dragHolder.hoveredGroupId == entry.group.id,
+                                            onToggleCollapse = { vm.setGroupCollapsed(entry.group.id, !entry.group.collapsed) },
+                                        ) { editingGroup = entry.group }
                                         is Entry.Item -> {
                                             val dragging = dragHolder.draggedId == entry.tab.id
                                             TabCard(
@@ -466,7 +617,65 @@ fun TabOverview(forPane: String? = null) {
                             ) {
                                 itemsIndexed(list, key = { _, entry -> if (entry is Entry.Header) "g" + entry.group.id else (entry as Entry.Item).tab.id }) { i, entry ->
                                     when (entry) {
-                                        is Entry.Header -> GroupHeader(entry, Modifier.padding(horizontal = 16.dp).padding(top = 8.dp)) { editingGroup = entry.group }
+                                        is Entry.Header -> {
+                                            val draggingGroup = dragHolder.draggedGroupId == entry.group.id
+                                            GroupHeader(
+                                                entry,
+                                                modifier = Modifier.animateItem()
+                                                    .padding(horizontal = 16.dp).padding(top = 8.dp)
+                                                    .onGloballyPositioned { coords ->
+                                                        dragHolder.headerRects[entry.group.id] = Rect(
+                                                            coords.positionInRoot(),
+                                                            Size(coords.size.width.toFloat(), coords.size.height.toFloat()),
+                                                        )
+                                                    }
+                                                    .zIndex(if (draggingGroup) 1f else 0f)
+                                                    .graphicsLayer { if (draggingGroup) translationY = dragHolder.groupTotalDrag.y }
+                                                    .groupDragOrder(
+                                                        groupId = entry.group.id,
+                                                        holder = dragHolder,
+                                                        enabled = dragEnabled,
+                                                        draggedRectProvider = {
+                                                            val root = listRoot.value
+                                                            state.layoutInfo.visibleItemsInfo.firstOrNull { it.key == "g" + entry.group.id }?.let {
+                                                                Rect(Offset(root.x, root.y + it.offset), Size(1f, it.size.toFloat()))
+                                                            }
+                                                        },
+                                                        dropEntryIndexProvider = { center ->
+                                                            val info = state.layoutInfo
+                                                            val items = info.visibleItemsInfo
+                                                            val rootY = listRoot.value.y
+                                                            items.firstOrNull {
+                                                                val top = rootY + it.offset
+                                                                center.y >= top && center.y < top + it.size
+                                                            }?.index
+                                                                ?: if (items.isEmpty()) 0
+                                                                else if (center.y < rootY + items.first().offset) items.first().index
+                                                                else items.last().index + 1
+                                                        },
+                                                        autoScroll = { pointer ->
+                                                            val info = state.layoutInfo
+                                                            val top = listRoot.value.y + info.viewportStartOffset
+                                                            val bottom = listRoot.value.y + info.viewportEndOffset
+                                                            when {
+                                                                pointer.y < top + 90f -> scope.container.scope.launch {
+                                                                    val first = state.layoutInfo.visibleItemsInfo.firstOrNull()?.index ?: return@launch
+                                                                    if (first > 0) state.scrollToItem(first - 1)
+                                                                }
+                                                                pointer.y > bottom - 90f -> scope.container.scope.launch {
+                                                                    val items = state.layoutInfo
+                                                                    val last = items.visibleItemsInfo.lastOrNull()?.index ?: return@launch
+                                                                    if (last < items.totalItemsCount - 1) state.scrollToItem(last + 1)
+                                                                }
+                                                            }
+                                                        },
+                                                        onMoveGroup = { commitGroupDrag(entry.group.id, it) },
+                                                        onLongPressOnly = { editingGroup = entry.group },
+                                                    ),
+                                                highlighted = dragHolder.hoveredGroupId == entry.group.id,
+                                                onToggleCollapse = { vm.setGroupCollapsed(entry.group.id, !entry.group.collapsed) },
+                                            ) { editingGroup = entry.group }
+                                        }
                                         is Entry.Item -> {
                                             val dragging = dragHolder.draggedId == entry.tab.id
                                             TabRow(
@@ -623,7 +832,14 @@ fun TabOverview(forPane: String? = null) {
         OverflowSheet(tabs, onRecentlyClosed = { recentlyClosed = true }, onDismiss = { overflow = false })
     }
     if (recentlyClosed) RecentlyClosedSheet(tabs) { recentlyClosed = false }
-    editingGroup?.let { group -> GroupDialog(group) { editingGroup = null } }
+    editingGroup?.let { group ->
+        GroupDialog(
+            group,
+            memberCount = tabs.tabs.count { it.groupId == group.id },
+            onMoveEarlier = { moveGroupBy(group.id, -1) },
+            onMoveLater = { moveGroupBy(group.id, 1) },
+        ) { editingGroup = null }
+    }
 }
 
 /** The tab overview's profile selector: Private first, then every profile by
@@ -713,15 +929,39 @@ private fun groupColor(state: TabsState, tab: Tab): Color? =
     state.groups.firstOrNull { it.id == tab.groupId }?.let { GroupColors[it.colorIndex.mod(GroupColors.size)] }
 
 @Composable
-private fun GroupHeader(entry: Entry.Header, modifier: Modifier = Modifier, onEdit: () -> Unit) {
-    Row(modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(10.dp).clip(CircleShape).background(GroupColors[entry.group.colorIndex.mod(GroupColors.size)]))
+private fun GroupHeader(
+    entry: Entry.Header,
+    modifier: Modifier = Modifier,
+    highlighted: Boolean = false,
+    onToggleCollapse: () -> Unit,
+    onEdit: () -> Unit,
+) {
+    val group = entry.group
+    Row(
+        modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .background(if (highlighted) Evo.colors.fill else Color.Transparent)
+            .clickable(role = Role.Button) { onToggleCollapse() }
+            .padding(horizontal = 4.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(10.dp).clip(CircleShape).background(GroupColors[group.colorIndex.mod(GroupColors.size)]))
         Spacer(Modifier.width(8.dp))
         Text(
-            "${entry.group.name} · ${entry.count}", style = Evo.type.headline, color = Evo.colors.text,
-            modifier = Modifier.weight(1f).semantics { heading() },
+            "${group.name} · ${entry.count}", style = Evo.type.headline, color = Evo.colors.text,
+            modifier = Modifier.weight(1f).semantics {
+                heading()
+                contentDescription = "${group.name}, ${entry.count} tabs, ${if (group.collapsed) "collapsed" else "expanded"}"
+            },
         )
-        EvoIconButton(Glyphs.Edit, "Edit group ${entry.group.name}", onEdit, iconSize = 16.dp)
+        EvoIconButton(
+            if (group.collapsed) Glyphs.Forward else Glyphs.Down,
+            if (group.collapsed) "Expand ${group.name}" else "Collapse ${group.name}",
+            onToggleCollapse,
+            iconSize = 16.dp,
+        )
+        EvoIconButton(Glyphs.Edit, "Edit group ${group.name}", onEdit, iconSize = 16.dp)
     }
 }
 
@@ -1069,10 +1309,17 @@ private fun RecentlyClosedSheet(state: TabsState, onDismiss: () -> Unit) {
 }
 
 @Composable
-private fun GroupDialog(group: TabGroup, onDismiss: () -> Unit) {
+private fun GroupDialog(
+    group: TabGroup,
+    memberCount: Int = 0,
+    onMoveEarlier: () -> Unit = {},
+    onMoveLater: () -> Unit = {},
+    onDismiss: () -> Unit,
+) {
     val vm = app.vm
     var name by remember(group.id) { mutableStateOf(group.name) }
     var color by remember(group.id) { mutableIntStateOf(group.colorIndex.mod(GroupColors.size)) }
+    var confirmClose by remember(group.id) { mutableStateOf(false) }
     EvoDialog(
         title = "Edit group",
         onDismiss = onDismiss,
@@ -1100,6 +1347,22 @@ private fun GroupDialog(group: TabGroup, onDismiss: () -> Unit) {
             }
         }
         Spacer(Modifier.height(8.dp))
+        EvoButton(if (group.collapsed) "Expand group" else "Collapse group", {
+            vm.setGroupCollapsed(group.id, !group.collapsed)
+            onDismiss()
+        }, emphasis = ButtonEmphasis.PLAIN)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            EvoButton("Move earlier", onMoveEarlier, Modifier.weight(1f), ButtonEmphasis.PLAIN)
+            EvoButton("Move later", onMoveLater, Modifier.weight(1f), ButtonEmphasis.PLAIN)
+        }
+        if (confirmClose) {
+            EvoButton("Close $memberCount tabs in this group?", {
+                vm.closeGroup(group.id)
+                onDismiss()
+            }, emphasis = ButtonEmphasis.DANGER)
+        } else {
+            EvoButton("Close group", { confirmClose = true }, emphasis = ButtonEmphasis.PLAIN)
+        }
         EvoButton("Ungroup tabs", {
             vm.ungroup(group.id)
             onDismiss()

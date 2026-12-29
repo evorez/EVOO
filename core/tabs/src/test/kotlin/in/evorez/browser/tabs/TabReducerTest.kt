@@ -225,4 +225,81 @@ class TabReducerTest {
         }
         s.groups.forEach { assertTrue("group ${it.id} contiguous", contiguous(it.id)) }
     }
+    // FIX-06: complete tab groups.
+
+    @Test fun groupCollapseTogglesAndSurvivesRename() {
+        var s = state("a", "b", "c")
+        s = TabReducer.createGroup(s, TabGroup("g", "Work"), listOf("b", "c"))
+        s = TabReducer.setGroupCollapsed(s, "g", true)
+        assertTrue(s.groups.single().collapsed)
+        s = TabReducer.renameGroup(s, "g", "Job")
+        assertTrue(s.groups.single().collapsed)
+        s = TabReducer.setGroupCollapsed(s, "g", false)
+        assertFalse(s.groups.single().collapsed)
+    }
+
+    @Test fun moveGroupReordersWholeBlockWithoutSplitting() {
+        var s = state("a", "b", "c", "d", "e")
+        s = TabReducer.createGroup(s, TabGroup("g", "Work"), listOf("b", "c"))
+        // Blocks: a | g(b,c) | d | e. Move g to the end (post-removal index 3).
+        s = TabReducer.moveGroup(s, "g", 3)
+        assertEquals(listOf("a", "d", "e", "b", "c"), s.ids())
+        // And back to the front (index 0, no pinned tabs present).
+        s = TabReducer.moveGroup(s, "g", 0)
+        assertEquals(listOf("b", "c", "a", "d", "e"), s.ids())
+    }
+
+    @Test fun moveGroupNeverCrossesPinnedTabs() {
+        var s = state("a", "b", "c", "d")
+        s = TabReducer.setPinned(s, "a", true)
+        s = TabReducer.createGroup(s, TabGroup("g", "Work"), listOf("c"))
+        s = TabReducer.moveGroup(s, "g", 0)
+        assertEquals("a", s.ids().first())
+        assertTrue(s.ids().first() == "a")
+    }
+
+    @Test fun placeMovesTabAcrossGroupsAtomically() {
+        var s = state("a", "b", "c", "d", "e")
+        s = TabReducer.createGroup(s, TabGroup("g1", "One"), listOf("b", "c"))
+        s = TabReducer.createGroup(s, TabGroup("g2", "Two"), listOf("d"))
+        // Drag b onto g2's block (before d): joins g2, leaves g1 with c.
+        s = TabReducer.place(s, "b", "d", "g2")
+        assertEquals("g2", s.tab("b")!!.groupId)
+        assertEquals(listOf("a", "c", "b", "d", "e"), s.ids())
+        // Drag b out to before a (ungrouped area): group cleared.
+        s = TabReducer.place(s, "b", "a", null)
+        assertNull(s.tab("b")!!.groupId)
+        assertEquals("b", s.ids().first())
+        // Drop below last keeps nothing of the old group but lands at the end.
+        s = TabReducer.place(s, "c", null, null)
+        assertEquals("c", s.ids().last())
+        assertNull(s.tab("c")!!.groupId)
+    }
+
+    @Test fun placeRefusesWrongModeGroups() {
+        var s = state("a", "b")
+        s = TabReducer.createGroup(s, TabGroup("g", "Work", isPrivate = false), listOf("a"))
+        // Private group must not capture a normal tab via place.
+        val withPrivate = s.copy(groups = s.groups + TabGroup("gp", "Secret", isPrivate = true))
+        val placed = TabReducer.place(withPrivate, "b", null, "gp")
+        assertNull(placed.tab("b")!!.groupId)
+    }
+
+    @Test fun closeGroupUndoRestoresTabsInsideTheirGroup() {
+        var s = state("a", "b", "c", "d")
+        s = TabReducer.createGroup(s, TabGroup("g", "Work", colorIndex = 3), listOf("b", "c"))
+        s = TabReducer.setGroupCollapsed(s, "g", true)
+        s = TabReducer.closeGroup(s, "g", 100L)
+        assertEquals(listOf("a", "d"), s.ids())
+        assertTrue(s.groups.isEmpty())
+        s = TabReducer.undo(s, 101L)
+        assertEquals(listOf("a", "b", "c", "d"), s.ids())
+        val group = s.groups.single()
+        assertEquals("g", group.id)
+        assertEquals(3, group.colorIndex)
+        assertTrue(group.collapsed)
+        assertEquals("g", s.tab("b")!!.groupId)
+        assertEquals("g", s.tab("c")!!.groupId)
+    }
+
 }

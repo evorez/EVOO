@@ -19,6 +19,8 @@ object SessionCodec {
         groups = state.groups.filterNot { it.isPrivate },
         recentlyClosed = state.recentlyClosed.filterNot { it.tab.isPrivate },
         undoStack = emptyList(),
+        // Pairs with undoStack: a restored process has nothing to undo into.
+        closedGroups = emptyList(),
         // Split view is a live arrangement only; a restored process starts single-pane.
         split = null,
     )

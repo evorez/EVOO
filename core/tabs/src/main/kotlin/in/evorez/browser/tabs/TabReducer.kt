@@ -90,12 +90,19 @@ object TabReducer {
         }
 
         val rememberable = removed.filter { !it.tab.isPrivate && !isBlank(it.tab) }
+        // Groups this close empties are remembered so undo can restore the
+        // tabs into their group, name/color/collapsed included (FIX-06).
+        val touchedGroups = removed.mapNotNull { it.tab.groupId }.toSet()
+        val prunedGroups = state.groups.filter { group ->
+            group.id in touchedGroups && remaining.none { it.groupId == group.id }
+        }
         var next = state.copy(
             tabs = remaining,
             selectedNormalId = nextSelection(state.selectedNormalId, false),
             selectedPrivateId = nextSelection(state.selectedPrivateId, true),
             recentlyClosed = (rememberable.asReversed() + state.recentlyClosed).take(RECENTLY_CLOSED_LIMIT),
             undoStack = removed,
+            closedGroups = prunedGroups,
         )
         if (next.privateMode && next.privateTabs.isEmpty()) next = setMode(next, false)
         return pruneGroups(next)
@@ -107,14 +114,20 @@ object TabReducer {
         val list = state.tabs.toMutableList()
         state.undoStack.sortedBy { it.index }.forEach { list.add(it.index.coerceIn(0, list.size), it.tab) }
         val restoredIds = state.undoStack.map { it.tab.id }.toSet()
-        val groups = state.groups
+        // Groups pruned by this close come back first (FIX-06); a restored tab
+        // whose group is still unknown loses its groupId rather than pointing
+        // at a definition that no longer exists.
+        val knownGroupIds = state.groups.mapTo(HashSet()) { it.id }
+        val groups = state.groups + state.closedGroups.filter { it.id !in knownGroupIds }
         val tabs = contiguousGroups(sortPinnedFirst(list).map { t ->
             if (t.id in restoredIds && t.groupId != null && groups.none { it.id == t.groupId }) t.copy(groupId = null) else t
         })
         var next = state.copy(
             tabs = tabs,
+            groups = groups,
             recentlyClosed = state.recentlyClosed.filterNot { it.tab.id in restoredIds },
             undoStack = emptyList(),
+            closedGroups = emptyList(),
         )
         val last = state.undoStack.maxByOrNull { it.tab.lastActiveAt }?.tab
         if (last != null) next = select(next, last.id, now)
@@ -192,6 +205,81 @@ object TabReducer {
             groups = state.groups.filterNot { it.id == groupId },
         )
 
+    fun setGroupCollapsed(state: TabsState, groupId: String, collapsed: Boolean): TabsState =
+        state.copy(groups = state.groups.map { if (it.id == groupId) it.copy(collapsed = collapsed) else it })
+
+    /** Closes every member of a group (one undoable batch; FIX-06). */
+    fun closeGroup(state: TabsState, groupId: String, now: Long): TabsState {
+        val ids = state.tabs.filter { it.groupId == groupId }.map { it.id }
+        return closeMany(state, ids, now)
+    }
+
+    /**
+     * Places [id] immediately before [beforeId] (or at the end of its mode
+     * list when null) and assigns its group in the same step (FIX-06): this is
+     * what a drag-drop commits, so cross-group moves and drag-out-to-ungroup
+     * land atomically instead of snapping back into the old block. Pinned
+     * tabs never take a group; a group is only accepted within the same mode
+     * and the same profile as its existing members.
+     */
+    fun place(state: TabsState, id: String, beforeId: String?, groupId: String?): TabsState {
+        val tab = state.tab(id) ?: return state
+        val group = state.groups.firstOrNull { it.id == groupId }
+        val groupProfile = group?.let { g -> state.tabs.firstOrNull { it.groupId == g.id }?.profileId }
+        val accepted = group != null && !tab.pinned && group.isPrivate == tab.isPrivate &&
+            (groupProfile == null || groupProfile == tab.profileId)
+        val placed = tab.copy(groupId = if (accepted) group.id else null)
+        val mode = state.tabsOf(tab.isPrivate).filter { it.id != id }.toMutableList()
+        val pinnedCount = mode.count { it.pinned }
+        val rawTarget = when {
+            beforeId == null -> mode.size
+            else -> mode.indexOfFirst { it.id == beforeId }.let { if (it < 0) mode.size else it }
+        }
+        val target = if (placed.pinned) rawTarget.coerceIn(0, pinnedCount) else rawTarget.coerceIn(pinnedCount, mode.size)
+        mode.add(target, placed)
+        val others = state.tabs.filter { it.isPrivate != tab.isPrivate }
+        val tabs = if (tab.isPrivate) others + mode else mode + others
+        return pruneGroups(state.copy(tabs = contiguousGroups(tabs)))
+    }
+
+    /**
+     * Moves a whole group block to [toBlockIndex] within the visible
+     * (mode + profile) tab sequence, where a block is one group or one
+     * ungrouped/pinned tab (FIX-06). The index counts blocks AFTER the group
+     * is lifted out; pinned blocks at the front are never crossed, and tabs
+     * of other modes/profiles keep their relative order.
+     */
+    fun moveGroup(state: TabsState, groupId: String, toBlockIndex: Int): TabsState {
+        val group = state.groups.firstOrNull { it.id == groupId } ?: return state
+        val visible = state.visibleTabs
+        if (visible.none { it.groupId == groupId }) return state
+        val blocks = mutableListOf<MutableList<Tab>>()
+        for (tab in visible) {
+            val gid = tab.groupId
+            if (gid == groupId) {
+                blocks.lastOrNull()?.takeIf { lst -> lst.first().groupId == gid }?.add(tab)
+                    ?: blocks.add(mutableListOf(tab))
+            } else if (gid != null) {
+                // An existing foreign group is one block (contiguous by construction).
+                if (blocks.lastOrNull()?.firstOrNull()?.groupId == gid) blocks.last().add(tab)
+                else blocks.add(mutableListOf(tab))
+            } else {
+                blocks.add(mutableListOf(tab))
+            }
+        }
+        val from = blocks.indexOfFirst { it.firstOrNull()?.groupId == groupId }
+        if (from < 0) return state
+        val block = blocks.removeAt(from)
+        val pinnedBlocks = blocks.takeWhile { it.size == 1 && it[0].pinned }.size
+        val toIndex = toBlockIndex.coerceIn(pinnedBlocks, blocks.size)
+        blocks.add(toIndex, block)
+        val reordered = blocks.flatten()
+        val visibleIds = visible.mapTo(HashSet()) { it.id }
+        val queue = ArrayDeque(reordered)
+        val tabs = state.tabs.map { if (it.id in visibleIds) queue.removeFirst() else it }
+        return state.copy(tabs = contiguousGroups(tabs))
+    }
+
     fun update(state: TabsState, id: String, url: String? = null, title: String? = null): TabsState {
         val tabs = state.tabs.map { t ->
             if (t.id == id) t.copy(url = url ?: t.url, title = title ?: t.title) else t
@@ -216,7 +304,8 @@ object TabReducer {
         return closeMany(state, victims, now)
     }
 
-    fun clearRecentlyClosed(state: TabsState): TabsState = state.copy(recentlyClosed = emptyList(), undoStack = emptyList())
+    fun clearRecentlyClosed(state: TabsState): TabsState =
+        state.copy(recentlyClosed = emptyList(), undoStack = emptyList(), closedGroups = emptyList())
 
     private fun isBlank(tab: Tab) = tab.url.isEmpty() || tab.url == "evo://newtab" || tab.url == "about:blank"
 

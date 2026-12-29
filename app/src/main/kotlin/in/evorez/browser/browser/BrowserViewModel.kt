@@ -988,6 +988,16 @@ class BrowserViewModel @Inject constructor(
         offerUndo(if (private) "Private tabs closed" else "All tabs closed")
     }
 
+    /** Closes a whole group as one undoable batch (FIX-06). */
+    fun closeGroup(groupId: String) {
+        val members = mutableTabs.value.tabs.filter { it.groupId == groupId }
+        if (members.isEmpty()) return
+        if (splitState?.let { split -> members.any { split.contains(it.id) } } == true) exitSplit()
+        members.forEach { release(it.id, keepState = true) }
+        applyClose { TabReducer.closeGroup(it, groupId, System.currentTimeMillis()) }
+        offerUndo("Group closed")
+    }
+
     private fun offerUndo(text: String) {
         message = UiMessage(text, "Undo", undoesClose = true, action = ::undoClose)
     }
@@ -1146,6 +1156,13 @@ class BrowserViewModel @Inject constructor(
     }
 
     fun setGroup(tabId: String, groupId: String?) = mutableTabs.update { TabReducer.setGroup(it, tabId, groupId) }
+    fun setGroupCollapsed(groupId: String, collapsed: Boolean) =
+        mutableTabs.update { TabReducer.setGroupCollapsed(it, groupId, collapsed) }
+    fun moveGroup(groupId: String, toBlockIndex: Int) =
+        mutableTabs.update { TabReducer.moveGroup(it, groupId, toBlockIndex) }
+    /** One-shot drag commit: position + group assignment (FIX-06). */
+    fun placeTab(tabId: String, beforeId: String?, groupId: String?) =
+        mutableTabs.update { TabReducer.place(it, tabId, beforeId, groupId) }
     fun renameGroup(groupId: String, name: String) = mutableTabs.update { TabReducer.renameGroup(it, groupId, name) }
     fun recolorGroup(groupId: String, colorIndex: Int) = mutableTabs.update { TabReducer.recolorGroup(it, groupId, colorIndex) }
     fun ungroup(groupId: String) = mutableTabs.update { TabReducer.ungroup(it, groupId) }
