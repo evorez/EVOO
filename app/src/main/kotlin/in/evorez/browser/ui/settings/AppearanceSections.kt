@@ -678,13 +678,13 @@ internal fun GestureSettings(settings: BrowserSettings, update: Update) {
     ChoiceRow("Free up tabs you haven't looked at for", IDLE_CHOICES, settings.suspendAfterMinutes, ::idleText) { minutes ->
         update { it.copy(suspendAfterMinutes = minutes) }
     }
-    Note("Their pages leave memory and load again when you return. Pinned tabs and tabs playing something stay.")
+    Note("Their pages leave memory and load again when you return. Pinned tabs, tabs playing something and tabs saving a file stay in memory.")
 }
 
-private val IDLE_CHOICES = listOf(1, 5, 15, 30, 60, 0)
+private val IDLE_CHOICES = listOf(5, 15, 30, 60, 0)
 
 internal fun idleText(minutes: Int) = when (minutes) {
-    0 -> "Never"
+    0 -> "Until memory pressure"
     60 -> "1 hour"
     else -> "$minutes min"
 }

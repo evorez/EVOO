@@ -7,8 +7,8 @@ class SuspensionPolicyTest {
     private val now = 10_000_000L
     private fun live(
         id: String, minutesAgo: Int, selected: Boolean = false, playing: Boolean = false,
-        pinned: Boolean = false, protected: Boolean = false,
-    ) = LiveSession(id, now - minutesAgo * 60_000L, selected, playing, pinned, protected)
+        pinned: Boolean = false, protected: Boolean = false, downloading: Boolean = false,
+    ) = LiveSession(id, now - minutesAgo * 60_000L, selected, playing, pinned, protected, downloading)
 
     @Test
     fun onlyForgottenTabsGiveUpTheirPage() {
@@ -90,4 +90,38 @@ class SuspensionPolicyTest {
         assertEquals(listOf("b"), live.map { it.id })
         assertEquals(false, live[0].selected)
     }
+    // FIX-14: a tab mid-read for a download is never suspended under it.
+    @Test
+    fun idleKeepsDownloadingTabs() {
+        val tabs = listOf(
+            live("saving", 600, downloading = true),
+            live("forgotten", 600),
+        )
+        assertEquals(listOf("forgotten"), SuspensionPolicy.idle(tabs, now, minutes = 5))
+    }
+
+    @Test
+    fun excessCapKeepsDownloadingTabs() {
+        val tabs = listOf(
+            live("saving", 600, downloading = true),
+            live("clickbait", 600),
+            live("also-old", 900),
+        )
+        // Cap of 1: both disposable tabs go, the downloading one stays.
+        assertEquals(setOf("clickbait", "also-old"), SuspensionPolicy.toSuspend(tabs, maxLive = 1).toSet())
+    }
+
+    @Test
+    fun liveSessionsFlagsDownloadingTabs() {
+        val state = TabsState(
+            tabs = listOf(Tab("a", "https://a.example"), Tab("b", "https://b.example")),
+            selectedNormalId = "a",
+        )
+        val live = SuspensionPolicy.liveSessions(
+            state, listOf("a", "b"), emptyMap(), { false }, downloadingById = { it == "b" },
+        )
+        assertEquals(false, live.first { it.id == "a" }.downloading)
+        assertEquals(true, live.first { it.id == "b" }.downloading)
+    }
+
 }

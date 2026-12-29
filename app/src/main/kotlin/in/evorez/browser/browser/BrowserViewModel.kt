@@ -560,7 +560,7 @@ class BrowserViewModel @Inject constructor(
 
     fun onTrimMemory() {
         val protectedIds = splitTabIds()
-        sessions.keys.filter { it != mutableTabs.value.selectedId && it !in protectedIds }
+        sessions.keys.filter { it != mutableTabs.value.selectedId && it !in protectedIds && it !in blobReadTabs }
             .filter { sessions[it]?.state?.value?.media?.playing != true }
             .forEach { release(it, keepState = true) }
     }
@@ -694,6 +694,10 @@ class BrowserViewModel @Inject constructor(
      * allowed). The one rule both panes live by: visible means running,
      * focused or not — so touching one pane can never freeze the other.
      */
+    /** FIX-14: tabs whose page is being read for a blob download right now;
+     *  their sessions are never suspended mid-read. */
+    private val blobReadTabs = mutableSetOf<String>()
+
     private fun applySessionVisibility() {
         val visible = splitState?.visibleTabIds(mutableTabs.value.selectedId)
             ?: mutableTabs.value.selectedId?.let { setOf(it) } ?: emptySet()
@@ -1218,6 +1222,7 @@ class BrowserViewModel @Inject constructor(
     }
 
     private fun release(tabId: String, keepState: Boolean) {
+        blobReadTabs.remove(tabId)
         val session = sessions.remove(tabId) ?: return
         if (keepState) {
             val tab = mutableTabs.value.tab(tabId)
@@ -1268,9 +1273,13 @@ class BrowserViewModel @Inject constructor(
     private fun liveSessions(): List<LiveSession> =
         SuspensionPolicy.liveSessions(mutableTabs.value, sessions.keys, leftAt, { id ->
             sessions[id]?.state?.value?.media?.playing == true
-        }, splitTabIds())
+        }, splitTabIds(), downloadingById = { id -> id in blobReadTabs })
 
     private fun suspendExcess() {
+        // Retention "until memory pressure" (FIX-14): no automatic cap —
+        // sessions live until Android actually pressures the process
+        // (onTrimMemory above still releases, state saved).
+        if (settings.suspendAfterMinutes == 0) return
         SuspensionPolicy.toSuspend(liveSessions(), SuspensionPolicy.maxLiveSessions(settings.performance))
             .forEach { release(it, keepState = true) }
     }
@@ -1656,6 +1665,7 @@ class BrowserViewModel @Inject constructor(
         val private = session?.profile == ProfileKind.Private
         // Only blob: files need their page to read them; other downloads must outlive the tab.
         val source = session.takeIf { request.url.startsWith("blob:") }
+        source?.let { tabIds[it]?.let { id -> blobReadTabs += id } }
         if (!settings.confirmDownloads && !dangerous) {
             startDownload(source, request, fileName, private)
         } else {
@@ -1665,6 +1675,10 @@ class BrowserViewModel @Inject constructor(
 
     fun answerDownload(prompt: Prompt.Download, fileName: String?) {
         prompts.remove(prompt)
+        if (fileName == null) {
+            prompt.session?.let { tabIds[it]?.let { id -> blobReadTabs.remove(id) } }
+            return
+        }
         if (fileName != null) {
             val safe = FileNames.sanitize(fileName).ifEmpty { prompt.fileName }
             startDownload(prompt.session, prompt.request, safe, prompt.private)
@@ -1708,7 +1722,9 @@ class BrowserViewModel @Inject constructor(
               return 'ok:'+btoa(b);
             }catch(e){return null;}})(${JSONObject.quote(request.url)})
         """.trimIndent()
+        val sourceTabId = tabIds[session]
         session.evaluate(script) { raw ->
+            if (sourceTabId != null) blobReadTabs.remove(sourceTabId)
             val value = raw?.let { runCatching { JSONTokener(it).nextValue() as? String }.getOrNull() }
             when {
                 value == "too-large" -> message = UiMessage("This file is too large to save from the page")

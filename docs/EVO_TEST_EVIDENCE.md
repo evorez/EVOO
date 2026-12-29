@@ -65,7 +65,17 @@ and honest gaps (device-only checks → EVO_PENDING.md).
   `PageContext.cosmeticsUrl`, reset on document start).
 - UI: long-press Reload (address bar + split band) → sheet with
   Hard Reload / Reload. Device check pending (EVO_PENDING.md).
-### FIX-14 (tab lifecycle policy) — TBD
+### FIX-14 (background tabs)
+- `SuspensionPolicyTest` +3: downloading tabs survive idle + excess-cap;
+  liveSessions flags them. Existing protections confirmed: selected,
+  visible split panes, playing media, pinned (idle) already excluded.
+- Retention choices now exactly 5/15/30/60/Until memory pressure; default
+  15 (was an aggressive 5). "Until memory pressure" also lifts the
+  automatic live-session cap; onTrimMemory still releases with state saved.
+- Blob-download reads mark their tab (`blobReadTabs`) from prompt to read
+  completion; HTTP downloads already outlive tabs by design.
+- Unsaved form/scroll state rides the existing saveState-on-release path.
+  Device retention behaviour pending (EVO_PENDING.md).
 ### FIX-01 (PiP) — TBD
 ### FIX-07 (download engine, fake-server suite) — TBD
 ### FIX-02 (island visibility) — TBD

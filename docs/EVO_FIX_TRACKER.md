@@ -203,7 +203,7 @@ results, remaining limitations, commit hash, next action.
 - Commit: — · Next: audit in P1.
 
 ## FIX-14 — Background tab & network persistence (P1)
-- Status: ⬜ Pending
+- Status: 🟡 Implemented but unverified (device pending)
 - Requirement: stop over-aggressive suspension; distinguish focused / visible
   split / background / media / downloading / suspended / discarded; retention
   setting 5m/15m/30m/1h/until-memory-pressure (balanced default); protect

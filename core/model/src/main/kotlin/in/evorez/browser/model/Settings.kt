@@ -245,7 +245,8 @@ data class BrowserSettings(
     // Tabs
     val maxTabs: Int = MAX_TABS,
     /** Background tabs untouched for this many minutes give up their memory; 0 never does. */
-    val suspendAfterMinutes: Int = 5,
+    /** Background-tab retention (FIX-14): 0 keeps sessions until memory pressure. */
+    val suspendAfterMinutes: Int = 15,
     val restoreTabs: Boolean = true,
     val openLinksInBackground: Boolean = false,
     // Home
