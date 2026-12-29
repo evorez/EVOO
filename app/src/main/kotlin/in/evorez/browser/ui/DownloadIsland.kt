@@ -75,11 +75,11 @@ import kotlinx.coroutines.launch
  * motion settings flatten it to near-snaps; a flick dismissal keeps the finger's
  * velocity and may overshoot slightly, the way the gesture earned it.
  */
-@Composable
 /** FIX-02 visibility decision: shown only when active and not covered by Downloads. */
 internal fun downloadIslandVisible(active: Boolean, hiddenByScreen: Boolean): Boolean =
     active && !hiddenByScreen
 
+@Composable
 internal fun DownloadIsland(active: Boolean, modifier: Modifier = Modifier, hiddenByScreen: Boolean = false) {
     val scope = app
     val downloads = scope.container.downloads
