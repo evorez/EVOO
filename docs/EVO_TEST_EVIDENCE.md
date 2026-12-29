@@ -81,7 +81,14 @@ and honest gaps (device-only checks → EVO_PENDING.md).
   source audit (pause-command sources enumerated: PiP toggle, onStop
   suppressed in PiP, MediaCenter transport/noisy only) + suppression
   fix. Device verification explicitly pending (EVO_PENDING.md #1).
-### FIX-07 (download engine, fake-server suite) — TBD
+### FIX-07 (download engine)
+- Unit (CI-pending): SegmentPlanner coverage/collapse/auto, retryDelay
+  bounds, downloadRangeWithRetry (503→206 recovery, deadline stop, 404
+  no-retry) against the loopback TestServer — added in e07179c.
+- Existing downloads tests (resume, Range-ignore restart, redirects,
+  cancellation, truncation) remain the regression net.
+- Compile/device/throughput evidence pending (EVO_PENDING.md). No
+  benchmark numbers claimed anywhere.
 ### FIX-02 (island visibility) — TBD
 ### FIX-11 (source-logo frames) — TBD
 ### FIX-06 (tab groups) — TBD

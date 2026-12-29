@@ -119,18 +119,35 @@ results, remaining limitations, commit hash, next action.
 - Commit: — · Next: after FIX-09.
 
 ## FIX-07 — Advanced high-speed download engine (P2)
-- Status: ⬜ Pending
-- Requirement: connections Auto/1/4/8/16/32 (adaptive default, 32 = ceiling),
-  validated Range/206 handling, per-segment retry with backoff+jitter,
-  real pause/resume with ETag/Last-Modified validation, queue + limits +
-  Wi-Fi-only + battery mode + speed limiter, storage checks, honest UI
-  (speed/size/ETA/connections/retry/queue), unknown size stays indeterminate.
-  See `docs/EVO_DOWNLOAD_ENGINE.md`.
-- Root cause / files / approach: TBD (existing engine audit).
-- Acceptance: unit tests with a local fake server (range ok / range ignored /
-  429 / 5xx / interrupted / changed resource); file-integrity assertions.
-- Tests: TBD. Results: TBD. Limitations: real-server throughput needs device.
-- Commit: — · Next: audit in P2.
+- Status: 🟡 Implemented but unverified (CI + device pending)
+- Audit: engine already had probed segmented mode (4 fixed parts, 206
+  validation, part-merge, validator-based resume) gated by the 2X toggle;
+  gaps were fixed connection count, no retry, no queue/constraints.
+- Implemented:
+  - `SegmentPlanner` (core/downloads): Auto/1/4/8/16/32 (32 ceiling),
+    Auto = 4 Wi-Fi / 2 metered; ≥≈1 MiB segments; <4 MiB or 1-connection
+    collapses to stream. Non-overlapping exact coverage (unit-tested).
+  - Probe requires 206 + parseable Content-Range; Range-ignoring servers
+    always take the single-stream path (no corruption possible). Parts
+    merge only after every segment completes in-range.
+  - `downloadRangeWithRetry`: 3 attempts, exp backoff+jitter (≤8s+250ms),
+    10-min segment deadline; 408/429/5xx/I/O/EOF retryable, other 4xx and
+    wrong-position fail fast. Pause/cancel always wins.
+  - Queue: max-simultaneous (default 3, up to Unlimited) with QUEUED
+    persistence + 20s promotion ticker + promote-on-finish; manual resume
+    jumps to front (priority). pauseAll kept.
+  - Constraints: Wi-Fi-only, battery floor (15/25/50%), StatFs storage
+    precheck when size known, per-transfer speed cap (KB/s throttle stream).
+  - Honest UI: measured speed, bytes/total (indeterminate when unknown),
+    ETA from measured speed, live connection count when >1.
+  - Resume persistence: record (id/url/dest/size/validator/received) as
+    before + parts kept in-session on pause; validator change → clean
+    restart. Limitation: part URIs are memory-only (process-death resume
+    re-fetches parts; output stays correct) — see EVO_DOWNLOAD_ENGINE.md.
+- Tests: additions in DownloadsTest (planner coverage/collapse/auto,
+  backoff bounds, retry 503→206 recovery, deadline stop, 404 no-retry).
+  Benchmarks: none claimed; device measurement pending (EVO_PENDING.md).
+- Commit: e07179c (+ this docs fix) · Next: FIX-02 → FIX-11 → FIX-06.
 
 ## FIX-08 — Remove adblocking, preserve tracker protection (P1)
 - Status: 🟡 Implemented but unverified (CI + device pending)
