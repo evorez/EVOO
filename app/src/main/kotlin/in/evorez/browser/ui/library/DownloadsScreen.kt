@@ -1,10 +1,12 @@
 package `in`.evorez.browser.ui.library
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -21,7 +23,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -37,7 +43,6 @@ import `in`.evorez.browser.design.Glyph
 import `in`.evorez.browser.design.Glyphs
 import `in`.evorez.browser.design.GroupBreak
 import `in`.evorez.browser.design.GroupedItem
-import `in`.evorez.browser.design.IconTile
 import `in`.evorez.browser.design.LEADING_INSET
 import `in`.evorez.browser.design.LEADING_SIZE
 import `in`.evorez.browser.design.ListRow
@@ -51,6 +56,7 @@ import `in`.evorez.browser.model.hostOf
 import `in`.evorez.browser.ui.app
 import `in`.evorez.browser.ui.copyText
 import `in`.evorez.browser.ui.formatBytes
+import `in`.evorez.browser.ui.rememberCachedFavicon
 import `in`.evorez.browser.ui.formatRelative
 import `in`.evorez.browser.ui.settingsState
 
@@ -148,7 +154,7 @@ fun DownloadsScreen() {
                             subtitle = describe(record, transfer),
                             leading = {
                                 if (selecting) SelectionCheck(checked)
-                                else IconTile(glyphFor(record), tileFor(record), size = LEADING_SIZE)
+                                else DownloadFrame(record, isPrivate = controller.isPrivate(record))
                             },
                             onClick = {
                                 if (selecting) toggle(record)
@@ -300,6 +306,54 @@ private fun SelectionCheck(checked: Boolean) {
         contentAlignment = Alignment.Center,
     ) {
         if (checked) EvoIcon(Glyphs.Check, null, tint = Evo.colors.onAccent, size = LEADING_SIZE * 0.55f)
+    }
+}
+
+/**
+ * FIX-11 download frame: the file-type tile is the frame; inside it sits the
+ * source site's cached favicon when one is already known, otherwise the
+ * file-type glyph. Fixed [LEADING_SIZE] from the first composition (queued
+ * records included) so rows never jump; the favicon decision is taken once
+ * per record (cache-only — no network, no swap-in later). Private downloads
+ * never show a source mark. Deliberately NOT a media thumbnail.
+ */
+internal enum class DownloadFrameContent { Favicon, Glyph }
+
+/** FIX-11 decision: source mark only for non-private downloads with a cached favicon. */
+internal fun downloadFrameContent(isPrivate: Boolean, hasCachedFavicon: Boolean): DownloadFrameContent =
+    if (!isPrivate && hasCachedFavicon) DownloadFrameContent.Favicon else DownloadFrameContent.Glyph
+
+@Composable
+private fun DownloadFrame(record: DownloadRecord, isPrivate: Boolean) {
+    val favicon = if (isPrivate) null else rememberCachedFavicon(record.url)
+    val tile = tileFor(record)
+    Box(
+        Modifier
+            .size(LEADING_SIZE)
+            .clip(RoundedCornerShape(LEADING_SIZE * 0.27f))
+            .background(Brush.verticalGradient(listOf(lerp(tile, Color.White, 0.14f), tile))),
+        contentAlignment = Alignment.Center,
+    ) {
+        val cached = favicon
+        if (cached != null && downloadFrameContent(isPrivate, hasCachedFavicon = true) == DownloadFrameContent.Favicon) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .padding(LEADING_SIZE * 0.17f)
+                    .clip(RoundedCornerShape(LEADING_SIZE * 0.16f))
+                    .background(Color.White),
+                contentAlignment = Alignment.Center,
+            ) {
+                Image(
+                    cached.asImageBitmap(),
+                    contentDescription = null,
+                    modifier = Modifier.fillMaxSize().padding(LEADING_SIZE * 0.05f),
+                    contentScale = ContentScale.Fit,
+                )
+            }
+        } else {
+            EvoIcon(glyphFor(record), null, tint = Color.White, size = LEADING_SIZE * 0.62f)
+        }
     }
 }
 

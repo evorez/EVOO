@@ -92,7 +92,9 @@ and honest gaps (device-only checks → EVO_PENDING.md).
 ### FIX-02 (island visibility)
 - Unit (CI-pending): DownloadIslandVisibilityTest (3 cases) — added this commit.
 - Device: fade-out/in + no-replay behaviour pending (EVO_PENDING.md).
-### FIX-11 (source-logo frames) — TBD
+### FIX-11 (download frames)
+- Unit (CI-pending): DownloadFrameTest (3 decision cases) — added this commit.
+- Device: row rendering at QUEUED start + private-record check pending.
 ### FIX-06 (tab groups) — TBD
 
 ## Final CI (§18)

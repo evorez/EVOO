@@ -217,15 +217,22 @@ results, remaining limitations, commit hash, next action.
 - Commit: — · Next: FIX-12 audit.
 
 ## FIX-11 — Download file frame & source logo (P2)
-- Status: ⬜ Pending
-- Requirement: download row shows file-type frame with source favicon/app
-  icon INSIDE immediately at download start (no waiting for the file);
-  cached favicon only, never third-party services, no private-browsing leak;
-  stable size, theme-correct, no layout jumps.
-- Root cause / files / approach: TBD.
-- Acceptance: icon present from row creation; screenshot/unit coverage.
-- Tests: TBD. Results: TBD. Limitations: TBD.
-- Commit: — · Next: audit in P2.
+- Status: 🟡 Implemented but unverified (device pending)
+- Audit: rows had a plain file-type IconTile from creation (good), but no
+  source mark; `FaviconIcon` fetches over the network (Google service +
+  site /favicon.ico) — unusable here per FIX-11 (cached only, no
+  third-party, no pop-in).
+- Fix: `DownloadFrame` replaces IconTile in download rows — file-type
+  gradient tile as the frame, cached source favicon inset on a white
+  squircle inside it when already cached, else the file-type glyph.
+  `rememberCachedFavicon` (SiteBadge.kt) reads only the in-memory
+  FaviconCache, decided once per row → present from download start
+  (QUEUED rows included), fixed LEADING_SIZE, zero layout jump, zero
+  network. Private downloads always show the glyph (no source leak).
+  Not media thumbnails. Island keeps its progress-ring badge by design.
+- Tests: DownloadFrameTest (decision: cached→Favicon, none→Glyph,
+  private→Glyph) added. Screenshot/device check pending.
+- Commit: this commit · Next: FIX-06 (P3, last feature).
 
 ## FIX-12 — Global navigation crash audit (P0, highest priority)
 - Status: 🟡 Implemented but unverified (device pending)

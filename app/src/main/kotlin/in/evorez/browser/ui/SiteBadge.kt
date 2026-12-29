@@ -78,6 +78,19 @@ fun FaviconIcon(url: String, size: Dp, modifier: Modifier = Modifier, circleShap
 }
 
 /** A site's favicon in a squircle; used wherever a site is named by a small emblem. */
+
+/**
+ * Cache-ONLY favicon (FIX-11): returns the already-cached bitmap for the
+ * host, or null. Never touches the network and never shows a third-party
+ * service — downloads use this so a frame can be decided synchronously at
+ * row creation without a fetch (or a pop-in when one finishes).
+ */
+@Composable
+internal fun rememberCachedFavicon(url: String): Bitmap? {
+    val host = remember(url) { hostOf(url)?.let(::asciiHost).orEmpty() }
+    return remember(host) { if (host.isBlank()) null else FaviconCache.get(host) }
+}
+
 @Composable
 fun SiteBadge(url: String, title: String, modifier: Modifier = Modifier, size: Dp = 40.dp, circleShape: Boolean = false) {
     FaviconIcon(url, size, modifier, circleShape)
