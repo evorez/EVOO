@@ -113,16 +113,44 @@ results, remaining limitations, commit hash, next action.
 - Commit: this commit · Next: P1 (FIX-08).
 
 ## FIX-06 — Complete tab group system (P3)
-- Status: ⬜ Pending
-- Requirement: create/add/rename/color/collapse/expand/move/remove/ungroup/
-  reorder/close-with-confirmation/undo; drag & drop incl. cross-group,
-  ungroup-by-drag-out, group reorder, drop below last row, edge auto-scroll,
-  valid-target highlight, haptics, spring settling; single source of truth;
-  persisted; no cross-profile leakage.
-- Root cause / files / approach: TBD (depends on FIX-09).
-- Acceptance: reducer-level tests for every op; persistence round-trip test.
-- Tests: TBD. Results: TBD. Limitations: drag feel needs device.
-- Commit: — · Next: after FIX-09.
+- Status: 🟡 Implemented but unverified (CI + device pending)
+- Audit: model/reducer/UI already had create (tab long-press menu), add-to,
+  remove-from, rename, recolor, ungroup, single close+undo, tab drag reorder
+  with chip-drop and edge auto-scroll. Missing: collapse/expand, group
+  reorder, cross-group drag (move() snapped tabs back into their block),
+  drag-out ungroup, group close with confirm+undo (undo stripped groupId
+  because pruneGroups deleted definitions), drop highlight for groups.
+- Implemented:
+  - `TabGroup.collapsed` (persisted via session; private groups stay
+    memory-only as before). entries() emits header-only for collapsed
+    groups; search overrides collapse so matches still show. Header tap /
+    chevron toggles; semantics announce state.
+  - `TabReducer.place(id, beforeId, groupId)`: atomic drag commit —
+    position + group assignment (join group below drop / above at end;
+    drop-back-between-same-neighbours is a no-op keeping the group).
+    Guards: pinned never grouped, same mode, same profile as members.
+  - `TabReducer.moveGroup(groupId, toBlockIndex)`: whole-block reorder
+    within visible (mode+profile) sequence, pinned zone never crossed,
+    other profiles/modes untouched. UI: LIST header long-press drag
+    (animateItem settle) + GroupDialog Move earlier/later (covers GRID).
+  - `TabReducer.closeGroup`: one undoable closeMany batch. closeMany now
+    records pruned group definitions in `TabsState.closedGroups`;
+    undo() restores them so tabs return INTO their group (name/color/
+    collapsed intact). SessionCodec/ProfileTabs keep closedGroups paired
+    with undoStack (cleared on persist/profile removal).
+  - GroupDialog: Collapse/Expand, Move earlier/later, Close group with
+    two-step confirm (DANGER), then VM closeGroup offers Undo.
+  - Drag polish: tab-drag highlights hovered group header (+haptic);
+    edge auto-scroll reused by header drag; drop-below-last appends.
+- Tests: TabReducerTest +6 (collapse, moveGroup, pinned clamp, place
+  cross-group, wrong-mode refusal, closeGroup-undo restore);
+  TabEntriesTest +3 (collapsed header-only, search override, block helpers).
+- Single source of truth: all mutations via TabReducer on TabsState.
+  Persistence via existing SessionCodec (normal groups incl. collapsed).
+- Limitations: header drag is LIST-only (GRID uses dialog moves);
+  drag-out ungroup needs drop between ungrouped neighbours (menu path
+  remains explicit).
+- Commit: d2e1deb (+ this docs fix) · Next: P4 integration.
 
 ## FIX-07 — Advanced high-speed download engine (P2)
 - Status: 🟡 Implemented but unverified (CI + device pending)

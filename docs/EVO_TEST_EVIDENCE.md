@@ -95,7 +95,10 @@ and honest gaps (device-only checks → EVO_PENDING.md).
 ### FIX-11 (download frames)
 - Unit (CI-pending): DownloadFrameTest (3 decision cases) — added this commit.
 - Device: row rendering at QUEUED start + private-record check pending.
-### FIX-06 (tab groups) — TBD
+### FIX-06 (tab groups)
+- Unit (CI-pending): TabReducerTest +6, TabEntriesTest +3 — added in d2e1deb.
+- Device: collapse tap, header drag (LIST), cross-group drop, close-group
+  confirm+undo on hardware pending (EVO_PENDING.md).
 
 ## Final CI (§18)
 Run ID: TBD · Debug APK link: TBD · SHA-256: TBD · Branch/commit: TBD.
