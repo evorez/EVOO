@@ -81,4 +81,25 @@ class SplitStateTest {
         assertEquals(split, state.split)
         assertNull(TabsState().split)
     }
+    // FIX-05: both panes are on screen together, so both must be treated
+    // as visible (session resumed) regardless of which has focus.
+    @Test
+    fun visibleTabIdsCoverBothPanesUntilMaximized() {
+        assertEquals(setOf("a", "b"), split.visibleTabIds("a"))
+        assertEquals(setOf("a", "b"), split.visibleTabIds(null))
+        val maxed = split.copy(maximizedPane = SplitPaneId.SECOND)
+        assertEquals(setOf("b"), maxed.visibleTabIds("b"))
+        // The selection mirror is always honoured.
+        assertEquals(setOf("a", "b"), maxed.visibleTabIds("a"))
+    }
+
+    @Test
+    fun sessionVisibilityRunsVisibleOrPlayingOnly() {
+        val visible = setOf("a", "b")
+        assertTrue(SessionVisibility.shouldRun("a", visible, mediaPlaying = false))
+        assertTrue(SessionVisibility.shouldRun("b", visible, mediaPlaying = false))
+        assertFalse(SessionVisibility.shouldRun("c", visible, mediaPlaying = false))
+        assertTrue(SessionVisibility.shouldRun("c", visible, mediaPlaying = true))
+    }
+
 }

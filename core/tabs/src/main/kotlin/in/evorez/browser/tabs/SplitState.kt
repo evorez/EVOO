@@ -83,3 +83,28 @@ object SplitPolicy {
     /** Ratio snapped to whole percents, so drags don't jitter the panes. */
     fun snapped(ratio: Float): Float = (clampRatio(ratio) * 100f).roundToInt() / 100f
 }
+
+/**
+ * The tabs on screen during split: both panes while both are shown, only the
+ * maximized pane's tab otherwise. The selection (which mirrors the active
+ * pane) is always included.
+ */
+fun SplitState.visibleTabIds(selectedId: String?): Set<String> {
+    val panes = if (maximizedPane == null) {
+        setOf(firstTabId, secondTabId)
+    } else {
+        setOf(tabId(maximizedPane))
+    }
+    return if (selectedId == null) panes else panes + selectedId
+}
+
+/**
+ * Whether a tab's session should be resumed (WebView running): visible tabs
+ * always run — focused or not, so touching one pane can never freeze the
+ * other — and a tab whose media is playing keeps running when it leaves the
+ * screen, matching long-standing tab-switch background-play behaviour.
+ */
+object SessionVisibility {
+    fun shouldRun(tabId: String, visibleIds: Set<String>, mediaPlaying: Boolean): Boolean =
+        tabId in visibleIds || mediaPlaying
+}

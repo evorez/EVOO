@@ -52,15 +52,35 @@ results, remaining limitations, commit hash, next action.
 - Commit: — · Next: audit in P1.
 
 ## FIX-05 — Split View stability & simultaneous tabs (P0)
-- Status: ⬜ Pending
+- Status: 🟡 Implemented but unverified (device pending)
 - Requirement (owner decision): Split View menu contains ONLY Tabs +
-  Split View Settings (no profile controls). Both panes stay operational
-  simultaneously; touching one never suspends/freezes the other; independent
-  nav/scroll/load/video; profile isolation preserved behind the scenes.
-- Root cause / files / approach: TBD (pane suspension audit).
-- Acceptance: pane lifecycle = visible⇒resumed; tests for pane-focus logic.
-- Tests: TBD. Results: TBD. Limitations: dual-pane WebView behaviour needs device.
-- Commit: — · Next: audit in P0.
+  Split View Settings (no profile controls). Both panes operational
+  simultaneously; touching one never suspends the other.
+- Root cause: `BrowserViewModel.activate()` paused the previously
+  selected session (`previous.setActive(playing)`) on every focus switch
+  — in split view that froze the *visible* other pane (timers/media/
+  rendering stall). `onStart()` also resumed only the selected session,
+  leaving the secondary pane paused after backgrounding. Pane profile
+  switching (`setSplitProfile`) was the historical crash path (58501c8
+  had already disabled its UI).
+- Approach/files: pure visibility policy in `core/tabs SplitState.kt`
+  (`SplitState.visibleTabIds`, `SessionVisibility.shouldRun`);
+  `BrowserViewModel.applySessionVisibility()` as the single rule
+  (visible ⇒ resumed; playing media keeps running), applied from
+  `activate()`, `ensureSecondarySession()`, `setPaneMaximized()`,
+  `onStart()`. `setSplitProfile*` removed entirely.
+  UI (`BrowserScreen.kt`): `SplitProfileSheet` deleted; pane chip opens
+  `SplitPaneMenu` with exactly Tabs + Split View Settings (layout, swap,
+  maximize/restore, exit). Normal-mode profiles untouched.
+- Acceptance: split menu has no profile rows; both pane sessions run
+  while shown (policy tests); suspension/trim already protect pane tabs.
+- Tests: `SplitStateTest` +2 (visibility sets, shouldRun truth table).
+  Device: two live pages, alternate touches/scrolls, video + scroll in
+  other pane (EVO_PENDING.md). Audio: two playing panes mix per platform
+  audio focus — respected, not overridden.
+- Remaining limitations: IME/keyboard focus follows the active pane;
+  orientation change recreates pane layouts (sessions reparent safely).
+- Commit: this commit · Next: P1 (FIX-08).
 
 ## FIX-06 — Complete tab group system (P3)
 - Status: ⬜ Pending

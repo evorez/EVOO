@@ -32,7 +32,12 @@ and honest gaps (device-only checks → EVO_PENDING.md).
 - `app ui/tabs TabEntriesTest`: 3 tests — single header for contiguous,
   split and multi-group states; unique Lazy keys asserted.
 - Outcomes recorded after final CI run.
-### FIX-05 (split view) — TBD
+### FIX-05 (split view)
+- `core/tabs SplitStateTest`: +2 tests (visibleTabIds both-panes/maximized,
+  SessionVisibility truth table).
+- Menu audit: SplitProfileSheet gone; pane menu = Tabs + Split View
+  Settings only (grep-verifiable: no profile rows in split UI).
+- Dual-pane live behaviour: device pending (EVO_PENDING.md).
 ### FIX-08 (tracker protection post-migration) — TBD
 ### FIX-04 (instant navigation) — TBD
 ### FIX-13 (hard reload) — TBD

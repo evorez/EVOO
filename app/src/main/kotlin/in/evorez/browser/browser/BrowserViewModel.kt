@@ -78,6 +78,8 @@ import `in`.evorez.browser.tabs.SplitOrientation
 import `in`.evorez.browser.tabs.SplitPaneId
 import `in`.evorez.browser.tabs.SplitPolicy
 import `in`.evorez.browser.tabs.SplitState
+import `in`.evorez.browser.tabs.SessionVisibility
+import `in`.evorez.browser.tabs.visibleTabIds
 import `in`.evorez.browser.tabs.SuspensionPolicy
 import `in`.evorez.browser.tabs.Tab
 import `in`.evorez.browser.tabs.TabGroup
@@ -552,7 +554,9 @@ class BrowserViewModel @Inject constructor(
     }
 
     fun onStart() {
-        mutableSession.value?.setActive(true)
+        // Resume everything on screen — the selection and, in split view,
+        // the other pane too — not just the selected tab's session.
+        applySessionVisibility()
     }
 
     fun onTrimMemory() {
@@ -685,6 +689,20 @@ class BrowserViewModel @Inject constructor(
     private fun splitTabIds(): Set<String> =
         splitState?.let { setOf(it.firstTabId, it.secondTabId) } ?: emptySet()
 
+    /**
+     * Resumes the sessions of the tabs currently on screen and pauses the
+     * rest (playing media keeps running, as tab switches have always
+     * allowed). The one rule both panes live by: visible means running,
+     * focused or not — so touching one pane can never freeze the other.
+     */
+    private fun applySessionVisibility() {
+        val visible = splitState?.visibleTabIds(mutableTabs.value.selectedId)
+            ?: mutableTabs.value.selectedId?.let { setOf(it) } ?: emptySet()
+        sessions.forEach { (id, session) ->
+            session.setActive(SessionVisibility.shouldRun(id, visible, session.state.value.media.playing))
+        }
+    }
+
     /** Enters split with the current tab in the first pane and [secondTabId] in the second. */
     fun enterSplit(secondTabId: String, preferSideBySide: Boolean) {
         if (!profilesSupported) {
@@ -777,32 +795,11 @@ class BrowserViewModel @Inject constructor(
         }
     }
 
-    /** Browses [pane] in [profileId]: its latest tab there, or a fresh one. */
-    fun setSplitProfile(pane: SplitPaneId, profileId: String) {
-        // Tapping a profile must never take the split browser down: any
-        // failure is reported and both panes keep browsing as they were.
-        try {
-            setSplitProfileNow(pane, profileId)
-        } catch (t: Throwable) {
-            message = UiMessage("Couldn't change this pane's profile")
-        }
-    }
-
-    private fun setSplitProfileNow(pane: SplitPaneId, profileId: String) {
-        val split = splitState ?: return
-        if (!profilesSupported || settings.profiles.none { it.id == profileId }) return
-        val paneTab = mutableTabs.value.tab(split.tabId(pane))
-        if (paneTab != null && paneTab.profileId == profileId && !paneTab.isPrivate) return
-        setActivePane(pane)
-        if (splitState?.activePane != pane) return
-        val latest = mutableTabs.value.tabs.lastOrNull { !it.isPrivate && it.profileId == profileId }
-        if (latest != null) {
-            setSplitTab(pane, latest.id)
-        } else {
-            val like = mutableTabs.value.tab(split.tabId(pane)) ?: return
-            setSplitTab(pane, newSplitTab(NEW_TAB_URL, like.copy(isPrivate = false, profileId = profileId)))
-        }
-    }
+    // FIX-05: panes have no profile switching. A pane's profile is its
+    // tab's profileId; it changes only by choosing a different tab for the
+    // pane (setSplitTab), which keeps engine stores isolated behind the
+    // scenes. The old pane-profile picker crashed the split browser and
+    // has been removed entirely, ViewModel API included.
 
     /** A fresh tab in [pane], in that pane's profile and mode. */
     fun newTabInPane(pane: SplitPaneId) {
@@ -831,6 +828,7 @@ class BrowserViewModel @Inject constructor(
 
     fun setPaneMaximized(pane: SplitPaneId?) {
         mutableTabs.update { it.copy(split = it.split?.copy(maximizedPane = pane)) }
+        applySessionVisibility()
     }
 
     /** Points the selection machinery at [tabId]'s pane, then selects it. */
@@ -889,18 +887,21 @@ class BrowserViewModel @Inject constructor(
         val tab = mutableTabs.value.tab(split.inactiveTabId)
         if (tab == null || (UrlDisplay.isNewTab(tab.url) && tab.id !in savedStates)) {
             mutableSecondarySession.value = sessions[tab?.id]
+            applySessionVisibility()
             publishSplitSessions()
             return
         }
         val existing = sessions[tab.id]
         if (existing != null) {
             mutableSecondarySession.value = existing
+            applySessionVisibility()
             publishSplitSessions()
             return
         }
         mutableSecondarySession.value = createSessionFor(tab)
         suspendExcess()
         // Publish after suspension so the pair never points at a released session.
+        applySessionVisibility()
         publishSplitSessions()
     }
 
@@ -1179,13 +1180,14 @@ class BrowserViewModel @Inject constructor(
         if (fullscreen != null && fullscreen?.session !== next) dismissFullscreen()
         if (contextTarget != null && contextTarget?.first !== next) contextTarget = null
         if (previous != null && previous !== next && previous in tabIds) {
-            previous.setActive(previous.state.value.media.playing)
             tabIds[previous]?.let { leftAt[it] = System.currentTimeMillis() }
         }
-        next?.setActive(true)
         mutableSession.value = next
         syncSplitWithSelection()
         ensureSecondarySession()
+        // Visibility, not focus, decides what runs: in split view the pane
+        // that just lost focus is still on screen and must keep running.
+        applySessionVisibility()
         if (previous !== next) {
             toolbarCollapsed = false
             pullDistance = 0f

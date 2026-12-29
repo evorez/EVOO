@@ -16,8 +16,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -837,7 +835,7 @@ private fun SplitPane(
     val vm = app.vm
     val settings = settingsState()
     val colors = Evo.colors
-    var profileSheet by remember { mutableStateOf(false) }
+    var paneMenu by remember { mutableStateOf(false) }
     val profile = remember(tab.profileId, settings.profiles) {
         settings.profiles.firstOrNull { it.id == tab.profileId }
             ?: settings.profiles.firstOrNull { it.id.isEmpty() }
@@ -876,9 +874,9 @@ private fun SplitPane(
         // The pane's identity: profile avatar and name, its title, and tab actions.
         GlassSurface(
             Modifier.align(Alignment.TopStart).zIndex(2f).padding(10.dp)
-                .clickable(role = Role.Button, onClickLabel = "Pane profile") {
+                .clickable(role = Role.Button, onClickLabel = "Split view menu") {
                     onActivate()
-                    profileSheet = true
+                    paneMenu = true
                 },
             cornerRadius = Evo.glass.corner(18.dp),
             minFill = 0.9f,
@@ -926,11 +924,15 @@ private fun SplitPane(
         }
     }
 
-    if (profileSheet) {
-        SplitProfileSheet(
+    if (paneMenu) {
+        SplitPaneMenu(
             paneId = paneId,
-            tab = tab,
-            onDismiss = { profileSheet = false },
+            maximized = maximized,
+            onDismiss = { paneMenu = false },
+            onOpenTabs = {
+                paneMenu = false
+                onOpenTabs()
+            },
         )
     }
 }
@@ -1013,80 +1015,61 @@ private fun ProfileAvatar(tab: Tab, profile: ProfileInfo, size: Dp = 36.dp) {
     }
 }
 
-/** The compact floating switcher for one pane: avatars, names, a check on this pane's profile. */
+/** The split view menu for one pane — and nothing else. */
 @Composable
-private fun SplitProfileSheet(paneId: SplitPaneId, tab: Tab, onDismiss: () -> Unit) {
+private fun SplitPaneMenu(
+    paneId: SplitPaneId,
+    maximized: Boolean,
+    onDismiss: () -> Unit,
+    onOpenTabs: () -> Unit,
+) {
     val vm = app.vm
-    val scope = app
-    val settings = settingsState()
-    val colors = Evo.colors
-    EvoSheet("Pane profile", onDismiss) { dismiss ->
-        Column(
-            Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
-                .padding(horizontal = 12.dp, vertical = 4.dp),
-        ) {
-            if (tab.isPrivate) {
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    ProfileAvatar(tab, ProfileInfo("", "Personal"))
-                    Spacer(Modifier.width(14.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text("Private", style = Evo.type.body, color = colors.text, maxLines = 1)
-                        Text(
-                            "Private tabs have no profile",
-                            style = Evo.type.caption, color = colors.textMuted, maxLines = 1,
-                        )
-                    }
-                    EvoIcon(Glyphs.Check, null, tint = colors.accent, size = 18.dp)
-                }
-            } else {
-                Text(
-                    "Profiles can't be changed while split view is on.",
-                    style = Evo.type.caption, color = colors.textMuted,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                )
-                settings.profiles.forEach { profile ->
-                    val selected = profile.id == tab.profileId
-                    Row(
-                        // Profile switching is disabled in split view: the
-                        // rows are display-only, so no tap can disturb
-                        // either pane (switching crashed the split browser).
-                        Modifier.fillMaxWidth()
-                            .semantics(mergeDescendants = true) {
-                                contentDescription = if (selected) "${profile.name}, this pane's profile"
-                                    else "${profile.name}"
-                            }
-                            .padding(horizontal = 10.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        ProfileAvatar(tab.copy(isPrivate = false), profile)
-                        Spacer(Modifier.width(14.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(profile.name, style = Evo.type.body, color = colors.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            if (selected) {
-                                Text("This pane's profile", style = Evo.type.caption, color = colors.textMuted, maxLines = 1)
-                            }
-                        }
-                        if (selected) EvoIcon(Glyphs.Check, null, tint = colors.accent, size = 18.dp)
-                    }
-                }
-            }
-            Spacer(Modifier.height(6.dp))
-            ListRow("Manage Profiles", glyph = Glyphs.Settings, onClick = {
+    val split by vm.split.collectAsStateWithLifecycle()
+    var inSettings by remember { mutableStateOf(false) }
+    // FIX-05 (owner decision): this menu contains exactly Tabs and Split
+    // View Settings. There are no profile controls in split view at all:
+    // a pane's profile is its tab's, and changes only by picking a
+    // different tab for the pane, behind the scenes.
+    EvoSheet(if (inSettings) "Split View Settings" else "Split View", onDismiss) { dismiss ->
+        if (!inSettings) {
+            ListRow("Tabs", glyph = Glyphs.Tabs, subtitle = "Choose this pane's tab", onClick = {
                 dismiss()
-                scope.nav.open(Screen.Settings("profiles"))
+                onOpenTabs()
             })
-            ListRow("New tab in this pane", glyph = Glyphs.Plus, onClick = {
-                vm.newTabInPane(paneId)
+            ListRow(
+                "Split View Settings",
+                glyph = Glyphs.Settings,
+                subtitle = "Layout, swap, maximize, exit",
+                onClick = { inSettings = true },
+            )
+        } else {
+            val sideBySide = split?.orientation == SplitOrientation.SIDE_BY_SIDE
+            ListRow(
+                if (sideBySide) "Top and bottom" else "Side by side",
+                glyph = if (sideBySide) Glyphs.SplitStacked else Glyphs.SplitSide,
+                subtitle = "Layout: " + if (sideBySide) "Side by side" else "Top and bottom",
+                onClick = {
+                    vm.setSplitOrientation(
+                        if (sideBySide) SplitOrientation.STACKED else SplitOrientation.SIDE_BY_SIDE,
+                    )
+                },
+            )
+            ListRow("Swap panes", glyph = Glyphs.SwapPanes, onClick = {
+                vm.swapPanes()
                 dismiss()
             })
+            ListRow(
+                if (maximized) "Restore split" else "Maximize pane",
+                glyph = if (maximized) Glyphs.RestorePane else Glyphs.Expand,
+                onClick = {
+                    vm.setPaneMaximized(if (maximized) null else paneId)
+                    dismiss()
+                },
+            )
             ListRow("Exit split view", glyph = Glyphs.Close, onClick = {
-                vm.exitSplit()
                 dismiss()
+                vm.exitSplit()
             })
-            Spacer(Modifier.height(14.dp))
         }
     }
 }
