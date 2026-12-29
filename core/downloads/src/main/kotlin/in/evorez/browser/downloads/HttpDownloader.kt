@@ -250,12 +250,10 @@ class HttpDownloader(
         return "${source.protocol}://${source.host}$port/"
     }
 
-    private companion object {
+    companion object {
         const val MAX_REDIRECTS = 10
         val REDIRECTS = setOf(301, 302, 303, 307, 308)
-    }
 
-    companion object {
         /** Retry budget per segment (FIX-07). */
         const val SEGMENT_ATTEMPTS = 3
         const val RETRY_BASE_MS = 500L
