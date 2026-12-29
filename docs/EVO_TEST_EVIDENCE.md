@@ -26,7 +26,12 @@ and honest gaps (device-only checks → EVO_PENDING.md).
 - Code parity verified by audit: Downloads + History arrows now route
   through the same `closeTopLayer()` as system back; Bookmarks/Settings
   already did. Device gesture hammering: pending (EVO_PENDING.md).
-### FIX-09 (tab-group crash) — TBD
+### FIX-09 (tab-group crash)
+- `core/tabs TabReducerTest`: +5 tests (move grouped/loose, undo into
+  block, same-id create, rapid churn) — contiguity + no loss/duplication.
+- `app ui/tabs TabEntriesTest`: 3 tests — single header for contiguous,
+  split and multi-group states; unique Lazy keys asserted.
+- Outcomes recorded after final CI run.
 ### FIX-05 (split view) — TBD
 ### FIX-08 (tracker protection post-migration) — TBD
 ### FIX-04 (instant navigation) — TBD
