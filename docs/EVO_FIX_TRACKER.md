@@ -41,7 +41,7 @@ results, remaining limitations, commit hash, next action.
 - Commit: — · Next: FIX-12 audit.
 
 ## FIX-04 — Instant link & new-tab response (P1)
-- Status: ⬜ Pending
+- Status: 🟡 Implemented but unverified (device feel pending)
 - Requirement: navigation accepted → destination state + URL reflected
   immediately, homepage dismissed, lightweight loading surface, no fake
   progress, no unrelated previous page shown; download links show a

@@ -37,6 +37,13 @@ class NavigationPolicy<S>(
     private val matchPopup: (String, String) -> Boolean,
     private val countAdBlocked: (PageContext?) -> Unit,
     private val closeTabLater: (String) -> Unit,
+    /**
+     * FIX-04: fired the moment a main-frame navigation is accepted (before
+     * any network response), so the UI can reflect the destination at tap
+     * time instead of at first-response time. Not fired for navigations
+     * the policy rewrites into `load`, blocks, or sends external.
+     */
+    private val onNavigationAccepted: (session: S, tabId: String, url: String) -> Unit = { _, _, _ -> },
 ) {
     fun onNavigationRequest(session: S, url: String, isMainFrame: Boolean, isRedirect: Boolean, hasGesture: Boolean): Boolean {
         val tab = tabFor(session) ?: return false
@@ -69,6 +76,7 @@ class NavigationPolicy<S>(
         page.policy = policy
         page.pending = url
         configureSession(session, configFor(tab, policy))
+        onNavigationAccepted(session, tab.id, url)
         return false
     }
 

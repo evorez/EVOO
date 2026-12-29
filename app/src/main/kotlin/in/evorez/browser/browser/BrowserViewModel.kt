@@ -254,6 +254,15 @@ class BrowserViewModel @Inject constructor(
     var fullscreen by mutableStateOf<Fullscreen?>(null)
         private set
 
+    /**
+     * FIX-04: the destination of the selected tab's just-accepted navigation,
+     * from tap time until the engine reports the page started. The address
+     * bar shows progress while this is set, so a tap never sits on the old
+     * page/homepage staring at a finished spinner during DNS/TLS/TTFB.
+     */
+    var navigatingTo by mutableStateOf<String?>(null)
+        private set
+
     /** How far the addressBar has tucked away: 0 is fully shown, 1 the reading state. */
     var toolbarCollapse by mutableFloatStateOf(0f)
         private set
@@ -333,6 +342,15 @@ class BrowserViewModel @Inject constructor(
                 matched != null
             },
             countAdBlocked = { count(it, BlockCategory.ADS) },
+            // FIX-04: reflect an accepted destination immediately — the tab's
+            // URL (and title reset) flip at tap time, and the address bar
+            // shows progress from that instant, not from first response.
+            onNavigationAccepted = { session, tabId, url ->
+                if (url != "about:blank") {
+                    mutableTabs.update { TabReducer.update(it, tabId, url = url, title = "") }
+                }
+                if (session === mutableSession.value) navigatingTo = url
+            },
             closeTabLater = { id ->
                 viewModelScope.launch(Dispatchers.Main) {
                     closeTab(id, announce = false)
@@ -1401,6 +1419,7 @@ class BrowserViewModel @Inject constructor(
             val page = pages[existing] ?: return
             page.policy = policyFor(target)
             page.pending = target
+            if (tab.id == mutableTabs.value.selectedId) navigatingTo = target
             existing.configure(configFor(tab, page.policy))
             existing.load(target)
         }
@@ -1828,6 +1847,7 @@ class BrowserViewModel @Inject constructor(
         }
         page.committed = url
         page.pending = null
+        if (session === mutableSession.value) navigatingTo = null
         page.loaded = false
         page.failed = false
         page.documentStarted()

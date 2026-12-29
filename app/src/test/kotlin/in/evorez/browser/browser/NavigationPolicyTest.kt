@@ -33,6 +33,7 @@ class NavigationPolicyTest {
         val closed = mutableListOf<String>()
         var adBlocks = 0
         var prepared: (String) -> String = { it }
+        val accepted = mutableListOf<Pair<String, String>>()
 
         val base = ProtectionPolicy.resolve(
             BrowserSettings(protection = if (httpsOnly) ProtectionLevel.STRICT else ProtectionLevel.BALANCED),
@@ -59,6 +60,7 @@ class NavigationPolicyTest {
             matchPopup = { _, _ -> popupMatches },
             countAdBlocked = { adBlocks++ },
             closeTabLater = { closed += it },
+            onNavigationAccepted = { _, tabId, url -> accepted += tabId to url },
         )
 
         init {
@@ -164,4 +166,42 @@ class NavigationPolicyTest {
         assertEquals(emptyList<String>(), h.closed)
         assertEquals(0, h.adBlocks)
     }
+    // FIX-04: an accepted main-frame navigation is reflected at tap time.
+    @Test
+    fun acceptedMainFrameNavigationFiresAcceptanceOnce() {
+        val h = Harness()
+        h.pages["s1"] = PageContext(h.policy)
+        val url = "https://example.com/next"
+        assertTrue(!h.navigation.onNavigationRequest("s1", url, isMainFrame = true, isRedirect = false, hasGesture = true))
+        assertEquals(listOf(h.tab.id to url), h.accepted)
+    }
+
+    @Test
+    fun blockedExternalAndSubframeNavigationsDoNotFireAcceptance() {
+        val blocked = Harness()
+        blocked.pages["s1"] = PageContext(blocked.policy)
+        assertTrue(blocked.navigation.onNavigationRequest("s1", "javascript:alert(1)", isMainFrame = true, isRedirect = false, hasGesture = true))
+        assertTrue(blocked.accepted.isEmpty())
+
+        val external = Harness()
+        external.pages["s1"] = PageContext(external.policy)
+        assertTrue(external.navigation.onNavigationRequest("s1", "tel:+91194", isMainFrame = true, isRedirect = false, hasGesture = true))
+        assertTrue(external.accepted.isEmpty())
+
+        val subframe = Harness()
+        subframe.pages["s1"] = PageContext(subframe.policy)
+        assertTrue(!subframe.navigation.onNavigationRequest("s1", "https://example.com/frame", isMainFrame = false, isRedirect = false, hasGesture = false))
+        assertTrue(subframe.accepted.isEmpty())
+    }
+
+    @Test
+    fun rewrittenNavigationsGoThroughLoadWithoutAcceptance() {
+        val h = Harness()
+        h.pages["s1"] = PageContext(h.policy)
+        h.prepared = { "https://search.example/?q=it" }
+        assertTrue(h.navigation.onNavigationRequest("s1", "example.com", isMainFrame = true, isRedirect = false, hasGesture = true))
+        assertEquals(listOf("https://search.example/?q=it" to h.tab.id), h.loaded)
+        assertTrue(h.accepted.isEmpty())
+    }
+
 }

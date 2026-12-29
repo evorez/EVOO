@@ -208,7 +208,7 @@ fun BrowserScreen() {
     val state = AddressBarState(
         label = UrlDisplay.hostLabel(url),
         security = page.security,
-        loading = page.loading,
+        loading = page.loading || vm.navigatingTo != null,
         blocked = blocked,
         blockingEnabled = policy.blockingEnabled,
         tabCount = tabs.visibleTabs.size,

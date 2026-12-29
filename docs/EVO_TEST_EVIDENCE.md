@@ -46,7 +46,16 @@ and honest gaps (device-only checks → EVO_PENDING.md).
   no ADS catalog entries, baseline-ads.txt deleted, diagnostics gone.
 - Deterministic tracker check = CI unit suite + owner device check
   (tracker-heavy site still shows counts). Recorded after final CI.
-### FIX-04 (instant navigation) — TBD
+### FIX-04 (instant navigation)
+- `NavigationPolicyTest` +3: acceptance fires once for allowed main-frame
+  nav; never for blocked/external/subframe; rewrites go through load only.
+- Audit notes: address-bar `load()` already flipped tab URL instantly;
+  in-page taps were the gap (now closed via onNavigationAccepted +
+  `navigatingTo` progress from tap time). Download links already create
+  their record synchronously and fetch-only blank tabs are closed by
+  `leaveDownload` (formalized further in FIX-07). No artificial delays
+  found in the navigation path; DB/filter work is off-main-thread.
+- Device feel (tap→URL/progress immediacy): pending (EVO_PENDING.md).
 ### FIX-13 (hard reload) — TBD
 ### FIX-14 (tab lifecycle policy) — TBD
 ### FIX-01 (PiP) — TBD
