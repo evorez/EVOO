@@ -1,3 +1,16 @@
+EVO 0.6.0-legacy.2 collects the full correction round since 0.6.0-legacy.1:
+the new wing identity everywhere (launcher, notifications, About), a unified
+About profile card with the live version pill, the rebuilt settings (one
+Address bar & tabs card, minute greeting with glass clock, three-stop theme
+slider, expandable legal cards), hardened adblocking (deduped enforced-rule
+counts, download backoff and sanitized errors, per-page policies), tabs that
+drag to reorder and drop onto profile chips, a PiP auto-pause fix, a split-view
+profile-switch crash fix, fullscreen address-bar timing (tap to peek for 4
+seconds, scroll up to lock open, touch-only to reopen), a decluttered EVO Ad
+Blocker page (Evo Adblocker rule count, protection level, last update, auto
+update, update now) and a built-in request-diagnostics logger for field
+diagnosis, plus the compose stability gate and baseline profile.
+
 EVO 0.3.9-legacy.1 lands the rebuilt built-in blocker: a 311-rule EVO
 baseline covering ads and trackers, managed from a single EVO Ad Blocker
 card, with list downloads that follow redirects and a correct main-frame
