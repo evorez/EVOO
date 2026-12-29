@@ -46,14 +46,20 @@ results, remaining limitations, commit hash, next action.
 - Commit: this commit · Next: P2 (FIX-07 → FIX-02 → FIX-11).
 
 ## FIX-02 — Download Dynamic Island visibility (P2)
-- Status: ⬜ Pending
-- Requirement: Island hidden while Downloads screen visible; restored on
-  leave if a download is still active; no job interruption, no flicker.
-- Root cause / files / approach: TBD.
-- Acceptance: state-driven visibility derived from (active download &&
-  downloads screen not current); unit tests on the visibility decision.
-- Tests: TBD. Results: TBD. Limitations: TBD.
-- Commit: — · Next: audit in P2.
+- Status: 🟡 Implemented but unverified (device pending)
+- Root cause: island stayed composed+visible over the Downloads screen
+  (duplicate info), and hiding via `shown = null` removed it instantly
+  then replayed the full enter animation on return (flicker).
+- Fix: `hiddenByScreen = (nav.current == Screen.Downloads)` from EvoRoot;
+  island fades in place (alpha animation, state/animators preserved,
+  pointer + semantics disabled while hidden) and fades back on leave.
+  User-dismissed state is untouched, so a dismissed island stays dismissed;
+  an active candidate reappears. Downloads themselves are controller-side
+  and unaffected. Pure decision `downloadIslandVisible(active, hidden)`
+  extracted and unit-tested (DownloadIslandVisibilityTest).
+- Acceptance: covered on device (enter/leave Downloads mid-download, no
+  flicker, progress continues) — pending.
+- Commit: this commit · Next: FIX-11.
 
 ## FIX-03 — Downloads back-navigation crash (P0)
 - Status: ⬜ Pending

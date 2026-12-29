@@ -76,7 +76,11 @@ import kotlinx.coroutines.launch
  * velocity and may overshoot slightly, the way the gesture earned it.
  */
 @Composable
-internal fun DownloadIsland(active: Boolean, modifier: Modifier = Modifier) {
+/** FIX-02 visibility decision: shown only when active and not covered by Downloads. */
+internal fun downloadIslandVisible(active: Boolean, hiddenByScreen: Boolean): Boolean =
+    active && !hiddenByScreen
+
+internal fun DownloadIsland(active: Boolean, modifier: Modifier = Modifier, hiddenByScreen: Boolean = false) {
     val scope = app
     val downloads = scope.container.downloads
     val records by downloads.records.collectAsStateWithLifecycle(initialValue = emptyList())
@@ -151,8 +155,16 @@ internal fun DownloadIsland(active: Boolean, modifier: Modifier = Modifier) {
         val motionNow = currentMotion
         offsetAnim.snapTo(-enterTravelPx)
         alphaAnim.snapTo(0f)
-        launch { alphaAnim.animateTo(1f, motionNow.effects()) }
+        launch { alphaAnim.animateTo(if (downloadIslandVisible(active, hiddenByScreen)) 1f else 0f, motionNow.effects()) }
         offsetAnim.animateTo(0f, motionNow.spatial())
+    }
+
+    // FIX-02: on the Downloads screen the island fades out in place (state and
+    // animations preserved, downloads untouched) and fades back on leave —
+    // no instant vanish/re-enter flicker, and a user-dismissed island stays
+    // dismissed because `dismissed` is untouched.
+    LaunchedEffect(hiddenByScreen) {
+        alphaAnim.animateTo(if (hiddenByScreen) 0f else 1f, currentMotion.effects())
     }
 
     Box(
@@ -180,14 +192,17 @@ internal fun DownloadIsland(active: Boolean, modifier: Modifier = Modifier) {
                     scaleY = pressScale
                 }
                 .semantics {
-                    role = Role.Button
-                    contentDescription = "${record.fileName}, $subtitle. Double tap to open Downloads."
-                    onClick {
-                        scope.nav.open(Screen.Downloads)
-                        true
+                    if (downloadIslandVisible(active, hiddenByScreen)) {
+                        role = Role.Button
+                        contentDescription = "${record.fileName}, $subtitle. Double tap to open Downloads."
+                        onClick {
+                            scope.nav.open(Screen.Downloads)
+                            true
+                        }
                     }
                 }
-                .pointerInput(record.id) {
+                .pointerInput(record.id, hiddenByScreen) {
+                    if (hiddenByScreen) return@pointerInput
                     awaitEachGesture {
                         val down = awaitFirstDown()
                         down.consume()

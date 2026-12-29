@@ -246,7 +246,12 @@ fun EvoRoot(vm: BrowserViewModel, activity: MainActivity) {
                             FullscreenView()
                         }
                         if (!pip) MessageHost(Modifier.align(Alignment.BottomCenter))
-                        DownloadIsland(active = !privateLocked && !pip, modifier = Modifier.align(Alignment.TopCenter))
+                        // FIX-02: hidden (faded, not uncomposed) while Downloads is showing.
+                        DownloadIsland(
+                            active = !privateLocked && !pip,
+                            hiddenByScreen = nav.current == Screen.Downloads,
+                            modifier = Modifier.align(Alignment.TopCenter),
+                        )
                     }
                 }
             }

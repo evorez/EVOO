@@ -89,7 +89,9 @@ and honest gaps (device-only checks → EVO_PENDING.md).
   cancellation, truncation) remain the regression net.
 - Compile/device/throughput evidence pending (EVO_PENDING.md). No
   benchmark numbers claimed anywhere.
-### FIX-02 (island visibility) — TBD
+### FIX-02 (island visibility)
+- Unit (CI-pending): DownloadIslandVisibilityTest (3 cases) — added this commit.
+- Device: fade-out/in + no-replay behaviour pending (EVO_PENDING.md).
 ### FIX-11 (source-logo frames) — TBD
 ### FIX-06 (tab groups) — TBD
 
