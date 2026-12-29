@@ -21,11 +21,8 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import `in`.evorez.browser.AppContainer
 import `in`.evorez.browser.blocker.BlockCategory
-import `in`.evorez.browser.blocker.ResourceTypes
-import `in`.evorez.browser.blocker.RequestTypes
 import `in`.evorez.browser.blocking.Cosmetics
 import `in`.evorez.browser.blocking.PageContext
-import `in`.evorez.browser.blocking.RequestDiagnostics
 import `in`.evorez.browser.blocking.RequestFilter
 import `in`.evorez.browser.privacy.PublicSuffixList
 import `in`.evorez.browser.dns.EncryptedDns
@@ -202,7 +199,6 @@ class BrowserViewModel @Inject constructor(
     private val filter = RequestFilter({ container.blocker.engine.value })
 
     init {
-        RequestDiagnostics.init(getApplication())
     }
     private val cosmetics = Cosmetics()
     private val upgrades = UpgradeTracker()
@@ -334,21 +330,6 @@ class BrowserViewModel @Inject constructor(
             announce = { message = UiMessage(it) },
             matchPopup = { url, opener ->
                 val matched = container.blocker.engine.value.matchPopup(url, opener)
-                if (RequestDiagnostics.enabled) {
-                    val popupHost = hostOf(url)
-                    val openerHost = opener?.let { hostOf(it) }
-                    RequestDiagnostics.record(
-                        transport = "popup",
-                        decision = if (matched != null) "BLOCK" else "ALLOW",
-                        reason = if (matched != null) "POPUP_MATCHED" else "NO_MATCH",
-                        category = matched?.category?.name,
-                        types = ResourceTypes.POPUP,
-                        thirdParty = popupHost != null && openerHost != null &&
-                            PublicSuffixList.bundled.isThirdParty(popupHost, openerHost),
-                        topHost = openerHost,
-                        url = url,
-                    )
-                }
                 matched != null
             },
             countAdBlocked = { count(it, BlockCategory.ADS) },
@@ -1795,7 +1776,6 @@ class BrowserViewModel @Inject constructor(
     override fun intercept(session: EngineSession, request: ResourceRequest): InterceptDecision {
         val page = pages[session] ?: return InterceptDecision.Allow
         val category = filter.decide(page, request)
-        if (RequestDiagnostics.enabled) logRequestDecision(page, request, category, "webview")
         if (category == null) return InterceptDecision.Allow
         count(page, category)
         return InterceptDecision.Block
@@ -1812,63 +1792,12 @@ class BrowserViewModel @Inject constructor(
         blockedTick.update { it + 1 }
     }
 
-    /**
-     * Phase-1 diagnostics: explains an already-made decision for the request
-     * log (MATCHED / SITE_ALLOWED / TOGGLE_OFF / NO_MATCH / MAIN_FRAME).
-     * The probe match only re-derives the toggle outcome; it decides nothing.
-     */
-    private fun logRequestDecision(
-        page: PageContext,
-        request: ResourceRequest,
-        category: BlockCategory?,
-        transport: String,
-    ) {
-        val referrer = request.headers.entries.firstOrNull { it.key.equals("Referer", true) }?.value
-        val top = page.topFor(referrer)
-        val topHost = top?.let { hostOf(it) }
-        val types = RequestTypes.infer(request.url, request.headers, request.isMainFrame)
-        val host = hostOf(request.url)
-        val thirdParty = host != null && topHost != null &&
-            PublicSuffixList.bundled.isThirdParty(host, topHost)
-        val decision: String
-        val reason: String
-        val loggedCategory: BlockCategory?
-        when {
-            request.isMainFrame -> {
-                decision = "ALLOW"; reason = "MAIN_FRAME"; loggedCategory = null
-            }
-            !page.policy.blockingEnabled -> {
-                decision = "ALLOW"; reason = "SITE_ALLOWED"; loggedCategory = null
-            }
-            category != null -> {
-                decision = "BLOCK"; reason = "MATCHED"; loggedCategory = category
-            }
-            else -> {
-                val probe = container.blocker.engine.value.match(request.url, referrer ?: top, types)
-                decision = "ALLOW"
-                reason = if (probe != null) "TOGGLE_OFF" else "NO_MATCH"
-                loggedCategory = probe?.category
-            }
-        }
-        RequestDiagnostics.record(
-            transport = transport,
-            decision = decision,
-            reason = reason,
-            category = loggedCategory?.name,
-            types = types,
-            thirdParty = thirdParty,
-            topHost = topHost,
-            url = request.url,
-        )
-    }
-
     private fun interceptServiceWorker(request: ResourceRequest): InterceptDecision {
         val referrer = request.headers.entries.firstOrNull { it.key.equals("Referer", true) }?.value
             ?: return InterceptDecision.Allow
         val page = PageContext(policyFor(referrer)).apply { committed = referrer }
         val swRequest = request.copy(isMainFrame = false)
         val category = filter.decide(page, swRequest)
-        if (RequestDiagnostics.enabled) logRequestDecision(page, swRequest, category, "serviceworker")
         if (category == null) return InterceptDecision.Allow
         count(null, category)
         return InterceptDecision.Block

@@ -7,7 +7,6 @@ import `in`.evorez.browser.blocker.FilterListCatalog
 import `in`.evorez.browser.blocker.FilterSource
 import `in`.evorez.browser.data.SettingsStore
 import `in`.evorez.browser.model.BrowserSettings
-import `in`.evorez.browser.model.CustomFilterList
 import java.io.File
 import java.io.IOException
 import java.net.ConnectException
@@ -81,14 +80,17 @@ class BlockerManager(
     private val compileLock = Mutex()
     private val updateLock = Mutex()
 
-    private data class Selection(val enabled: Set<String>, val custom: List<CustomFilterList>, val userRules: String)
+    // FIX-08: only catalog tracker lists compile now. Custom lists and
+    // user rules are no longer loaded (their stored settings remain for
+    // compatibility but are inert).
+    private data class Selection(val enabled: Set<String>)
 
     init {
         scope.launch {
             mutableStatus.value = withContext(Dispatchers.IO) { readStatus() }
             var first = true
             settingsStore.settings
-                .map { Selection(it.enabledFilterLists, it.customFilterLists, it.userRules) }
+                .map { Selection(it.enabledFilterLists) }
                 .distinctUntilChanged()
                 .collectLatest { selection ->
                     compile(selection)
@@ -116,8 +118,7 @@ class BlockerManager(
 
     private fun targets(settings: BrowserSettings): List<Target> {
         val catalog = FilterListCatalog.lists.mapNotNull { info -> info.url?.let { Target(info.id, it, info.category, info.fallbackUrl) } }
-        val custom = settings.customFilterLists.map { Target(it.id, it.url, BlockCategory.CUSTOM) }
-        return (catalog + custom).filter { it.id in settings.enabledFilterLists }
+        return catalog.filter { it.id in settings.enabledFilterLists }
     }
 
     private fun fileFor(id: String) = File(directory, id.filter { it.isLetterOrDigit() || it == '-' || it == '_' } + ".txt")
@@ -131,13 +132,6 @@ class BlockerManager(
             FilterListCatalog.lists.filter { it.url != null && it.id in selection.enabled }.forEach { info ->
                 val file = fileFor(info.id)
                 if (file.isFile) sources += FilterSource(info.id, info.category, lines(file))
-            }
-            selection.custom.filter { it.id in selection.enabled }.forEach { list ->
-                val file = fileFor(list.id)
-                if (file.isFile) sources += FilterSource(list.id, BlockCategory.CUSTOM, lines(file))
-            }
-            if (selection.userRules.isNotBlank()) {
-                sources += FilterSource(USER_RULES, BlockCategory.CUSTOM, selection.userRules.lineSequence())
             }
             val built = FilterEngine.build(sources)
             mutableEngine.value = built
@@ -176,7 +170,7 @@ class BlockerManager(
             writeStatus()
             if (changed) {
                 val current = settingsStore.current()
-                compile(Selection(current.enabledFilterLists, current.customFilterLists, current.userRules))
+                compile(Selection(current.enabledFilterLists))
             }
             mutableUpdating.value = false
         }
@@ -310,7 +304,6 @@ class BlockerManager(
     }
 
     companion object {
-        const val USER_RULES = "user-rules"
         private const val TOO_LARGE_MESSAGE = "The list is too large"
 
         /** A replaced file must look like a list, not a stub or a truncated fetch. */

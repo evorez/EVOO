@@ -109,17 +109,45 @@ results, remaining limitations, commit hash, next action.
 - Commit: — · Next: audit in P2.
 
 ## FIX-08 — Remove adblocking, preserve tracker protection (P1)
-- Status: ⬜ Pending
-- Requirement (supersedes all prior adblock work): remove Evo Adblocker
-  settings, ad subscriptions, ad cosmetic rules/scriptlets, ad counters/
-  stats, ad update workers; PRESERVE tracker protection, privacy DASHBOARD,
-  private DNS, HTTPS, cookies, private browsing, shared filter infra needed
-  by trackers. Checkpoint commit first. No replacement adblocker.
-- Root cause / files / approach: TBD (dependency audit core/blocker).
-- Acceptance: tracker-protection deterministic tests green post-migration;
-  ad-only symbols/settings gone; engine still loads tracker lists.
-- Tests: TBD. Results: TBD. Limitations: TBD.
-- Commit: checkpoint TBD · Next: audit in P1.
+- Status: 🟡 Implemented but unverified (CI + device pending)
+- Checkpoint before removal: commit `6ba9768` (FIX-05) — fully recoverable.
+- Requirement (supersedes all prior adblock work): remove the ad system;
+  tracker protection must keep working.
+- Audit: one shared engine (`core/blocker`) fed by categorized sources.
+  Advertising entered only through sources: baseline-ads half, EasyList,
+  AdGuard Base/Mobile, regional lists. Tracker protection = EasyPrivacy +
+  AdGuard Tracking + baseline-trackers, counted separately end-to-end.
+- Removed:
+  - Catalog advertising lists (above) from `FilterListCatalog`; only
+    `easyprivacy` + `adguard-tracking` (both TRACKERS) download now.
+  - `baseline-ads.txt` resource + baseline ads source; baseline is now
+    "EVO Tracker Protection" (trackers half only).
+  - "EVO Ad Blocker" settings page → "Tracker Protection" (rule count,
+    protection level, last update, auto-update, update now, allowed
+    sites — all tracker-scoped now).
+  - "Block ads" switches (protection page + Privacy Dashboard), "Ad
+    blocking" status row, "ads blocked" total, ads half of the 7-day chart.
+  - "Your rules" editor, custom-list loading and user-rules compilation
+    (`BlockerManager` compiles catalog trackers only; stored settings
+    fields remain inert for compatibility).
+  - Gate-1 request-diagnostics logger (`RequestDiagnostics.kt` + VM
+    hooks + settings UI) — it existed to diagnose ad blocking.
+  - Settings search entries for ads/adblocker.
+- Preserved (verified by audit + existing tests): tracker rules and
+  updates, Privacy Dashboard (trackers/HTTPS), per-site blocking toggle,
+  pop-up blocking (now matches tracker rules only), cosmetic infrastructure
+  fed by tracker lists, Private DNS, HTTPS upgrading, cookies, private
+  browsing, shared engine/parser/index.
+- Migration: installs with `easylist` in `enabledFilterLists` simply
+  resolve to nothing (catalog intersection); baseline keeps working via
+  its trackers half. New installs default to {evo-baseline, easyprivacy}.
+- Honest remnant: `BlockCategory.ADS` still exists inside the engine
+  (third-party blunt toggles return it; stats table keeps its historical
+  column, no longer fed by network rules or shown anywhere). No ADS
+  *source* exists, so in practice only trackers are ever blocked/counted.
+- Acceptance: tracker tests green (RequestFilter/FilterEngine suites use
+  synthetic sources, unaffected); final CI + device tracker check pending.
+- Commit: this commit · Next: FIX-04.
 
 ## FIX-09 — Tab-group crash (P0)
 - Status: ⬜ Pending

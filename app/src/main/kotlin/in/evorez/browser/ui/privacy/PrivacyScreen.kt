@@ -30,8 +30,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import `in`.evorez.browser.design.Evo
-import `in`.evorez.browser.ui.settings.SwitchRow
-import `in`.evorez.browser.model.ProtectionLevel
 import `in`.evorez.browser.design.EvoPalette
 import `in`.evorez.browser.design.Glyphs
 import `in`.evorez.browser.design.GroupBreak
@@ -65,17 +63,8 @@ fun PrivacyScreen() {
     ScreenScaffold("Privacy", onBack = { scope.nav.back() }) {
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding()) {
             GroupedList {
-                SwitchRow(
-                    "Block ads", toggles.blockAds,
-                    { on ->
-                        val next = toggles.copy(blockAds = on)
-                        scope.container.updateSettings { it.copy(protection = ProtectionLevel.CUSTOM, customProtection = next) }
-                    },
-                    subtitle = if (toggles.blockAds) "Ads and sponsored content are hidden" else "Ads may appear on pages",
-                )
                 Row(Modifier.cell().fillMaxWidth().padding(horizontal = 8.dp, vertical = 16.dp)) {
                     val each = Modifier.weight(1f)
-                    Total(stats.sumOf { it.adsBlocked }, "ads blocked", EvoPalette.Tiles.Red, each)
                     Total(stats.sumOf { it.trackersBlocked }, "trackers blocked", EvoPalette.Tiles.Blue, each)
                     Total(stats.sumOf { it.httpsUpgrades }, "HTTPS upgrades", EvoPalette.Tiles.Green, each)
                 }
@@ -85,7 +74,6 @@ fun PrivacyScreen() {
                 WeekChart(week)
 
                 SectionHeader("Protection: ${settings.protection.name.lowercase().replaceFirstChar { it.uppercase() }}")
-                Status("Ad blocking", toggles.blockAds)
                 Status("Tracker blocking", toggles.blockTrackers)
                 Status("Third-party cookie blocking", toggles.blockThirdPartyCookies)
                 Status("Tracking parameter removal", toggles.stripTrackingParams)
@@ -150,9 +138,9 @@ private fun compact(value: Long): String = when {
 @Composable
 private fun WeekChart(week: List<DailyStats>) {
     val locale = LocalLocale.current.platformLocale
-    val peak = week.maxOf { it.adsBlocked + it.trackersBlocked }.coerceAtLeast(1)
+    val peak = week.maxOf { it.trackersBlocked }.coerceAtLeast(1)
     val summary = week.joinToString {
-        "${LocalDate.ofEpochDay(it.day).dayOfWeek.getDisplayName(TextStyle.FULL, locale)} ${it.adsBlocked + it.trackersBlocked}"
+        "${LocalDate.ofEpochDay(it.day).dayOfWeek.getDisplayName(TextStyle.FULL, locale)} ${it.trackersBlocked}"
     }
     Row(
         Modifier.cell().fillMaxWidth().height(150.dp).padding(16.dp)
@@ -161,7 +149,7 @@ private fun WeekChart(week: List<DailyStats>) {
         verticalAlignment = Alignment.Bottom,
     ) {
         week.forEach { day ->
-            val total = day.adsBlocked + day.trackersBlocked
+            val total = day.trackersBlocked
             Column(Modifier.weight(1f).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Bottom) {
                 Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.BottomCenter) {
                     Box(

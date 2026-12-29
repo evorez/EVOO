@@ -274,7 +274,7 @@ data class BrowserSettings(
     val markPrivateClipboardSensitive: Boolean = true,
     val clearOnExit: Set<ClearableData> = emptySet(),
     // Content blocking
-    val enabledFilterLists: Set<String> = setOf("evo-baseline", "easylist", "easyprivacy"),
+    val enabledFilterLists: Set<String> = setOf("evo-baseline", "easyprivacy"),
     val customFilterLists: List<CustomFilterList> = emptyList(),
     val userRules: String = "",
     val allowlist: Set<String> = emptySet(),

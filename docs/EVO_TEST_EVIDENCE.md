@@ -38,7 +38,14 @@ and honest gaps (device-only checks → EVO_PENDING.md).
 - Menu audit: SplitProfileSheet gone; pane menu = Tabs + Split View
   Settings only (grep-verifiable: no profile rows in split UI).
 - Dual-pane live behaviour: device pending (EVO_PENDING.md).
-### FIX-08 (tracker protection post-migration) — TBD
+### FIX-08 (tracker protection post-migration)
+- Existing suites unaffected by construction (synthetic sources):
+  `RequestFilterTest`, `FilterEngineTest`, `BlockerDownloadTest`,
+  `RealListsTest` (bundledSources() signature unchanged).
+- Grep-verified removals: no "EVO Ad Blocker"/"Evo Adblocker" UI strings,
+  no ADS catalog entries, baseline-ads.txt deleted, diagnostics gone.
+- Deterministic tracker check = CI unit suite + owner device check
+  (tracker-heavy site still shows counts). Recorded after final CI.
 ### FIX-04 (instant navigation) — TBD
 ### FIX-13 (hard reload) — TBD
 ### FIX-14 (tab lifecycle policy) — TBD
