@@ -108,9 +108,9 @@ object TabReducer {
         state.undoStack.sortedBy { it.index }.forEach { list.add(it.index.coerceIn(0, list.size), it.tab) }
         val restoredIds = state.undoStack.map { it.tab.id }.toSet()
         val groups = state.groups
-        val tabs = sortPinnedFirst(list).map { t ->
+        val tabs = contiguousGroups(sortPinnedFirst(list).map { t ->
             if (t.id in restoredIds && t.groupId != null && groups.none { it.id == t.groupId }) t.copy(groupId = null) else t
-        }
+        })
         var next = state.copy(
             tabs = tabs,
             recentlyClosed = state.recentlyClosed.filterNot { it.tab.id in restoredIds },
@@ -151,7 +151,10 @@ object TabReducer {
         mode.add(target, tab)
         val others = state.tabs.filter { it.isPrivate != tab.isPrivate }
         val tabs = if (tab.isPrivate) others + mode else mode + others
-        return state.copy(tabs = tabs)
+        // A drag (or Move earlier/later) must never split a group block: the
+        // overview emits one header per contiguous run, and a split group
+        // produced two headers with the same Lazy key — a hard crash.
+        return state.copy(tabs = contiguousGroups(tabs))
     }
 
     fun createGroup(state: TabsState, group: TabGroup, ids: List<String>): TabsState {
@@ -159,7 +162,14 @@ object TabReducer {
         val tabs = state.tabs.map { t ->
             if (t.id in members && t.isPrivate == group.isPrivate && !t.pinned) t.copy(groupId = group.id) else t
         }
-        return pruneGroups(state.copy(tabs = contiguousGroups(tabs), groups = state.groups + group))
+        return pruneGroups(
+            state.copy(
+                tabs = contiguousGroups(tabs),
+                // Re-creating with an existing id replaces it; two groups sharing
+                // an id would render duplicate headers downstream.
+                groups = state.groups.filterNot { it.id == group.id } + group,
+            ),
+        )
     }
 
     fun setGroup(state: TabsState, id: String, groupId: String?): TabsState {

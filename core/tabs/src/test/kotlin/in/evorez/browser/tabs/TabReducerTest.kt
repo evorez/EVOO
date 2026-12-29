@@ -165,4 +165,64 @@ class TabReducerTest {
         assertEquals("a", next.selectedNormalId)
         assertNull(next.selectedPrivateId)
     }
+
+    // FIX-09: reordering must never split a group block (a split group made
+    // the overview emit two headers sharing one Lazy key — a hard crash),
+    // and must never lose or duplicate a tab.
+    @Test fun movingGroupedTabKeepsBlockContiguousAndLossless() {
+        var s = state("a", "b", "c", "d")
+        s = TabReducer.createGroup(s, TabGroup("g", "Work"), listOf("b", "c"))
+        assertEquals(listOf("a", "b", "c", "d"), s.ids())
+        s = TabReducer.move(s, "c", 0)
+        assertEquals(listOf("c", "b", "a", "d"), s.ids())
+        assertEquals(4, s.ids().toSet().size)
+    }
+
+    @Test fun movingUngroupedTabIntoGroupBlockDoesNotSplitIt() {
+        var s = state("a", "b", "c", "d")
+        s = TabReducer.createGroup(s, TabGroup("g", "Work"), listOf("b", "c"))
+        s = TabReducer.move(s, "d", 2)
+        assertEquals(listOf("a", "b", "c", "d"), s.ids())
+        assertEquals(4, s.ids().toSet().size)
+    }
+
+    @Test fun undoRestoresGroupedTabIntoItsBlock() {
+        var s = state("a", "b", "c", "d")
+        s = TabReducer.createGroup(s, TabGroup("g", "Work"), listOf("b", "c"))
+        s = TabReducer.close(s, "c", ++clock)
+        s = TabReducer.move(s, "b", 2)
+        assertEquals(listOf("a", "d", "b"), s.ids())
+        s = TabReducer.undo(s, ++clock)
+        assertEquals(listOf("a", "d", "c", "b"), s.ids())
+        assertEquals("g", s.tab("c")!!.groupId)
+        assertEquals(4, s.ids().toSet().size)
+    }
+
+    @Test fun createGroupWithExistingIdReplacesInsteadOfDuplicating() {
+        var s = state("a", "b")
+        s = TabReducer.createGroup(s, TabGroup("g", "Work"), listOf("a"))
+        s = TabReducer.createGroup(s, TabGroup("g", "Work 2"), listOf("b"))
+        assertEquals(1, s.groups.size)
+        assertEquals("Work 2", s.groups.single().name)
+        assertEquals("g", s.tab("a")!!.groupId)
+        assertEquals("g", s.tab("b")!!.groupId)
+    }
+
+    @Test fun rapidGroupChurnKeepsInvariants() {
+        var s = state("a", "b", "c", "d", "e")
+        s = TabReducer.createGroup(s, TabGroup("g1", "One"), listOf("b", "d"))
+        s = TabReducer.setGroup(s, "e", "g1")
+        s = TabReducer.setGroup(s, "e", null)
+        s = TabReducer.move(s, "d", 0)
+        s = TabReducer.setGroup(s, "a", "g1")
+        // No tab lost or duplicated; the group block travelled with its
+        // first member through every reorder and stays one contiguous run.
+        assertEquals(listOf("d", "b", "a", "e", "c"), s.ids())
+        assertEquals(listOf("a", "b", "c", "d", "e"), s.ids().sorted())
+        fun contiguous(groupId: String): Boolean {
+            val idx = s.tabs.withIndex().filter { it.value.groupId == groupId }.map { it.index }
+            return idx == (idx.first() until idx.first() + idx.size).toList()
+        }
+        s.groups.forEach { assertTrue("group ${it.id} contiguous", contiguous(it.id)) }
+    }
 }

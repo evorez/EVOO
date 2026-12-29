@@ -141,18 +141,24 @@ private val BAR_HEIGHT = 50.dp
 /** The bar lies over pictures of pages, which would show through the words on it. */
 private const val BAR_FILL = 0.6f
 
-private sealed interface Entry {
+internal sealed interface Entry {
     data class Header(val group: TabGroup, val count: Int) : Entry
     data class Item(val tab: Tab) : Entry
 }
 
-/** Groups are kept contiguous by the reducer, so a header goes before each group's first tab. */
-private fun entries(tabs: List<Tab>, state: TabsState): List<Entry> = buildList {
-    var lastGroup: String? = null
+/**
+ * One header per group, before its first tab. The reducer keeps groups
+ * contiguous, but this also guards with an emitted-set: a split group (from
+ * any present or future path, or restored legacy state) must still emit a
+ * single header — two headers shared one Lazy key and crashed the overview.
+ */
+internal fun entries(tabs: List<Tab>, state: TabsState): List<Entry> = buildList {
+    val emitted = mutableSetOf<String>()
     for (tab in tabs) {
         val group = state.groups.firstOrNull { it.id == tab.groupId }
-        if (group != null && group.id != lastGroup) add(Entry.Header(group, tabs.count { it.groupId == group.id }))
-        lastGroup = group?.id
+        if (group != null && emitted.add(group.id)) {
+            add(Entry.Header(group, tabs.count { it.groupId == group.id }))
+        }
         add(Entry.Item(tab))
     }
 }
