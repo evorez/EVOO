@@ -1,0 +1,167 @@
+# EVO Fix Tracker — FIX-01 … FIX-14
+
+Statuses: ⬜ Pending · 🔵 Working · 🟡 Implemented but unverified ·
+✅ Verified with evidence · 🔧 Incomplete · 🔒 Genuine external blocker.
+
+Each entry is completed as its fix lands: requirement, root cause, relevant
+files, selected approach, implementation, acceptance criteria, tests, actual
+results, remaining limitations, commit hash, next action.
+
+---
+
+## FIX-01 — YouTube PiP (P1)
+- Status: ⬜ Pending
+- Requirement: stable native PiP on mobile UA without forced desktop mode,
+  forced `play()` loops, or fake playback; correct aspect ratio; no browser
+  overlays in PiP; restore position; preserve intentional pauses.
+- Root cause / files / approach: TBD (audit of MainActivity PiP +
+  WebViewSession lifecycle).
+- Acceptance: PiP entry/exit never pauses a playing video unless the user or
+  the site intends it; automated tests for the PiP decision logic.
+- Tests: TBD. Results: TBD. Limitations: real-YouTube behaviour needs device.
+- Commit: — · Next: audit in P1.
+
+## FIX-02 — Download Dynamic Island visibility (P2)
+- Status: ⬜ Pending
+- Requirement: Island hidden while Downloads screen visible; restored on
+  leave if a download is still active; no job interruption, no flicker.
+- Root cause / files / approach: TBD.
+- Acceptance: state-driven visibility derived from (active download &&
+  downloads screen not current); unit tests on the visibility decision.
+- Tests: TBD. Results: TBD. Limitations: TBD.
+- Commit: — · Next: audit in P2.
+
+## FIX-03 — Downloads back-navigation crash (P0)
+- Status: ⬜ Pending
+- Requirement: Downloads → system gesture / button / toolbar arrow / rapid
+  repeated back never crashes; downloads continue after leaving.
+- Root cause / files / approach: TBD (shares FIX-12 audit).
+- Acceptance: single-pop guarantee; regression test(s) named in EVO_CRASH_REPORT.
+- Tests: TBD. Results: TBD. Limitations: gesture timing needs device.
+- Commit: — · Next: FIX-12 audit.
+
+## FIX-04 — Instant link & new-tab response (P1)
+- Status: ⬜ Pending
+- Requirement: navigation accepted → destination state + URL reflected
+  immediately, homepage dismissed, lightweight loading surface, no fake
+  progress, no unrelated previous page shown; download links show a
+  "preparing" state without blank tabs.
+- Root cause / files / approach: TBD (creation/session/filter init audit).
+- Acceptance: tests around navigation-accept state transitions.
+- Tests: TBD. Results: TBD. Limitations: TBD.
+- Commit: — · Next: audit in P1.
+
+## FIX-05 — Split View stability & simultaneous tabs (P0)
+- Status: ⬜ Pending
+- Requirement (owner decision): Split View menu contains ONLY Tabs +
+  Split View Settings (no profile controls). Both panes stay operational
+  simultaneously; touching one never suspends/freezes the other; independent
+  nav/scroll/load/video; profile isolation preserved behind the scenes.
+- Root cause / files / approach: TBD (pane suspension audit).
+- Acceptance: pane lifecycle = visible⇒resumed; tests for pane-focus logic.
+- Tests: TBD. Results: TBD. Limitations: dual-pane WebView behaviour needs device.
+- Commit: — · Next: audit in P0.
+
+## FIX-06 — Complete tab group system (P3)
+- Status: ⬜ Pending
+- Requirement: create/add/rename/color/collapse/expand/move/remove/ungroup/
+  reorder/close-with-confirmation/undo; drag & drop incl. cross-group,
+  ungroup-by-drag-out, group reorder, drop below last row, edge auto-scroll,
+  valid-target highlight, haptics, spring settling; single source of truth;
+  persisted; no cross-profile leakage.
+- Root cause / files / approach: TBD (depends on FIX-09).
+- Acceptance: reducer-level tests for every op; persistence round-trip test.
+- Tests: TBD. Results: TBD. Limitations: drag feel needs device.
+- Commit: — · Next: after FIX-09.
+
+## FIX-07 — Advanced high-speed download engine (P2)
+- Status: ⬜ Pending
+- Requirement: connections Auto/1/4/8/16/32 (adaptive default, 32 = ceiling),
+  validated Range/206 handling, per-segment retry with backoff+jitter,
+  real pause/resume with ETag/Last-Modified validation, queue + limits +
+  Wi-Fi-only + battery mode + speed limiter, storage checks, honest UI
+  (speed/size/ETA/connections/retry/queue), unknown size stays indeterminate.
+  See `docs/EVO_DOWNLOAD_ENGINE.md`.
+- Root cause / files / approach: TBD (existing engine audit).
+- Acceptance: unit tests with a local fake server (range ok / range ignored /
+  429 / 5xx / interrupted / changed resource); file-integrity assertions.
+- Tests: TBD. Results: TBD. Limitations: real-server throughput needs device.
+- Commit: — · Next: audit in P2.
+
+## FIX-08 — Remove adblocking, preserve tracker protection (P1)
+- Status: ⬜ Pending
+- Requirement (supersedes all prior adblock work): remove Evo Adblocker
+  settings, ad subscriptions, ad cosmetic rules/scriptlets, ad counters/
+  stats, ad update workers; PRESERVE tracker protection, privacy DASHBOARD,
+  private DNS, HTTPS, cookies, private browsing, shared filter infra needed
+  by trackers. Checkpoint commit first. No replacement adblocker.
+- Root cause / files / approach: TBD (dependency audit core/blocker).
+- Acceptance: tracker-protection deterministic tests green post-migration;
+  ad-only symbols/settings gone; engine still loads tracker lists.
+- Tests: TBD. Results: TBD. Limitations: TBD.
+- Commit: checkpoint TBD · Next: audit in P1.
+
+## FIX-09 — Tab-group crash (P0)
+- Status: ⬜ Pending
+- Requirement: adding a tab to a group must not crash; no lost/duplicate tabs,
+  no corrupted group state across restart/rapid ops/load-in-progress.
+- Root cause / files / approach: TBD (see EVO_CRASH_REPORT.md).
+- Acceptance: reducer/invariant tests for the reported scenarios.
+- Tests: TBD. Results: TBD. Limitations: TBD.
+- Commit: — · Next: audit in P0 (after FIX-12).
+
+## FIX-10 — Settings back crash (P0)
+- Status: ⬜ Pending
+- Requirement: every nested Settings screen survives system gesture,
+  predictive back (incl. cancellation), toolbar arrow, 3-button nav, rapid
+  nav, back-during-animation/keyboard/preference-update; one action = one
+  valid transition.
+- Root cause / files / approach: TBD (shares FIX-12 audit).
+- Acceptance: single-pop guarantee in shared scaffold; regression coverage.
+- Tests: TBD. Results: TBD. Limitations: gesture feel needs device.
+- Commit: — · Next: FIX-12 audit.
+
+## FIX-11 — Download file frame & source logo (P2)
+- Status: ⬜ Pending
+- Requirement: download row shows file-type frame with source favicon/app
+  icon INSIDE immediately at download start (no waiting for the file);
+  cached favicon only, never third-party services, no private-browsing leak;
+  stable size, theme-correct, no layout jumps.
+- Root cause / files / approach: TBD.
+- Acceptance: icon present from row creation; screenshot/unit coverage.
+- Tests: TBD. Results: TBD. Limitations: TBD.
+- Commit: — · Next: audit in P2.
+
+## FIX-12 — Global navigation crash audit (P0, highest priority)
+- Status: ⬜ Pending
+- Requirement: find shared root cause(s) behind Downloads/Settings/Wallet/
+  Privacy-Dashboard back crashes; central fix; no blanket try/catch, no
+  disabling system back, no "replace back with Home". See EVO_CRASH_REPORT.md.
+- Root cause / files / approach: TBD.
+- Acceptance: automated navigation regression coverage per reachable screen;
+  dialogs→keyboard→sheet→previous destination ordering preserved.
+- Tests: TBD. Results: TBD. Limitations: TBD.
+- Commit: — · Next: audit now.
+
+## FIX-13 — Hard reload & reload performance (P1)
+- Status: ⬜ Pending
+- Requirement: normal tap = efficient reload; long-press = Hard Reload
+  (bypass HTTP cache where supported, keep cookies/auth/passwords/storage,
+  restore cache behaviour after, no engine recreation, POST-safe, immediate
+  feedback). Hard reload is for freshness, not claimed speed.
+- Root cause / files / approach: TBD.
+- Acceptance: WebView cache-mode tests; long-press action present.
+- Tests: TBD. Results: TBD. Limitations: TBD.
+- Commit: — · Next: audit in P1.
+
+## FIX-14 — Background tab & network persistence (P1)
+- Status: ⬜ Pending
+- Requirement: stop over-aggressive suspension; distinguish focused / visible
+  split / background / media / downloading / suspended / discarded; retention
+  setting 5m/15m/30m/1h/until-memory-pressure (balanced default); protect
+  split panes, active downloads/media, pinned tabs; graceful process-death
+  recovery; never persist private content to ordinary restoration storage.
+- Root cause / files / approach: TBD.
+- Acceptance: lifecycle-policy unit tests; setting persisted + honoured.
+- Tests: TBD. Results: TBD. Limitations: OS process management is external.
+- Commit: — · Next: audit in P1.

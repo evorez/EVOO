@@ -1,62 +1,55 @@
-# Project EVO — Master Correction & Engine Upgrade Pipeline
+# EVO Master Pipeline — Stability, Performance & Engine Update
 
-Branch: `arena/c6434edf-evoo` (from `evo-legacy-development` @ `6b2ca0a`)
-Started: 2026-12-28. Owner instruction: autonomous execution of EVO-01…EVO-20,
-6-step pipeline per requirement (Understand → Analyse → Research → Implement →
-Verify → Re-evaluate), no stopping between phases.
+Started: 2026-12-24 (owner brief: "PROJECT EVO — STABILITY, PERFORMANCE & ENGINE UPDATE")
+Branch: `arena/c6434edf-evoo` (development). Never merge to main, never publish a
+production release, never touch signing credentials without explicit owner permission.
 
-## How to resume (new session)
+## Mandatory loop per requirement
 
-1. Read this file + `docs/EVO_REQUIREMENTS.md` + `docs/EVO_REMAINING_WORK.md`.
-2. `git log --oneline -15` and `git status` — continue from the first ⬜/🔧 item.
-3. Do not redo ✅ work. Local incremental commits only; push + remote CI only at
-   the final implementation stage (owner §24). Never merge to main, no production.
+UNDERSTAND → ANALYSE → SELECT SKILLS → IMPLEMENT → VERIFY → RE-EVALUATE →
+(checkpoint commit) → CONTINUE. No stopping after any phase; independent
+blocked items never block the rest. No fabricated verification: compile-only
+evidence is recorded as "implemented but unverified", never "verified".
 
-## Pipeline log
+## Execution order (owner §15)
 
-| Phase | Scope | Status |
-|---|---|---|
-| Audit | Code audit per requirement (grep/read evidence in `EVO_REQUIREMENTS.md`) | ✅ 2026-12-28 |
-| P0 | EVO-12, EVO-13, EVO-17 (crashes) | 🔧 in progress |
-| P1 | EVO-03, EVO-06, EVO-04, EVO-08, EVO-09 | ⬜ |
-| P2 | EVO-10, EVO-11, EVO-02 | ⬜ |
-| P3 | EVO-01, EVO-05, EVO-07, EVO-14, EVO-15, EVO-16, EVO-18, EVO-19, EVO-20 | ⬜ |
-| P4 | Full regression: push dev branch, remote CI, fresh debug APK link | ⬜ |
+- **P0 — Crash elimination:** FIX-12 (global navigation), FIX-03 (Downloads
+  back crash), FIX-10 (Settings back crash), FIX-09 (tab-group crash),
+  FIX-05 (Split View).
+- **P1 — Performance & stability:** FIX-08 (selective adblock removal,
+  tracker protection preserved), FIX-04 (instant navigation), FIX-13 (hard
+  reload), FIX-14 (background tabs), FIX-01 (YouTube PiP).
+- **P2 — Download engine:** FIX-07 (segmented downloader), FIX-02 (Dynamic
+  Island visibility), FIX-11 (download source-logo frames).
+- **P3 — Tab management:** FIX-06 (complete tab groups).
+- **P4 — Integration, regression & delivery:** full diff re-audit (§17),
+  single push of the dev branch, CI, APK + SHA-256 delivery (§18), final
+  requirement-by-requirement report (§19).
 
-## Commit log (this task)
+## Supersessions (owner §00/§08/§05)
 
-| Commit | What |
-|---|---|
-| (fill in as work lands) | |
+- FIX-08 supersedes all previous adblock requirements: advertising-specific
+  blocking is **removed**; tracker protection **must remain**.
+- FIX-05 supersedes the previous split-profile disable: the Split View menu
+  contains **only** "Tabs" and "Split View Settings" — no profile controls.
+  Normal (non-split) profile functionality stays intact.
 
-## Verified baseline before this task
+## Verification reality (recorded honestly)
 
-- HEAD `3bb4fd1`, CI run `52286795332` SUCCESS (241 unit tests, API26 65/0/12 skip,
-  API36 65/0/0). Debug APK in that run's `apks` artifact (20,744,892 B).
-- Prior-round invariants still in force (see `EVO_REQUIREMENTS.md` §Prior).
+The sandbox has no JDK/Android SDK: local compilation is impossible.
+Compilation, unit tests, lint and emulator tests run on GitHub CI at the
+final push. Device-only behaviours (PiP on real YouTube, WebView timing,
+gesture feel) cannot be verified here and are marked accordingly
+(🟡 implemented-but-unverified) with the owner's device test requested in
+`docs/EVO_PENDING.md`. Production wallet limitations remain as documented
+(`customCryptoAudited:false`, `productionReleaseBlocked:true`) — untouched.
 
-## Global constraints (owner)
+## File map
 
-- Preserve all user data: profiles, vaults, downloads, bookmarks, cookies, settings.
-- Never fabricate verification; distinguish confirmed findings from hypotheses.
-- Wallet: exclusively native Evo Wallet UI; never report unavailable balance as 0;
-  preserve security warnings; unaudited hand-rolled ECC stays a production blocker.
-- Adblock: respect licences; never execute downloaded code; honest rule accounting;
-  never replace a healthy ruleset with empty/invalid/partial; no raw socket errors in UI.
-- PiP: no play()-polling hacks; respect site restrictions/user pause.
-- Branding: official red Evo wing logo only; names Evo / Project Evo / Evo Wallet /
-  Evo Adblocker; onboarding title exactly "Welcome to Project Evo".
-- Captions: rows = icon + title + trailing value/switch/chevron. Keep errors,
-  warnings, values, accessibility text; education → info dialogs.
-- Performance: no main-thread filtering, no per-frame recomposition for clock,
-  no WebView reconstruction for theme/slider changes.
-
-## Assets
-
-- Owner portrait (image 7, verified visually 2026-12-28): copied + resized to
-  `app/src/main/res/drawable-nodpi/owner_portrait.jpg` (720×720, 80 KB).
-  Single replaceable asset for EVO-18. Original upload kept outside repo.
-- Official logo: `app/src/main/res/drawable-nodpi/evo_logo.png` (red wing,
-  transparent). Launcher foreground `mipmap-*/ic_launcher_foreground.png` is the
-  same wing in safe zone. Central branding resource for EVO-01: `ui/AppMark.kt`
-  must render this artwork (currently draws the obsolete black/blue mark).
+- `docs/EVO_FIX_TRACKER.md` — per-fix record (root cause, files, approach,
+  tests, results, commit, status).
+- `docs/EVO_CRASH_REPORT.md` — navigation-crash audit (FIX-12/03/10) and
+  tab-group crash (FIX-09): hypotheses, evidence, fixes.
+- `docs/EVO_DOWNLOAD_ENGINE.md` — download audit, architecture, benchmarks.
+- `docs/EVO_TEST_EVIDENCE.md` — test runs and their actual outcomes.
+- `docs/EVO_PENDING.md` — blocked/unverified items needing owner/device.
