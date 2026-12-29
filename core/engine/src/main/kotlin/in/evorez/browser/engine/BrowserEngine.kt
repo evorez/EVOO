@@ -214,6 +214,15 @@ interface EngineSession {
 
     fun load(url: String)
     fun reload()
+
+    /**
+     * Reload bypassing HTTP caches where the platform supports it — fresh
+     * copies of the page and its resources, with cookies, storage and
+     * saved passwords untouched. Its purpose is freshness, not speed.
+     * Engines without a cache bypass fall back to a plain reload.
+     */
+    fun hardReload() = reload()
+
     fun stop()
     fun goBack()
     fun goForward()

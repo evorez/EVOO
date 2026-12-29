@@ -192,7 +192,7 @@ results, remaining limitations, commit hash, next action.
 - Commit: — · Next: audit now.
 
 ## FIX-13 — Hard reload & reload performance (P1)
-- Status: ⬜ Pending
+- Status: 🟡 Implemented but unverified (device pending)
 - Requirement: normal tap = efficient reload; long-press = Hard Reload
   (bypass HTTP cache where supported, keep cookies/auth/passwords/storage,
   restore cache behaviour after, no engine recreation, POST-safe, immediate

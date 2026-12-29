@@ -211,8 +211,21 @@ internal class WebViewSession(
 
     override fun reload() {
         val error = mutableState.value.error
-        update { copy(error = null) }
+        // Show progress from the tap, not from the first response (FIX-13):
+        // reload is a load like any other, starting right now.
+        update { copy(error = null, loading = true) }
         requestedAt = SystemClock.elapsedRealtime()
+        if (error != null && error.url.isNotEmpty() && error.url != webView.url) load(error.url) else webView.reload()
+    }
+
+    override fun hardReload() {
+        val error = mutableState.value.error
+        update { copy(error = null, loading = true) }
+        requestedAt = SystemClock.elapsedRealtime()
+        // Drop the HTTP cache (never cookies, storage or passwords), then
+        // reload exactly as a normal reload would — the engine keeps its
+        // own POST/resubmission handling; nothing is resubmitted by us.
+        webView.clearCache(false)
         if (error != null && error.url.isNotEmpty() && error.url != webView.url) load(error.url) else webView.reload()
     }
 

@@ -56,7 +56,15 @@ and honest gaps (device-only checks → EVO_PENDING.md).
   `leaveDownload` (formalized further in FIX-07). No artificial delays
   found in the navigation path; DB/filter work is off-main-thread.
 - Device feel (tap→URL/progress immediacy): pending (EVO_PENDING.md).
-### FIX-13 (hard reload) — TBD
+### FIX-13 (hard reload)
+- Engine: `EngineSession.hardReload()` (default = reload; WebView impl
+  clears HTTP cache only + reloads; cookies/storage/passwords untouched;
+  POST behaviour remains the engine's own reload handling).
+- Normal reload now flags loading=true at tap (was silent until response).
+- Cosmetics: applied once per document (committed+finished dedupe via
+  `PageContext.cosmeticsUrl`, reset on document start).
+- UI: long-press Reload (address bar + split band) → sheet with
+  Hard Reload / Reload. Device check pending (EVO_PENDING.md).
 ### FIX-14 (tab lifecycle policy) — TBD
 ### FIX-01 (PiP) — TBD
 ### FIX-07 (download engine, fake-server suite) — TBD

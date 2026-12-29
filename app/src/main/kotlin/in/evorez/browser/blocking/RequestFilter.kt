@@ -27,6 +27,9 @@ class PageContext(@Volatile var policy: EffectivePolicy) {
     /** The load failed; what follows is the engine's error page, not a visit. */
     var failed = false
 
+    /** FIX-13: the URL cosmetics were last applied to in this document. */
+    @Volatile var cosmeticsUrl: String? = null
+
     val ads = AtomicInteger()
     val trackers = AtomicInteger()
 
@@ -47,6 +50,7 @@ class PageContext(@Volatile var policy: EffectivePolicy) {
      */
     @Synchronized
     fun documentStarted() {
+        cosmeticsUrl = null
         val before = requested
         requested = null
         if (before == null) {

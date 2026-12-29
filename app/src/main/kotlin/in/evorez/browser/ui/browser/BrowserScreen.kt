@@ -146,6 +146,7 @@ fun BrowserScreen() {
     var toolbarOpen by remember { mutableStateOf(false) }
     var siteOpen by remember { mutableStateOf(false) }
     var findOpen by remember(tab?.id) { mutableStateOf(false) }
+    var reloadMenu by remember { mutableStateOf(false) }
     var addressMenu by remember { mutableStateOf(false) }
 
     val newTabPage = tab == null || UrlDisplay.isNewTab(tab.url)
@@ -290,6 +291,7 @@ fun BrowserScreen() {
         edit = { editing = true },
         site = { if (!newTabPage) siteOpen = true },
         reload = vm::reload,
+        reloadLongPress = { reloadMenu = true },
         stop = vm::stop,
         back = { vm.goBack() },
         forward = vm::goForward,
@@ -395,6 +397,7 @@ fun BrowserScreen() {
                         state = state,
                         onEdit = { editing = true },
                         onClose = { vm.exitSplit() },
+                        onReloadLongPress = { reloadMenu = true },
                     )
                 }
                 SplitContent(
@@ -550,6 +553,20 @@ fun BrowserScreen() {
     }
     if (addressMenu && !inPip) AddressMenu(url, onDismiss = { addressMenu = false })
     if (siteOpen && !inPip) SiteSheet(url, onDismiss = { siteOpen = false })
+    if (reloadMenu && !inPip) {
+        // FIX-13: long-pressing Reload offers Hard Reload — fresh copies
+        // bypassing the HTTP cache (cookies and storage untouched). It is
+        // for freshness, not speed, and says so.
+        EvoSheet("Reload", onDismiss = { reloadMenu = false }) { dismiss ->
+            ListRow(
+                "Hard Reload",
+                glyph = Glyphs.Reload,
+                subtitle = "Fetch fresh copies, bypassing the HTTP cache",
+                onClick = { vm.hardReload(); dismiss() },
+            )
+            ListRow("Reload", glyph = Glyphs.Reload, onClick = { vm.reload(); dismiss() })
+        }
+    }
     if (!inPip) vm.contextTarget?.let { (source, target) -> ContextMenuSheet(source, target) }
 }
 
@@ -660,6 +677,7 @@ private fun SplitBand(
     state: AddressBarState,
     onEdit: () -> Unit,
     onClose: () -> Unit,
+    onReloadLongPress: () -> Unit = {},
 ) {
     val vm = app.vm
     val colors = Evo.colors
@@ -710,6 +728,7 @@ private fun SplitBand(
             if (state.loading) Glyphs.Close else Glyphs.Reload,
             if (state.loading) "Stop loading" else "Reload",
             onClick = { if (state.loading) vm.stop() else vm.reload() },
+            onLongClick = onReloadLongPress,
             size = 40.dp, iconSize = 19.dp,
         )
         EvoIconButton(

@@ -1366,7 +1366,11 @@ class BrowserViewModel @Inject constructor(
 
     private fun applyCosmetics(session: EngineSession, url: String) {
         val page = pages[session] ?: return
+        // Committed and finished both call this for the same document;
+        // the second identical evaluation only cost reload time (FIX-13).
+        if (page.cosmeticsUrl == url) return
         val enabled = cosmeticEnabled(page.policy, url) ?: return
+        page.cosmeticsUrl = url
         session.evaluate(
             cosmetics.pageScript(container.blocker.engine.value, url, enabled, engine.capabilities.documentStartScripts),
         )
@@ -1521,6 +1525,23 @@ class BrowserViewModel @Inject constructor(
             current == null -> activate()
             error != null && error.url.isNotEmpty() -> load(error.url)
             else -> current.reload()
+        }
+    }
+
+    /**
+     * FIX-13: long-press Reload. Bypasses HTTP caches for fresh copies;
+     * cookies, authentication, saved passwords and site storage are
+     * preserved, and normal cache behaviour resumes for later loads
+     * (the cache simply refills). No engine recreation.
+     */
+    fun hardReload() {
+        val tab = mutableTabs.value.selected ?: return
+        val error = ownErrors.remove(tab.id)
+        val current = mutableSession.value
+        when {
+            current == null -> activate()
+            error != null && error.url.isNotEmpty() -> load(error.url)
+            else -> current.hardReload()
         }
     }
 

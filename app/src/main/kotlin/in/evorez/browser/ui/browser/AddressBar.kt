@@ -144,6 +144,8 @@ class AddressBarActions(
     val edit: () -> Unit,
     val site: () -> Unit,
     val reload: () -> Unit,
+    /** FIX-13: long-pressing Reload offers Hard Reload. */
+    val reloadLongPress: () -> Unit = {},
     val stop: () -> Unit,
     val back: () -> Unit,
     val forward: () -> Unit,
@@ -355,7 +357,10 @@ private fun AddressRow(state: AddressBarState, actions: AddressBarActions, fille
             // Nothing to balance the search button with: the placeholder needs the room.
             state.onNewTabPage || barBack -> Spacer(Modifier.width(8.dp))
             state.loading -> EvoIconButton(Glyphs.Close, "Stop loading", actions.stop, size = button, iconSize = 17.dp)
-            star == null || roomy -> EvoIconButton(Glyphs.Reload, "Reload", actions.reload, size = button, iconSize = 17.dp)
+            star == null || roomy -> EvoIconButton(
+                Glyphs.Reload, "Reload", actions.reload, size = button, iconSize = 17.dp,
+                onLongClick = actions.reloadLongPress,
+            )
         }
     }
 }
