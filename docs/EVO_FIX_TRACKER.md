@@ -10,16 +10,40 @@ results, remaining limitations, commit hash, next action.
 ---
 
 ## FIX-01 — YouTube PiP (P1)
-- Status: ⬜ Pending
-- Requirement: stable native PiP on mobile UA without forced desktop mode,
-  forced `play()` loops, or fake playback; correct aspect ratio; no browser
-  overlays in PiP; restore position; preserve intentional pauses.
-- Root cause / files / approach: TBD (audit of MainActivity PiP +
-  WebViewSession lifecycle).
-- Acceptance: PiP entry/exit never pauses a playing video unless the user or
-  the site intends it; automated tests for the PiP decision logic.
-- Tests: TBD. Results: TBD. Limitations: real-YouTube behaviour needs device.
-- Commit: — · Next: audit in P1.
+- Status: 🟡 Implemented but unverified (device pending — see below)
+- Observation: mobile-UA YouTube repeatedly pauses in PiP; desktop UA on
+  the same device/WebView does not. Entry/exit pauses were already fixed
+  (@776f4ab); this is the *repeated during-PiP* remainder.
+- Audit (ruled out): activity lifecycle re-pauses (onStop suppresses the
+  pause command in PiP; sessions stay resumed via visibility policy),
+  surface reparenting (PiP keeps the page + fullscreen view composed
+  underneath; WebContent reparents safely), overlay chrome (suppressed),
+  aspect ratio (clamped-params logic sound), PiP toggle action (user-only).
+- Root-cause hypothesis (best evidence): competing media sessions. EVO
+  publishes its own framework MediaSession and marks it active whenever
+  anything plays (`media/MediaCenter.kt`). Mobile YouTube drives its
+  player from its JS MediaSession and pauses on losing session focus;
+  the desktop player ignores that signal — matching the owner's clue
+  exactly. Secondary suspect (unfixable app-side, documented): Chromium
+  page-visibility reporting inside PiP windows on some WebView versions.
+- Fix: `MediaCenter.suppressPublish` — while in PiP, EVO's session is
+  never published/active and the audio-noisy receiver stands down; state
+  tracking continues. Toggled from
+  `MainActivity.onPictureInPictureModeChanged`. The page's own session
+  owns transport in PiP; EVO's resumes on PiP exit. No forced play(), no
+  UA change, no fake loops; intentional pauses (PiP button, transport,
+  noisy-audio outside PiP) still work.
+- Acceptance: with mobile UA, YouTube PiP plays without repeated pauses;
+  PiP play/pause button still controls the video; ordinary HTML5 <video>
+  behaves the same; lock-screen controls come from the page session in
+  PiP and from EVO again after exit.
+- Tests: no JVM-testable surface (framework MediaSession); evidence is
+  the audit above + owner device run (EVO_PENDING.md: mobile vs desktop
+  UA, 3-minute PiP watch, HTML5 video page, PiP toggle button).
+- Limitations: if a given WebView build reports the page hidden in PiP,
+  mobile players that obey visibility may still pause — that is an
+  engine/platform behaviour no compliant app-side code can override.
+- Commit: this commit · Next: P2 (FIX-07 → FIX-02 → FIX-11).
 
 ## FIX-02 — Download Dynamic Island visibility (P2)
 - Status: ⬜ Pending

@@ -76,7 +76,11 @@ and honest gaps (device-only checks → EVO_PENDING.md).
   completion; HTTP downloads already outlive tabs by design.
 - Unsaved form/scroll state rides the existing saveState-on-release path.
   Device retention behaviour pending (EVO_PENDING.md).
-### FIX-01 (PiP) — TBD
+### FIX-01 (PiP)
+- No JVM surface to unit-test (framework MediaSession). Evidence =
+  source audit (pause-command sources enumerated: PiP toggle, onStop
+  suppressed in PiP, MediaCenter transport/noisy only) + suppression
+  fix. Device verification explicitly pending (EVO_PENDING.md #1).
 ### FIX-07 (download engine, fake-server suite) — TBD
 ### FIX-02 (island visibility) — TBD
 ### FIX-11 (source-logo frames) — TBD

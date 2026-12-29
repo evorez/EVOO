@@ -275,11 +275,16 @@ class MainActivity : FragmentActivity(), ActivityBridge {
         // The small window floats over other apps without the activity ever stopping, so lock
         // now: expanding it back into EVO then asks to unlock.
         if (isInPictureInPictureMode) {
+            // FIX-01: EVO's own media session stands down in PiP so the
+            // page's session owns transport unchallenged (see MediaCenter).
+            container.media.suppressPublish = true
             // Re-assert the (playing) session as active on PiP entry:
             // WebView resumed at important priority, so entry itself can
             // never pause the video (the reported auto-pause).
             viewModel.onStart()
             lock()
+        } else {
+            container.media.suppressPublish = false
         }
     }
 

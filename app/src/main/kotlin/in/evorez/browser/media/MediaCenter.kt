@@ -48,6 +48,29 @@ class MediaCenter(private val context: Context) {
     }
     private var listening = false
 
+    /**
+     * FIX-01: while the video is in picture-in-picture, EVO's own framework
+     * MediaSession stands down completely (not published, not active, no
+     * noisy-audio receiver). The page's own media session — YouTube's on
+     * mobile — owns transport then. Two active sessions compete for the
+     * system's media focus, and the mobile player (unlike the desktop
+     * player, which ignores session focus) pauses when it loses it: that
+     * is the "mobile UA pauses in PiP, desktop UA doesn't" clue. State
+     * tracking (`current`) continues either way.
+     */
+    @Volatile
+    var suppressPublish: Boolean = false
+        set(value) {
+            field = value
+            if (value) {
+                mediaSession.isActive = false
+                listenForNoise(false)
+            } else {
+                mutableCurrent.value?.let { if (it.playing) publish(it) }
+                mutableCurrent.value?.let { listenForNoise(it.playing) }
+            }
+        }
+
     fun onBecomingNoisy() = command("pause")
 
     fun update(session: EngineSession, media: MediaState, title: String, source: String, private: Boolean) {
@@ -67,7 +90,7 @@ class MediaCenter(private val context: Context) {
         }
         mutableCurrent.value = next
         publish(next)
-        listenForNoise(next.playing)
+        listenForNoise(!suppressPublish && next.playing)
     }
 
     fun release(session: EngineSession) {
@@ -94,6 +117,7 @@ class MediaCenter(private val context: Context) {
     }
 
     private fun publish(now: NowPlaying) {
+        if (suppressPublish) return
         mediaSession.setMetadata(
             MediaMetadata.Builder()
                 .putString(MediaMetadata.METADATA_KEY_TITLE, now.title)
