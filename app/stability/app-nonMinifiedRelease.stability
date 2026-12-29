@@ -37,12 +37,13 @@ private fun in.evorez.browser.ui.DownloadBadge(record: in.evorez.browser.model.D
     - fraction: STABLE (class with no mutable properties)
 
 @Composable
-internal fun in.evorez.browser.ui.DownloadIsland(active: kotlin.Boolean, modifier: androidx.compose.ui.Modifier): kotlin.Unit
+internal fun in.evorez.browser.ui.DownloadIsland(active: kotlin.Boolean, modifier: androidx.compose.ui.Modifier, hiddenByScreen: kotlin.Boolean): kotlin.Unit
   skippable: true
   restartable: true
   params:
     - active: STABLE (primitive type)
     - modifier: STABLE (marked @Stable or @Immutable)
+    - hiddenByScreen: STABLE (primitive type)
 
 @Composable
 private fun in.evorez.browser.ui.DownloadQuestion(prompt: in.evorez.browser.browser.Prompt.Download): kotlin.Unit
@@ -690,7 +691,7 @@ public fun in.evorez.browser.ui.browser.SiteSheet(url: kotlin.String, onDismiss:
     - onDismiss: STABLE (function type)
 
 @Composable
-private fun in.evorez.browser.ui.browser.SplitBand(split: in.evorez.browser.tabs.SplitState, state: in.evorez.browser.ui.browser.AddressBarState, onEdit: kotlin.Function0<kotlin.Unit>, onClose: kotlin.Function0<kotlin.Unit>): kotlin.Unit
+private fun in.evorez.browser.ui.browser.SplitBand(split: in.evorez.browser.tabs.SplitState, state: in.evorez.browser.ui.browser.AddressBarState, onEdit: kotlin.Function0<kotlin.Unit>, onClose: kotlin.Function0<kotlin.Unit>, onReloadLongPress: kotlin.Function0<kotlin.Unit>): kotlin.Unit
   skippable: true
   restartable: true
   params:
@@ -698,6 +699,7 @@ private fun in.evorez.browser.ui.browser.SplitBand(split: in.evorez.browser.tabs
     - state: RUNTIME (requires runtime check)
     - onEdit: STABLE (function type)
     - onClose: STABLE (function type)
+    - onReloadLongPress: STABLE (function type)
 
 @Composable
 private fun in.evorez.browser.ui.browser.SplitContent(split: in.evorez.browser.tabs.SplitState, activeSession: in.evorez.browser.engine.EngineSession?, secondarySession: in.evorez.browser.engine.EngineSession?, onEdit: kotlin.Function0<kotlin.Unit>, onOpenTabs: kotlin.Function1<in.evorez.browser.tabs.SplitPaneId, kotlin.Unit>): kotlin.Unit
@@ -741,6 +743,16 @@ private fun in.evorez.browser.ui.browser.SplitPane(paneId: in.evorez.browser.tab
     - onOpenTabs: STABLE (function type)
 
 @Composable
+private fun in.evorez.browser.ui.browser.SplitPaneMenu(paneId: in.evorez.browser.tabs.SplitPaneId, maximized: kotlin.Boolean, onDismiss: kotlin.Function0<kotlin.Unit>, onOpenTabs: kotlin.Function0<kotlin.Unit>): kotlin.Unit
+  skippable: true
+  restartable: true
+  params:
+    - paneId: STABLE (class with no mutable properties)
+    - maximized: STABLE (primitive type)
+    - onDismiss: STABLE (function type)
+    - onOpenTabs: STABLE (function type)
+
+@Composable
 private fun in.evorez.browser.ui.browser.SplitPaneNewTab(profileName: kotlin.String, private: kotlin.Boolean, onSearch: kotlin.Function0<kotlin.Unit>): kotlin.Unit
   skippable: true
   restartable: true
@@ -748,15 +760,6 @@ private fun in.evorez.browser.ui.browser.SplitPaneNewTab(profileName: kotlin.Str
     - profileName: STABLE (String is immutable)
     - private: STABLE (primitive type)
     - onSearch: STABLE (function type)
-
-@Composable
-private fun in.evorez.browser.ui.browser.SplitProfileSheet(paneId: in.evorez.browser.tabs.SplitPaneId, tab: in.evorez.browser.tabs.Tab, onDismiss: kotlin.Function0<kotlin.Unit>): kotlin.Unit
-  skippable: true
-  restartable: true
-  params:
-    - paneId: STABLE (class with no mutable properties)
-    - tab: UNSTABLE (cross-module type without @Stable/@Immutable)
-    - onDismiss: STABLE (function type)
 
 @Composable
 private fun in.evorez.browser.ui.browser.StartBookmarks(): kotlin.Unit
@@ -1081,6 +1084,14 @@ public fun in.evorez.browser.ui.library.BookmarksScreen(): kotlin.Unit
   params:
 
 @Composable
+private fun in.evorez.browser.ui.library.DownloadFrame(record: in.evorez.browser.model.DownloadRecord, isPrivate: kotlin.Boolean): kotlin.Unit
+  skippable: true
+  restartable: true
+  params:
+    - record: UNSTABLE (cross-module type without @Stable/@Immutable)
+    - isPrivate: STABLE (primitive type)
+
+@Composable
 public fun in.evorez.browser.ui.library.DownloadsScreen(): kotlin.Unit
   skippable: true
   restartable: true
@@ -1182,6 +1193,13 @@ private fun in.evorez.browser.ui.reader.SwatchRow(title: kotlin.String, colors: 
     - colors: RUNTIME (requires runtime check)
     - selected: STABLE (primitive type)
     - onPick: STABLE (function type)
+
+@Composable
+internal fun in.evorez.browser.ui.rememberCachedFavicon(url: kotlin.String): android.graphics.Bitmap?
+  skippable: false
+  restartable: false
+  params:
+    - url: STABLE (String is immutable)
 
 @Composable
 private fun in.evorez.browser.ui.settings.AboutRoundButton(glyph: in.evorez.browser.design.Glyph, label: kotlin.String, onClick: kotlin.Function0<kotlin.Unit>): kotlin.Unit
@@ -1763,20 +1781,25 @@ public fun in.evorez.browser.ui.settingsState(): in.evorez.browser.model.Browser
   params:
 
 @Composable
-private fun in.evorez.browser.ui.tabs.GroupDialog(group: in.evorez.browser.tabs.TabGroup, onDismiss: kotlin.Function0<kotlin.Unit>): kotlin.Unit
+private fun in.evorez.browser.ui.tabs.GroupDialog(group: in.evorez.browser.tabs.TabGroup, memberCount: kotlin.Int, onMoveEarlier: kotlin.Function0<kotlin.Unit>, onMoveLater: kotlin.Function0<kotlin.Unit>, onDismiss: kotlin.Function0<kotlin.Unit>): kotlin.Unit
   skippable: true
   restartable: true
   params:
     - group: UNSTABLE (cross-module type without @Stable/@Immutable)
+    - memberCount: STABLE (primitive type)
+    - onMoveEarlier: STABLE (function type)
+    - onMoveLater: STABLE (function type)
     - onDismiss: STABLE (function type)
 
 @Composable
-private fun in.evorez.browser.ui.tabs.GroupHeader(entry: in.evorez.browser.ui.tabs.Entry.Header, modifier: androidx.compose.ui.Modifier, onEdit: kotlin.Function0<kotlin.Unit>): kotlin.Unit
+private fun in.evorez.browser.ui.tabs.GroupHeader(entry: in.evorez.browser.ui.tabs.Entry.Header, modifier: androidx.compose.ui.Modifier, highlighted: kotlin.Boolean, onToggleCollapse: kotlin.Function0<kotlin.Unit>, onEdit: kotlin.Function0<kotlin.Unit>): kotlin.Unit
   skippable: true
   restartable: true
   params:
     - entry: UNSTABLE (has mutable properties or unstable members)
     - modifier: STABLE (marked @Stable or @Immutable)
+    - highlighted: STABLE (primitive type)
+    - onToggleCollapse: STABLE (function type)
     - onEdit: STABLE (function type)
 
 @Composable
@@ -1911,6 +1934,20 @@ private fun in.evorez.browser.ui.tabs.TabRow(first: kotlin.Boolean, last: kotlin
     - modifier: STABLE (marked @Stable or @Immutable)
     - swipeEnabled: STABLE (primitive type)
     - actionsOnLongClick: STABLE (primitive type)
+
+@Composable
+private fun in.evorez.browser.ui.tabs.groupDragOrder(groupId: kotlin.String, holder: in.evorez.browser.ui.tabs.TabDragHolder, enabled: kotlin.Boolean, draggedRectProvider: kotlin.Function0<androidx.compose.ui.geometry.Rect?>, dropEntryIndexProvider: kotlin.Function1<androidx.compose.ui.geometry.Offset, kotlin.Int>, autoScroll: kotlin.Function1<androidx.compose.ui.geometry.Offset, kotlin.Unit>, onMoveGroup: kotlin.Function1<@[ParameterName(name = \, onLongPressOnly: kotlin.Function0<kotlin.Unit>): androidx.compose.ui.Modifier
+  skippable: false
+  restartable: false
+  params:
+    - groupId: STABLE (String is immutable)
+    - holder: STABLE (class with no mutable properties)
+    - enabled: STABLE (primitive type)
+    - draggedRectProvider: STABLE (function type)
+    - dropEntryIndexProvider: STABLE (function type)
+    - autoScroll: STABLE (function type)
+    - onMoveGroup: STABLE (function type)
+    - onLongPressOnly: STABLE (function type)
 
 @Composable
 private fun in.evorez.browser.ui.tabs.tabDragOrder(tabId: kotlin.String, holder: in.evorez.browser.ui.tabs.TabDragHolder, enabled: kotlin.Boolean, rectsProvider: kotlin.Function0<kotlin.collections.List<androidx.compose.ui.geometry.Rect>>, draggedRectProvider: kotlin.Function0<androidx.compose.ui.geometry.Rect?>, before: kotlin.Function2<androidx.compose.ui.geometry.Rect, androidx.compose.ui.geometry.Offset, kotlin.Boolean>, autoScroll: kotlin.Function1<androidx.compose.ui.geometry.Offset, kotlin.Unit>, onReorder: kotlin.Function1<@[ParameterName(name = \, onDropChip: kotlin.Function1<@[ParameterName(name = \, onLongPressOnly: kotlin.Function0<kotlin.Unit>): androidx.compose.ui.Modifier
