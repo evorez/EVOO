@@ -1,6 +1,7 @@
 package `in`.evorez.browser.ui
 
 import android.content.pm.PackageManager
+import android.os.SystemClock
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
@@ -103,17 +104,40 @@ class Navigator {
     val stack = mutableStateListOf<Screen>(Screen.Browser)
     val current: Screen get() = stack.lastOrNull() ?: Screen.Browser
 
+    /** Monotonic clock for the duplicate-pop guard; tests substitute a fake. */
+    internal var nowMs: () -> Long = { SystemClock.uptimeMillis() }
+    private var lastPopAt = Long.MIN_VALUE
+
     fun open(screen: Screen) {
         if (current != screen) stack.add(screen)
     }
 
-    fun back() {
-        if (stack.size > 1) stack.removeAt(stack.lastIndex)
+    /**
+     * Pops one screen and reports whether it did. A second pop within
+     * [POP_GUARD_MS] is treated as a duplicate dispatch of the same back
+     * action (predictive-back delivery plus a toolbar-arrow tap, or a
+     * gesture completing while its transition is still running) and ignored:
+     * one user action must produce exactly one navigation transition, and the
+     * stack must never be popped out from under a screen that is still
+     * leaving the composition.
+     */
+    fun back(): Boolean {
+        if (stack.size <= 1) return false
+        val now = nowMs()
+        if (lastPopAt != Long.MIN_VALUE && now - lastPopAt < POP_GUARD_MS) return false
+        lastPopAt = now
+        stack.removeAt(stack.lastIndex)
+        return true
     }
 
     /** Returns to the browser, for example after opening a link from a library screen. */
     fun home() {
         while (stack.size > 1) stack.removeAt(stack.lastIndex)
+        lastPopAt = nowMs()
+    }
+
+    private companion object {
+        const val POP_GUARD_MS = 250L
     }
 }
 

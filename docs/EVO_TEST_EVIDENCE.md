@@ -19,7 +19,13 @@ Nothing is marked ✅ without a named test/run and its actual outcome.
 Filled as each fix lands: test names, run IDs, outcomes (pass/fail counts),
 and honest gaps (device-only checks → EVO_PENDING.md).
 
-### FIX-12/03/10 (navigation) — TBD
+### FIX-12/03/10 (navigation)
+- New: `ui/NavigatorTest` — 6 tests (root protection, single pop,
+  250 ms duplicate-pop guard, never-empty stack, duplicate-open dedupe,
+  home guard). Expected in final CI unit suite; outcome recorded after run.
+- Code parity verified by audit: Downloads + History arrows now route
+  through the same `closeTopLayer()` as system back; Bookmarks/Settings
+  already did. Device gesture hammering: pending (EVO_PENDING.md).
 ### FIX-09 (tab-group crash) — TBD
 ### FIX-05 (split view) — TBD
 ### FIX-08 (tracker protection post-migration) — TBD

@@ -82,15 +82,27 @@ fun DownloadsScreen() {
         selectedIds = if (record.id in selectedIds) selectedIds - record.id else selectedIds + record.id
     }
 
-    // Back leaves a selection mode or an open sheet/dialog first; it never pops
-    // the screen out from under them.
-    BackHandler(enabled = actionsFor != null || confirmOpen != null || confirmClear || confirmDelete) {
-        actionsFor = null
-        confirmOpen = null
-        confirmClear = false
-        confirmDelete = false
+    // Back — system gesture or the scaffold arrow — closes the topmost layer
+    // first (sheet/dialogs, then selection mode) and only pops the screen when
+    // nothing is open. The arrow used to pop unconditionally, disposing the
+    // screen under an open sheet mid-animation; that is the Downloads crash.
+    fun closeTopLayer(): Boolean = when {
+        actionsFor != null || confirmOpen != null || confirmClear || confirmDelete -> {
+            actionsFor = null
+            confirmOpen = null
+            confirmClear = false
+            confirmDelete = false
+            true
+        }
+        selecting -> {
+            exitSelection()
+            true
+        }
+        else -> false
     }
-    BackHandler(enabled = selecting) { exitSelection() }
+    BackHandler(
+        enabled = actionsFor != null || confirmOpen != null || confirmClear || confirmDelete || selecting,
+    ) { closeTopLayer() }
 
     fun launch(record: DownloadRecord) {
         val intent = controller.openIntent(record)
@@ -104,7 +116,7 @@ fun DownloadsScreen() {
 
     ScreenScaffold(
         if (selecting) "${shownSelected.size} selected" else "Downloads",
-        onBack = { scope.nav.back() },
+        onBack = { if (!closeTopLayer()) scope.nav.back() },
         actions = {
             if (selecting) {
                 EvoIconButton(

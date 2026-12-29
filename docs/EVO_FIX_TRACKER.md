@@ -111,7 +111,7 @@ results, remaining limitations, commit hash, next action.
 - Commit: — · Next: audit in P0 (after FIX-12).
 
 ## FIX-10 — Settings back crash (P0)
-- Status: ⬜ Pending
+- Status: 🟡 Implemented but unverified (device pending)
 - Requirement: every nested Settings screen survives system gesture,
   predictive back (incl. cancellation), toolbar arrow, 3-button nav, rapid
   nav, back-during-animation/keyboard/preference-update; one action = one
@@ -133,7 +133,7 @@ results, remaining limitations, commit hash, next action.
 - Commit: — · Next: audit in P2.
 
 ## FIX-12 — Global navigation crash audit (P0, highest priority)
-- Status: ⬜ Pending
+- Status: 🟡 Implemented but unverified (device pending)
 - Requirement: find shared root cause(s) behind Downloads/Settings/Wallet/
   Privacy-Dashboard back crashes; central fix; no blanket try/catch, no
   disabling system back, no "replace back with Home". See EVO_CRASH_REPORT.md.

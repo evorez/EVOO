@@ -1,5 +1,6 @@
 package `in`.evorez.browser.ui.library
 
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -75,6 +76,18 @@ fun HistoryScreen() {
             vm.message = UiMessage(if (saved) "History exported" else "Could not write the file")
         }
     }
+    // Back — system gesture or the scaffold arrow — closes any open sheet
+    // first; it never pops the screen out from under one (the arrow used to
+    // pop unconditionally while a sheet was still animating).
+    fun closeTopLayer(): Boolean {
+        if (actionsFor == null && !options && !clearing) return false
+        actionsFor = null
+        options = false
+        clearing = false
+        return true
+    }
+    BackHandler(enabled = actionsFor != null || options || clearing) { closeTopLayer() }
+
     val import = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         scope.container.scope.launch {
@@ -85,7 +98,7 @@ fun HistoryScreen() {
 
     ScreenScaffold(
         "History",
-        onBack = { scope.nav.back() },
+        onBack = { if (!closeTopLayer()) scope.nav.back() },
         actions = {
             EvoIconButton(Glyphs.Trash, "Clear history", { clearing = true })
             EvoIconButton(Glyphs.More, "Import and export", { options = true })
