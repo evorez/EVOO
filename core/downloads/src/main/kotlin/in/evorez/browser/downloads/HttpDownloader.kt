@@ -177,6 +177,42 @@ class HttpDownloader(
         }
     }
 
+    /**
+     * [downloadRange] with per-segment retry (FIX-07): reconnectable failures
+     * (I/O, early EOF, wrong 5xx) are retried with exponential backoff+jitter
+     * up to [SEGMENT_ATTEMPTS] attempts total within [deadlineMillis], or
+     * longer while the user hasn't cancelled. Never writes outside the range:
+     * every attempt re-checks the 206/Content-Range position before writing.
+     * 4xx (except 408/429) and wrong-position answers fail immediately.
+     */
+    fun downloadRangeWithRetry(
+        request: TransferRequest,
+        sink: DownloadSink,
+        start: Long,
+        endInclusive: Long,
+        deadlineMillis: Long,
+        isCancelled: () -> Boolean,
+        onProgress: (bytesInChunk: Long) -> Unit = {},
+    ): TransferResult {
+        var attempt = 0
+        while (true) {
+            val result = downloadRange(request, sink, start, endInclusive, isCancelled, onProgress)
+            if (result is TransferResult.Completed || result is TransferResult.Cancelled) return result
+            val reason = (result as TransferResult.Failed).reason
+            attempt++
+            val code = reason.removePrefix("Server returned HTTP ").toIntOrNull()
+            val retryable = code == null || code == 408 || code == 429 || code >= 500
+            val deadlinePassed = System.currentTimeMillis() >= deadlineMillis
+            if (!retryable || attempt >= SEGMENT_ATTEMPTS || deadlinePassed || isCancelled()) return result
+            try {
+                Thread.sleep(retryDelayMillis(attempt - 1, kotlin.random.Random.nextLong(0, 250)))
+            } catch (e: InterruptedException) {
+                Thread.currentThread().interrupt()
+                return result
+            }
+        }
+    }
+
     private fun connect(request: TransferRequest, range: String?, ifRange: String?): HttpURLConnection {
         var url = URL(request.url)
         repeat(MAX_REDIRECTS) {
@@ -217,6 +253,20 @@ class HttpDownloader(
     private companion object {
         const val MAX_REDIRECTS = 10
         val REDIRECTS = setOf(301, 302, 303, 307, 308)
+    }
+
+    companion object {
+        /** Retry budget per segment (FIX-07). */
+        const val SEGMENT_ATTEMPTS = 3
+        const val RETRY_BASE_MS = 500L
+        const val RETRY_MAX_MS = 8_000L
+
+        /** Exponential backoff with jitter in [0, capped]: `min(cap, base shl attempt) + jitter`. */
+        fun retryDelayMillis(attempt: Int, jitterMillis: Long): Long {
+            val shift = attempt.coerceIn(0, 8)
+            val capped = minOf(RETRY_MAX_MS, RETRY_BASE_MS shl shift)
+            return capped + jitterMillis.coerceIn(0, 250)
+        }
     }
 }
 

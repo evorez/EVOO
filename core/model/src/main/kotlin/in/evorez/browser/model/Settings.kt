@@ -291,6 +291,19 @@ data class BrowserSettings(
     val confirmDownloads: Boolean = true,
     /** 2X mode: split downloads into parallel byte ranges (see DownloadController). */
     val fastDownloads: Boolean = false,
+    /**
+     * Parallel connections for segmented downloads (FIX-07): 0 = Auto.
+     * Auto picks adaptively (4 on Wi-Fi, 2 on metered mobile data, only
+     * above the minimum file size). Explicit values are capped at 32.
+     */
+    val downloadConnections: Int = 0,
+    /** Max simultaneous downloads (FIX-07 queue). */
+    val maxSimultaneousDownloads: Int = 3,
+    val wifiOnlyDownloads: Boolean = false,
+    /** Speed cap in KB/s for transfers (0 = no cap). */
+    val downloadSpeedLimitKBps: Int = 0,
+    /** Pause new transfers when the battery drops below this percent (0 = off). */
+    val downloadMinBatteryPercent: Int = 0,
     /** Which shortcuts the Toolbar (3-dots) menu shows; all by default. */
     val toolbarShortcuts: Set<ToolbarShortcut> = ToolbarShortcut.entries.toSet(),
     /** True once [NEW_TOOLBAR_SHORTCUTS] were offered to this install; see SettingsStore. */

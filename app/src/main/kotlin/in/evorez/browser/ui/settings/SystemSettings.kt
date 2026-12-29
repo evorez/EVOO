@@ -336,6 +336,59 @@ internal fun DownloadSettings(settings: BrowserSettings, update: Update) {
             update { it.copy(fastDownloads = on) }
             if (on) requestIgnoreBatteryOptimizations(context)
         },
+        subtitle = "Split large downloads into parallel connections when the server allows ranges",
+    )
+    if (settings.fastDownloads) {
+        ListRow(
+            "Connections",
+            value = when (settings.downloadConnections) {
+                0 -> "Auto"
+                1 -> "1 (single stream)"
+                else -> settings.downloadConnections.toString()
+            },
+            opensPage = true,
+            onClick = {
+                val options = listOf(0, 1, 4, 8, 16, 32)
+                val next = options[(options.indexOf(settings.downloadConnections).coerceAtLeast(0) + 1) % options.size]
+                update { it.copy(downloadConnections = next) }
+            },
+        )
+        InfoRow("Auto", "4 connections on Wi-Fi, 2 on mobile data. Servers that ignore ranges always fall back to one safe stream.")
+    }
+    ListRow(
+        "Simultaneous downloads",
+        value = if (settings.maxSimultaneousDownloads <= 0) "Unlimited" else settings.maxSimultaneousDownloads.toString(),
+        opensPage = true,
+        onClick = {
+            val options = listOf(1, 2, 3, 5, 0)
+            val next = options[(options.indexOf(settings.maxSimultaneousDownloads).coerceAtLeast(0) + 1) % options.size]
+            update { it.copy(maxSimultaneousDownloads = next) }
+        },
+    )
+    SwitchRow(
+        "Wi-Fi only", settings.wifiOnlyDownloads,
+        { on -> update { it.copy(wifiOnlyDownloads = on) } },
+        subtitle = "Wait for Wi-Fi before starting downloads",
+    )
+    ListRow(
+        "Speed limit",
+        value = if (settings.downloadSpeedLimitKBps <= 0) "No limit" else "${settings.downloadSpeedLimitKBps} KB/s",
+        opensPage = true,
+        onClick = {
+            val options = listOf(0, 256, 512, 1024, 2048)
+            val next = options[(options.indexOf(settings.downloadSpeedLimitKBps).coerceAtLeast(0) + 1) % options.size]
+            update { it.copy(downloadSpeedLimitKBps = next) }
+        },
+    )
+    ListRow(
+        "Pause below battery",
+        value = if (settings.downloadMinBatteryPercent <= 0) "Off" else "${settings.downloadMinBatteryPercent}%",
+        opensPage = true,
+        onClick = {
+            val options = listOf(0, 15, 25, 50)
+            val next = options[(options.indexOf(settings.downloadMinBatteryPercent).coerceAtLeast(0) + 1) % options.size]
+            update { it.copy(downloadMinBatteryPercent = next) }
+        },
     )
     ListRow(
         "Save to",

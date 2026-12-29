@@ -154,6 +154,83 @@ class DownloadsTest {
         assertFalse(DangerousFiles.isDangerous("photo.jpg", "image/jpeg"))
     }
 
+    @Test fun segmentPlannerCoversExactlyOnce() {
+        val total = 100L * 1024 * 1024
+        val ranges = SegmentPlanner.plan(total, 8)
+        assertEquals(8, ranges.size)
+        assertEquals(0L, ranges.first().first)
+        assertEquals(total - 1, ranges.last().last)
+        for (i in 1 until ranges.size) assertEquals(ranges[i - 1].last + 1, ranges[i].first)
+        assertEquals(total, ranges.sumOf { it.last - it.first + 1 })
+    }
+
+    @Test fun segmentPlannerCollapsesSmallAndSingle() {
+        assertEquals(1, SegmentPlanner.plan(1024, 16).size)
+        assertEquals(1, SegmentPlanner.plan(50L * 1024 * 1024, 1).size)
+        assertEquals(32, SegmentPlanner.plan(Long.MAX_VALUE / 4, 64).size)
+        assertTrue(SegmentPlanner.plan(9L * 1024 * 1024, 32).size <= 9)
+    }
+
+    @Test fun autoConnectionsAdaptToTheNetwork() {
+        assertEquals(4, SegmentPlanner.autoConnections(onUnmetered = true))
+        assertEquals(2, SegmentPlanner.autoConnections(onUnmetered = false))
+    }
+
+    @Test fun retryBackoffIsBoundedWithJitter() {
+        assertEquals(500, HttpDownloader.retryDelayMillis(0, 0).toInt())
+        assertEquals(1000, HttpDownloader.retryDelayMillis(1, 0).toInt())
+        assertEquals(8000, HttpDownloader.retryDelayMillis(10, 0).toInt())
+        assertEquals(8250, HttpDownloader.retryDelayMillis(10, 250).toInt())
+        assertEquals(500, HttpDownloader.retryDelayMillis(0, -50).toInt())
+    }
+
+    @Test fun segmentRetryRecoversFromServerError() {
+        var hits = 0
+        val s = serve { _, headers ->
+            hits++
+            if (hits == 1) {
+                Reply("503 Service Unavailable", emptyMap(), ByteArray(0))
+            } else {
+                val range = headers.getValue("range").removePrefix("bytes=")
+                val from = range.substringBefore('-').toInt()
+                val to = range.substringAfter('-').toInt()
+                Reply(
+                    "206 Partial Content",
+                    mapOf("Content-Range" to "bytes $from-$to/${content.size}"),
+                    content.copyOfRange(from, to + 1),
+                )
+            }
+        }
+        val sink = MemorySink()
+        val result = HttpDownloader().downloadRangeWithRetry(
+            request("${s.base}/f"), sink, 0, content.size - 1L,
+            deadlineMillis = System.currentTimeMillis() + 30_000, isCancelled = { false },
+        )
+        assertEquals(TransferResult.Completed(content.size.toLong()), result)
+        assertArrayEquals(content, sink.data.toByteArray())
+        assertEquals(2, hits)
+    }
+
+    @Test fun segmentRetryStopsAtDeadlineAndOnClientErrors() {
+        var hits = 0
+        val s = serve { _, _ -> hits++; Reply("503 Service Unavailable", emptyMap(), ByteArray(0)) }
+        val timedOut = HttpDownloader().downloadRangeWithRetry(
+            request("${s.base}/f"), MemorySink(), 0, 99,
+            deadlineMillis = System.currentTimeMillis() - 1, isCancelled = { false },
+        )
+        assertTrue(timedOut is TransferResult.Failed)
+        assertEquals(1, hits)
+
+        var hits404 = 0
+        val s404 = serve { _, _ -> hits404++; Reply("404 Not Found", emptyMap(), ByteArray(0)) }
+        val notFound = HttpDownloader().downloadRangeWithRetry(
+            request("${s404.base}/f"), MemorySink(), 0, 99,
+            deadlineMillis = System.currentTimeMillis() + 30_000, isCancelled = { false },
+        )
+        assertTrue(notFound is TransferResult.Failed)
+        assertEquals(1, hits404)
+    }
+
     @Test fun speedIsAveragedOverTheWindow() {
         val meter = SpeedMeter(1000)
         meter.sample(0, 0)

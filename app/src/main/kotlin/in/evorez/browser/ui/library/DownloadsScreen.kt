@@ -320,13 +320,28 @@ private fun tileFor(record: DownloadRecord): Color = when {
     else -> EvoPalette.Tiles.Blue
 }
 
+private fun runningSuffix(transfer: Transfer?, bytes: Long, total: Long): String {
+    val speed = transfer?.bytesPerSecond?.takeIf { it > 0 } ?: return ""
+    val parts = mutableListOf("${formatBytes(speed)}/s")
+    if (total > bytes) {
+        val seconds = (total - bytes) / speed
+        parts += when {
+            seconds < 60 -> "${seconds}s left"
+            seconds < 3600 -> "${seconds / 60}m left"
+            else -> "${seconds / 3600}h left"
+        }
+    }
+    if ((transfer?.connections ?: 0) > 1) parts += "${transfer!!.connections} connections"
+    return parts.joinToString("  ·  ", prefix = "  ·  ")
+}
+
 private fun describe(record: DownloadRecord, transfer: Transfer?): String {
     val bytes = transfer?.bytes ?: record.receivedBytes
     val total = transfer?.total ?: record.totalBytes
     val amount = if (total > 0) "${formatBytes(bytes)} of ${formatBytes(total)}" else formatBytes(bytes)
     return when (record.status) {
         DownloadStatus.QUEUED -> "Waiting"
-        DownloadStatus.RUNNING -> amount + (transfer?.bytesPerSecond?.takeIf { it > 0 }?.let { "  ·  ${formatBytes(it)}/s" } ?: "")
+        DownloadStatus.RUNNING -> amount + runningSuffix(transfer, bytes, total)
         DownloadStatus.PAUSED -> "Paused  ·  $amount"
         DownloadStatus.FAILED -> "Failed: ${record.error ?: "unknown error"}"
         DownloadStatus.CANCELLED -> "Cancelled"

@@ -5,8 +5,14 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.os.BatteryManager
 import android.os.Build
+import android.os.Environment
+import android.os.StatFs
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.util.Base64
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
@@ -27,7 +33,9 @@ import `in`.evorez.browser.model.DownloadRecord
 import `in`.evorez.browser.model.DownloadStatus
 import java.io.File
 import java.io.FileInputStream
+import java.io.FilterOutputStream
 import java.io.IOException
+import java.io.OutputStream
 import java.net.URLDecoder
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
@@ -49,9 +57,11 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
-data class Transfer(val bytes: Long, val total: Long, val bytesPerSecond: Long)
+data class Transfer(val bytes: Long, val total: Long, val bytesPerSecond: Long, val connections: Int = 0)
 
 /**
  * Runs downloads on background threads while [DownloadService] keeps the process in
@@ -68,8 +78,8 @@ class DownloadController @Inject constructor(
 ) {
     private enum class Stop { PAUSE, CANCEL }
 
-    private val executor = Executors.newFixedThreadPool(3)
-    private val chunkExecutor = Executors.newFixedThreadPool(8)
+    private val executor = Executors.newFixedThreadPool(5)
+    private val chunkExecutor = Executors.newFixedThreadPool(SegmentPlanner.MAX_CONNECTIONS)
     /** Part-file locations by chunk index, for one record each; in-memory only. */
     private val chunkParts = ConcurrentHashMap<String, ConcurrentHashMap<Int, String>>()
 
@@ -84,6 +94,14 @@ class DownloadController @Inject constructor(
     /** Ids the user removed; a late progress persist must not resurrect them. */
     private val removedIds: MutableSet<String> = ConcurrentHashMap.newKeySet()
     private val sessionEnded: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+    /**
+     * FIX-07 queue: records waiting for a free slot or for their constraints
+     * (Wi-Fi only / battery floor) to be satisfied. Insertion order; a manual
+     * resume moves its record to the front (the only priority knob).
+     */
+    private val pending = ArrayDeque<String>()
+    private val pendingLock = Any()
 
     private val mutableProgress = MutableStateFlow<Map<String, Transfer>>(emptyMap())
     val progress: StateFlow<Map<String, Transfer>> = mutableProgress.asStateFlow()
@@ -100,6 +118,93 @@ class DownloadController @Inject constructor(
 
     init {
         scope.launch { repository.markInterrupted() }
+        // Constraints (Wi-Fi/battery) and freed slots release queued downloads.
+        scope.launch {
+            while (true) {
+                delay(20_000)
+                promotePending()
+            }
+        }
+    }
+
+    private fun effectiveConnections(): Int {
+        val configured = settings.value.downloadConnections
+        if (configured > 0) return configured.coerceIn(1, SegmentPlanner.MAX_CONNECTIONS)
+        return SegmentPlanner.autoConnections(onUnmetered = isUnmetered())
+    }
+
+    private fun isUnmetered(): Boolean {
+        val manager = context.getSystemService(ConnectivityManager::class.java) ?: return false
+        val capabilities = manager.activeNetwork?.let { manager.getNetworkCapabilities(it) } ?: return false
+        return capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+            capabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
+    }
+
+    private fun batteryPercent(): Int {
+        val intent = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED)) ?: return 100
+        val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+        val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
+        return if (level >= 0 && scale > 0) level * 100 / scale else 100
+    }
+
+    /** FIX-07 constraints: Wi-Fi-only and the battery floor. */
+    private fun constraintsMet(): Boolean {
+        val current = settings.value
+        if (current.wifiOnlyDownloads && !isUnmetered()) return false
+        val floor = current.downloadMinBatteryPercent
+        if (floor > 0 && batteryPercent() < floor) return false
+        return true
+    }
+
+    private fun freeSlots(): Int {
+        val max = settings.value.maxSimultaneousDownloads
+        if (max <= 0) return Int.MAX_VALUE
+        return max - stops.size
+    }
+
+    private fun canStartNow(): Boolean = freeSlots() > 0 && constraintsMet()
+
+    private fun enqueuePending(id: String) {
+        synchronized(pendingLock) {
+            if (id !in pending) pending.addLast(id)
+        }
+    }
+
+    private fun dequeuePending(id: String) {
+        synchronized(pendingLock) { pending.remove(id) }
+    }
+
+    /** Starts queued records while slots and constraints allow (FIX-07). */
+    private suspend fun promotePending() {
+        while (canStartNow()) {
+            val next = synchronized(pendingLock) { pending.firstOrNull() } ?: return
+            val record = repository.all.first().firstOrNull { it.id == next }
+                ?: privateRecords.value.firstOrNull { it.id == next }
+            dequeuePending(next)
+            if (record != null && record.status != DownloadStatus.COMPLETED &&
+                record.status != DownloadStatus.CANCELLED && !stops.containsKey(record.id)
+            ) {
+                start(record)
+            }
+        }
+    }
+
+    private fun maybePromote() {
+        scope.launch { promotePending() }
+    }
+
+    /** Early, honest storage refusal when the size is known (FIX-07). */
+    private fun hasSpaceFor(totalBytes: Long): Boolean {
+        if (totalBytes <= 0) return true
+        val available = runCatching {
+            StatFs(Environment.getExternalStorageDirectory().path).availableBytes
+        }.getOrDefault(Long.MAX_VALUE)
+        return available > totalBytes
+    }
+
+    private fun throttled(sink: DownloadSink): DownloadSink {
+        val kbps = settings.value.downloadSpeedLimitKBps
+        return if (kbps > 0) ThrottledSink(sink, kbps * 1024L) else sink
     }
 
     /** The runtime permission still needed before a file can be written, if any. */
@@ -182,7 +287,18 @@ class DownloadController @Inject constructor(
     }
 
     fun resume(record: DownloadRecord) {
-        if (!stops.containsKey(record.id) && record.url.startsWith("http")) start(record)
+        if (stops.containsKey(record.id) || !record.url.startsWith("http")) return
+        if (canStartNow()) {
+            dequeuePending(record.id)
+            start(record)
+        } else {
+            // Manual resume is the priority signal: front of the queue.
+            synchronized(pendingLock) {
+                pending.remove(record.id)
+                pending.addFirst(record.id)
+            }
+            persist(record.copy(status = DownloadStatus.QUEUED, error = null))
+        }
     }
 
     /** Starts again from the beginning into a new file. */
@@ -240,6 +356,12 @@ class DownloadController @Inject constructor(
     }
 
     private fun start(initial: DownloadRecord) {
+        if (!canStartNow()) {
+            enqueuePending(initial.id)
+            persist(initial.copy(status = DownloadStatus.QUEUED, error = null))
+            return
+        }
+        dequeuePending(initial.id)
         val stop = AtomicReference<Stop?>(null)
         stops[initial.id] = stop
         mutableActive.value = stops.size
@@ -256,6 +378,7 @@ class DownloadController @Inject constructor(
                     mutableProgress.update { it - initial.id }
                     mutableActive.value = stops.size
                     if (initial.id in sessionEnded) privateRecords.update { list -> list.filterNot { it.id == initial.id } }
+                    maybePromote()
                 }
             }
         }
@@ -266,12 +389,22 @@ class DownloadController @Inject constructor(
             persist(initial.copy(status = if (stop.get() == Stop.CANCEL) DownloadStatus.CANCELLED else DownloadStatus.PAUSED))
             return
         }
+        if (initial.totalBytes > 0 && !hasSpaceFor(initial.totalBytes)) {
+            fail(initial, "Not enough storage space")
+            return
+        }
         if (settings.value.fastDownloads && initial.url.startsWith("http")) {
             val request = TransferRequest(initial.url, initial.userAgent, initial.referrer, initial.validator)
             val probe = runCatching { HttpDownloader(cookies = cookies, opener = dns::open).probeRanges(request) }.getOrNull()
-            if (probe != null && probe.totalBytes >= CHUNK_MIN_BYTES) {
-                transferChunked(initial, stop, cookies, probe)
-                return
+            if (probe != null) {
+                // SegmentPlanner collapses small files / 1 connection to a single
+                // range; only real multi-segment plans go chunked. A server that
+                // ignores Range fails the probe and lands in the stream path.
+                val segments = SegmentPlanner.plan(probe.totalBytes, effectiveConnections())
+                if (segments.size > 1) {
+                    transferChunked(initial, stop, cookies, probe, segments)
+                    return
+                }
             }
         }
         transferStream(initial, stop, cookies)
@@ -298,7 +431,7 @@ class DownloadController @Inject constructor(
         var lastSaved = 0L
         val result = HttpDownloader(cookies = cookies, opener = dns::open).download(
             TransferRequest(record.url, record.userAgent, record.referrer, record.validator),
-            target,
+            throttled(target),
             { stop.get() != null },
             onResponse = { info ->
                 record = record.copy(totalBytes = info.totalBytes, validator = info.validator, receivedBytes = info.resumedFrom)
@@ -309,7 +442,7 @@ class DownloadController @Inject constructor(
                 if (now - lastShown >= 400) {
                     lastShown = now
                     val speed = meter.sample(now, bytes)
-                    mutableProgress.update { it + (record.id to Transfer(bytes, total, speed)) }
+                    mutableProgress.update { it + (record.id to Transfer(bytes, total, speed, connections = 1)) }
                 }
                 if (now - lastSaved >= 3_000) {
                     lastSaved = now
@@ -335,15 +468,19 @@ class DownloadController @Inject constructor(
     }
 
     /**
-     * 2X mode: the file is split into [CHUNKS] byte ranges fetched in parallel into
-     * part files beside the pre-created destination, then merged into it. Pausing
-     * keeps the parts for a same-session resume; cancelling deletes them.
+     * 2X mode: the file is split into the planned [segments] (see SegmentPlanner)
+     * fetched in parallel into part files, then merged into the destination.
+     * Pausing keeps the parts for a same-session resume; cancelling deletes them.
+     * Parts are deliberately NOT merged into the destination until every segment
+     * completed within its exact range, so a misbehaving server cannot corrupt
+     * the output (FIX-07).
      */
     private fun transferChunked(
         initial: DownloadRecord,
         stop: AtomicReference<Stop?>,
         cookies: (String) -> String?,
         probe: RangeProbe,
+        segments: List<LongRange>,
     ) {
         var record = initial
         val total = probe.totalBytes
@@ -378,19 +515,18 @@ class DownloadController @Inject constructor(
         )
         persist(record)
 
-        val chunkSize = (total + CHUNKS - 1) / CHUNKS
-        val current = Array(CHUNKS) { AtomicLong(0) }
+        val current = Array(segments.size) { AtomicLong(0) }
         val failure = AtomicReference<String?>(null)
-        val latch = CountDownLatch(CHUNKS)
+        val latch = CountDownLatch(segments.size)
         val meter = SpeedMeter()
         val progressLock = Any()
         var lastShown = 0L
         var lastSaved = 0L
         fun aggregate(): Long = current.sumOf { it.get() }
 
-        for (index in 0 until CHUNKS) {
-            val start = index * chunkSize
-            val end = minOf(start + chunkSize, total) - 1
+        for ((index, range) in segments.withIndex()) {
+            val start = range.first
+            val end = range.last
             if (start > end) {
                 latch.countDown()
                 continue
@@ -405,8 +541,9 @@ class DownloadController @Inject constructor(
                             }
                     current[index].set(part.existingLength().coerceIn(0, end - start + 1))
                     val request = TransferRequest(record.url, record.userAgent, record.referrer, probe.validator)
-                    val result = HttpDownloader(cookies = cookies, opener = dns::open).downloadRange(
-                        request, part, start, end,
+                    val result = HttpDownloader(cookies = cookies, opener = dns::open).downloadRangeWithRetry(
+                        request, throttled(part), start, end,
+                        deadlineMillis = System.currentTimeMillis() + SEGMENT_DEADLINE_MS,
                         isCancelled = { stop.get() != null || failure.get() != null },
                         onProgress = { bytes ->
                             current[index].set(bytes)
@@ -416,7 +553,7 @@ class DownloadController @Inject constructor(
                                     lastShown = now
                                     val received = aggregate()
                                     val speed = meter.sample(now, received)
-                                    mutableProgress.update { it + (record.id to Transfer(received, total, speed)) }
+                                    mutableProgress.update { it + (record.id to Transfer(received, total, speed, connections = segments.size)) }
                                 }
                                 if (now - lastSaved >= 3_000) {
                                     lastSaved = now
@@ -447,7 +584,7 @@ class DownloadController @Inject constructor(
             stop.get() == Stop.PAUSE -> persist(record.copy(status = DownloadStatus.PAUSED, receivedBytes = received))
             else -> {
                 try {
-                    mergeParts(record, finalTarget)
+                    mergeParts(record, finalTarget, segments.size)
                     deleteParts(record)
                     chunkParts.remove(record.id)
                     val done = record.copy(status = DownloadStatus.COMPLETED, receivedBytes = total, totalBytes = total)
@@ -462,10 +599,10 @@ class DownloadController @Inject constructor(
 
     private fun partName(fileName: String, index: Int): String = "$fileName.part$index"
 
-    private fun mergeParts(record: DownloadRecord, target: DownloadTarget) {
+    private fun mergeParts(record: DownloadRecord, target: DownloadTarget, segmentCount: Int) {
         val parts = chunkParts[record.id]
         target.open(false).use { output ->
-            for (index in 0 until CHUNKS) {
+            for (index in 0 until segmentCount) {
                 val location = parts?.get(index) ?: continue
                 val uri = location.toUri()
                 val input = if (uri.scheme == "file") FileInputStream(File(requireNotNull(uri.path)))
@@ -528,7 +665,53 @@ class DownloadController @Inject constructor(
     }.getOrNull()
 
     private companion object {
-        const val CHUNKS = 4
-        const val CHUNK_MIN_BYTES = 4L * 1024 * 1024
+        /** Per-segment retry window (FIX-07); the attempt cap still applies. */
+        const val SEGMENT_DEADLINE_MS = 10L * 60 * 1000
+    }
+}
+
+/** FIX-07 speed cap: a [DownloadSink] whose stream writes at most [bytesPerSecond]. */
+private class ThrottledSink(
+    private val delegate: DownloadSink,
+    private val bytesPerSecond: Long,
+) : DownloadSink {
+    override fun existingLength(): Long = delegate.existingLength()
+    override fun open(append: Boolean): OutputStream = ThrottledStream(delegate.open(append), bytesPerSecond)
+}
+
+private class ThrottledStream(
+    out: OutputStream,
+    private val bytesPerSecond: Long,
+) : FilterOutputStream(out) {
+    private var windowStart = System.currentTimeMillis()
+    private var windowBytes = 0L
+
+    override fun write(b: ByteArray, off: Int, len: Int) {
+        var offset = off
+        var remaining = len
+        while (remaining > 0) {
+            val now = System.currentTimeMillis()
+            if (now - windowStart >= 1_000) {
+                windowStart = now
+                windowBytes = 0
+            }
+            val allowed = bytesPerSecond - windowBytes
+            if (allowed <= 0) {
+                val sleep = 1_000 - (now - windowStart)
+                if (sleep > 0) Thread.sleep(sleep)
+                windowStart = System.currentTimeMillis()
+                windowBytes = 0
+                continue
+            }
+            val chunk = minOf(allowed, remaining.toLong()).toInt()
+            out.write(b, offset, chunk)
+            windowBytes += chunk
+            offset += chunk
+            remaining -= chunk
+        }
+    }
+
+    override fun write(b: Int) {
+        write(byteArrayOf(b.toByte()), 0, 1)
     }
 }

@@ -1,60 +1,88 @@
-# EVO Download Engine — audit & design (FIX-07, FIX-02, FIX-11)
+# EVO Download Engine — design & status
 
-## A. Existing implementation audit
-TBD — filled in P2: networking library, connection handling, buffering,
-resume support, storage, background execution, retry, persistence,
-bottlenecks. Repair-vs-replace decision recorded with justification.
+Last updated alongside FIX-07. Everything below describes the implemented
+engine; device benchmark numbers are intentionally absent (they must be
+measured on hardware — see "Benchmarks").
 
-## B. Segmented downloading design
-- Connection setting: Auto / 1 / 4 / 8 / 16 / 32 (32 is a ceiling).
-- Adaptive default: parallelism derived from size/throughput observation.
-- Range capability probed; 206 + Content-Range strictly validated;
-  non-overlapping concurrent writes via positioned file writes; adaptive
-  chunk sizing; dynamic work redistribution; per-host concurrency cap;
-  single-stream fallback whenever Range is unproven or rejected.
-- Server throttling respected (429/503 + Retry-After backoff).
-- A server that ignores Range (200 to a Range request) must never corrupt
-  the file: segment mode aborts to single-stream restart for that download.
+## Architecture
 
-## C. Smart retry
-Configurable count; exponential backoff with jitter; per-segment retry;
-connectivity-aware pause/resume; process-recreation recovery from persisted
-state; expired-link detection (410/Gone, validator mismatch); honest,
-specific failure messages; no endless retry of permanent failures.
+- `core/downloads/HttpDownloader.kt` — transport. Manual redirects
+  (cookies only to their origin, no HTTPS→HTTP downgrade), 206/Content-Range
+  validation, resumable single stream, ranged segments.
+- `core/downloads/SegmentPlanner.kt` — pure planning: chosen connection
+  count → non-overlapping byte ranges covering `[0, total)` exactly once.
+- `app/.../downloads/DownloadController.kt` — lifecycle: queue, records,
+  foreground service (`DownloadService`, dataSync type), speed metering,
+  pause/resume/cancel/restart, part-file merge.
+- `DownloadTargets.kt` — MediaStore (API 29+) / SAF tree / legacy file
+  destinations; `DownloadRecord` persisted via `DownloadRepository`
+  (private-tab records stay memory-only).
 
-## D. Pause / resume integrity
-Persisted per download: id, source URL, destination, total size (if known),
-completed byte ranges, chunk state, ETag/Last-Modified validators, status,
-retry state. Resume validates validators; changed remote ⇒ restart from
-zero, never splice old+new bytes.
+## Segmentation (FIX-07)
 
-## E. Management
-Queue with priority, pause-all/resume-all, max simultaneous downloads,
-per-download connection override, unlimited/limited speed, battery-saving
-mode, Wi-Fi-only, background downloading via the platform foreground
-service, storage checks, duplicate-name handling, cancel/delete-partial,
-manual retry, integrity verification, trusted mirrors only when content
-identity is verifiable. Auth context preserved per-origin/profile only.
+- Master switch: Settings → Downloads → "2X download speed"
+  (`fastDownloads`). Off = always one stream.
+- Connections setting (`downloadConnections`): Auto(0) / 1 / 4 / 8 / 16 / 32
+  (ceiling 32). Auto = `SegmentPlanner.autoConnections`: 4 on Wi-Fi/Ethernet,
+  2 on metered data.
+- Probe first: `probeRanges` sends `Range: bytes=0-0` and requires **206**
+  plus a parseable `Content-Range` total. Anything else (200, errors,
+  timeouts) → single-stream path. A server that ignores Range therefore
+  downloads whole-file in one stream and can never corrupt output.
+- Planner collapses files < 4 MiB, or a 1-connection choice, to one range →
+  stream path. Segment size ≥ ~1 MiB.
+- Each segment writes only inside its own part file and only after the
+  response's `Content-Range` start matches the expected resume position
+  (existing 206 validation in `downloadRange`). Parts merge into the final
+  file only after **every** segment completes — partial/corrupt servers
+  never reach the destination.
+- Resume: segment part lengths are kept in-session (`chunkParts`); pause
+  keeps parts, cancel/remove deletes them. Validator (strong ETag or
+  Last-Modified) mismatch on re-probe → parts + destination discarded,
+  fresh start. Stream resume uses the same validator + `If-Range`, and a
+  416 whose range-total equals what we hold completes cleanly.
+- Known limitation: part locations are in-memory. After process death a
+  chunked resume re-creates parts and re-fetches their bytes (correct
+  output, extra traffic). Persisting part URIs needs a record-schema
+  migration; deferred, documented here rather than hidden.
 
-## F. UI
-Actual speed, downloaded/total size, ETA, progress, active connections,
-retry and queue state; lightweight live speed graph; unknown total stays
-indeterminate; minimal premium design consistent with Evo themes.
+## Retry (FIX-07)
 
-## G. Benchmarks (must be measured, not claimed)
-Single vs multi-connection; slow server; range-supporting and
-range-rejecting servers; interrupted connection; changed remote resource;
-insufficient storage; HTTP 429; HTTP 5xx; resume after process restart.
-Method + numbers recorded here from CI test runs against local fake
-servers. Real-device throughput figures are marked as owner-device pending.
+`downloadRangeWithRetry`: per-segment retries (max 3 attempts) for
+reconnectable failures — I/O errors, early EOF, HTTP 408/429/5xx — with
+exponential backoff + jitter (`retryDelayMillis`: 500ms·2^n capped at 8s,
++0–250ms jitter), bounded by a 10-minute per-segment deadline. 4xx (other)
+and wrong-position answers fail immediately. Pause/cancel always wins.
 
-## FIX-02 — Dynamic Island visibility rule
-Island visible ⇔ (≥1 active download) && (Downloads screen not visible).
-Leaving Downloads restores it if still active; finishing follows existing
-completion behaviour; screen switches never touch the download job.
+## Queue & constraints (FIX-07)
 
-## FIX-11 — Source-logo frames
-Row icon = file-type-shaped frame (APK package / video / image / document /
-archive / audio / generic) with the source site's cached favicon (or trusted
-app icon) inside, shown from the first frame of the download. No third-party
-favicon services, no network fetch for the icon, no private-tab leakage.
+- `maxSimultaneousDownloads` (1/2/3/5/Unlimited, default 3) gates starts;
+  excess records persist as QUEUED and are promoted when a slot frees or on
+  a 20s ticker. Manual resume moves a record to the front of the queue.
+- Pause-all exists (`pauseAll`); queued records stay queued.
+- Wi-Fi only (`wifiOnlyDownloads`) and battery floor
+  (`downloadMinBatteryPercent` 0/15/25/50) are checked before every start
+  and re-checked on promotion; constrained downloads wait as QUEUED with
+  their partial data intact.
+- Storage: when the size is known, `StatFs` free space is checked before
+  starting ("Not enough storage space"); destination-creation failures
+  surface their real message as FAILED.
+- Speed limit (`downloadSpeedLimitKBps` 0/256/512/1024/2048): a throttling
+  stream wrapper on both stream and segment sinks (per-transfer cap).
+
+## Honest UI
+
+Downloads list and island show measured bytes, total (indeterminate when
+unknown — size never invented), live speed from `SpeedMeter`, ETA derived
+from that measured speed, and the live connection count when > 1. Queue
+state shows "Waiting". No speed multiplier is claimed anywhere; "2X" is the
+historical setting name for segmented mode only.
+
+## Benchmarks
+
+Not measured in the sandbox (no device/emulator network). The CI unit
+tests prove protocol correctness (padding-free range coverage, retry,
+Range-ignore fallback, resume) but say nothing about throughput. Real
+1/4/8/16/32-connection measurements on the owner's device/network are
+listed in `EVO_PENDING.md`; update this file with those numbers when
+measured — never estimate them here.
