@@ -51,7 +51,7 @@ class TabEntriesTest {
             tab("a", "g1"), tab("b", "g2"), tab("c", "g1"), tab("d"), tab("e", "g2"),
         )
         val result = entries(tabs, TabsState(tabs = tabs, groups = listOf(g1, g2)))
-        val keys = result.map { if (it is Entry.Header) "g" + it.group.id else it.tab.id }
+        val keys = result.map { if (it is Entry.Header) "g" + it.group.id else (it as Entry.Item).tab.id }
         assertEquals(keys.size, keys.toSet().size)
     }
     @Test

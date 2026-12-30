@@ -24,7 +24,8 @@ object SegmentPlanner {
         if (totalBytes <= 0) return listOf(0L..-1L)
         val wanted = connections.coerceIn(1, MAX_CONNECTIONS)
         if (wanted == 1 || totalBytes < MIN_SEGMENTED_BYTES) return listOf(0L..totalBytes - 1)
-        val count = minOf(wanted, maxOf(1L, totalBytes / MIN_SEGMENT_BYTES).toInt())
+        val bySize = (totalBytes / MIN_SEGMENT_BYTES).coerceIn(1L, MAX_CONNECTIONS.toLong()).toInt()
+        val count = minOf(wanted, bySize)
         val chunkSize = (totalBytes + count - 1) / count
         val ranges = ArrayList<LongRange>(count)
         var start = 0L
