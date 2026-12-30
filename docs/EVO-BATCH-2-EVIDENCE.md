@@ -48,6 +48,19 @@ The sandbox has no JDK/Android SDK, so CI is the only compiler:
 Batch 1 precedent: run `52713554860` all green (Unit 304, Emulator API 26
 65/65, API 36 65/65), APK blob `8dc93da4…` → `EVO-debug-fix14.apk`.
 
+Batch 2 run `52819796834` (commit `43ea8fa`): **all four jobs green** —
+Unit tests/lint/APKs (307 unit tests, 0 failed; default lists 116,498
+network rules, 21/21 ad+tracker probes blocked, 0/28 needed blocked,
+44 µs/request), Emulator API 26, Emulator API 36, Signed release APK
+(secrets). Debug APK blob `c07abb4c…` → `EVO-debug-batch2.apk`
+(21,054,201 bytes, SHA-256 `8359b717…b8346ec`). Reaching green took six
+fix commits, each named in the Reconciled section of
+`EVO-BATCH-2-TRACKER.md`'s companion commit log below: ProgressBarRangeInfo
+rename, baseline rule options, Shield defaults test, missing
+runtime/composable imports, token-based Custom Tabs service shape
+(session gate + `receiveFile`), popup private-download filtering, lint
+constants, and CI-regenerated stability baselines (blob `82c73fd2…`).
+
 ## What changed (by requirement)
 
 See `EVO-BATCH-2-TRACKER.md` for the per-item list and
@@ -75,5 +88,10 @@ See `EVO-BATCH-2-TRACKER.md` for the per-item list and
 - No local compile: first CI run on the Batch 2 push is the compiler
   verdict. Expect at most a small number of annotation-sized fixes.
 - Device-only behaviours (split dual-pane counters, PiP on mobile-UA
-  YouTube, slider/switch feel, FPS readings) are listed in
+  YouTube, slider/switch feel, FPS readings, popup-panel flows, password
+  save/fill on a real login form) are listed in
   `EVO-BATCH-2-PENDING.md` and stay `[~]` until checked on hardware.
+  Instrumented tests pin full-page mode (`evoPopup = false` in
+  `BrowserTest.prepare`) because Batch 1's flows assert full screens;
+  the popup path itself also now filters private downloads correctly,
+  but has no automated coverage yet.
