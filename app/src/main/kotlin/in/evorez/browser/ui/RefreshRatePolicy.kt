@@ -29,7 +29,7 @@ internal fun RefreshRatePolicy(settings: BrowserSettings) {
     DisposableEffect(wanted, LocalConfiguration.current) {
         val display = view.display
         val mode = display?.let {
-            DisplayModes.pick(it.supportedModes.map(::describe), describe(it.mode), wanted)
+            DisplayModes.pick(it.supportedModes.map(::describeMode), describeMode(it.mode), wanted)
         }
         val window = activity.window
         val id = mode?.id ?: 0
@@ -42,4 +42,6 @@ internal fun RefreshRatePolicy(settings: BrowserSettings) {
     }
 }
 
-private fun describe(mode: android.view.Display.Mode) = DisplayMode(mode.modeId, mode.physicalWidth, mode.physicalHeight, mode.refreshRate)
+/** Describes a platform display mode for picking (shared with the settings UI). */
+internal fun describeMode(mode: android.view.Display.Mode) =
+    DisplayMode(mode.modeId, mode.physicalWidth, mode.physicalHeight, mode.refreshRate)

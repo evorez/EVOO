@@ -102,6 +102,12 @@ class SettingsStore(context: Context) {
                     toolbarShortcutsV4 = true,
                 )
             }
+            if (!result.toolbarShortcutsV5) {
+                result = result.copy(
+                    toolbarShortcuts = result.toolbarShortcuts + ToolbarShortcut.HIGH_CONTRAST,
+                    toolbarShortcutsV5 = true,
+                )
+            }
             return result
         }
     }

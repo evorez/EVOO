@@ -1,5 +1,11 @@
 package `in`.evorez.browser.ui.settings
 
+import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import `in`.evorez.browser.design.EvoSlider
+import `in`.evorez.browser.design.settingsElasticScroll
+import kotlin.math.roundToInt
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -19,11 +25,9 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -69,7 +73,6 @@ import `in`.evorez.browser.design.EvoDialog
 import `in`.evorez.browser.design.EvoIcon
 import `in`.evorez.browser.design.EvoIconButton
 import `in`.evorez.browser.design.EvoPalette
-import `in`.evorez.browser.design.EvoSlider
 import `in`.evorez.browser.design.EvoSwitch
 import `in`.evorez.browser.design.EvoTextField
 import `in`.evorez.browser.design.Glyphs
@@ -131,7 +134,6 @@ import `in`.evorez.browser.ui.browser.nearTop
 import java.io.File
 import java.io.IOException
 import java.util.UUID
-import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -144,7 +146,10 @@ internal fun AppearancePage(settings: BrowserSettings, update: Update) {
     LaunchedEffect(settings) { draft = null }
     Column(Modifier.fillMaxSize()) {
         AddressBarPreview(draft ?: settings)
-        GroupedList(Modifier.weight(1f).verticalScroll(rememberScrollState()).navigationBarsPadding()) {
+        Box(Modifier.weight(1f).settingsElasticScroll()) {
+        GroupedList(
+            Modifier.fillMaxSize().animateContentSize(Evo.motion.size()).verticalScroll(rememberScrollState()).navigationBarsPadding(),
+        ) {
             val preview: Preview = { change -> draft = change(settings) }
             ThemeSection(settings, update)
             LookSection(settings, update)
@@ -153,6 +158,7 @@ internal fun AppearancePage(settings: BrowserSettings, update: Update) {
             MotionSection(settings, update, preview)
             OtherSections(settings, update)
             GroupBreak(32.dp)
+        }
         }
     }
 }
@@ -263,8 +269,30 @@ private fun ThemeSection(settings: BrowserSettings, update: Update) {
         onSelect = { accent -> update { it.copy(accent = accent, customAccent = null) } },
         onCustom = { color -> update { it.copy(customAccent = color) } },
     )
-    ChoiceRow("Interface size", UiDensity.entries, settings.density, { it.label() }) { value -> update { it.copy(density = value) } }
+    ListRow("Interface size", value = settings.density.label())
+    Column(Modifier.cell().padding(horizontal = 16.dp, vertical = 8.dp)) {
+        EvoSlider(
+            value = settings.density.ordinal.toFloat(),
+            onValueChange = { fraction ->
+                val next = UiDensity.entries[fraction.roundToInt().coerceIn(0, UiDensity.entries.lastIndex)]
+                if (next != settings.density) update { it.copy(density = next) }
+            },
+            range = 0f..UiDensity.entries.lastIndex.toFloat(),
+            label = "Interface size",
+            steps = UiDensity.entries.size - 2,
+        )
+        Row(Modifier.fillMaxWidth()) {
+            UiDensity.entries.forEachIndexed { index, density ->
+                if (index > 0) Spacer(Modifier.weight(1f))
+                Text(density.label(), style = Evo.type.caption, color = Evo.colors.textMuted)
+            }
+        }
+    }
     SwitchRow("High contrast", settings.highContrast, { on -> update { it.copy(highContrast = on) } })
+    SwitchRow(
+        "Lite Mode", settings.liteMode, { on -> update { it.copy(liteMode = on) } },
+        subtitle = "Solid surfaces with no blur or shadows \u2014 easier to read and lighter to run",
+    )
     // How web pages themselves are darkened belongs with the theme, not with page sizing.
     val darkening = app.container.engine.capabilities.algorithmicDarkening
     // Page darkening follows the theme by default (picking a theme above
@@ -277,19 +305,26 @@ private fun ThemeSection(settings: BrowserSettings, update: Update) {
     )
 }
 
-/** A section header that folds its rows away; the section starts folded. */
+/**
+ * A section heading that is itself the tappable card (EVO2-27): closed, it
+ * stands alone as one rounded card; open, it merges into the section's card
+ * (via [cell]) and the rows fold away beneath it. No chevron — the card is
+ * the affordance.
+ */
 @Composable
 internal fun CollapsibleHeader(title: String, open: Boolean, onToggle: () -> Unit) {
-    val rotation by animateFloatAsState(if (open) 180f else 0f, spring(stiffness = 300f), label = "sectionChevron")
     Row(
-        Modifier.fillMaxWidth()
+        Modifier.cell()
+            .fillMaxWidth()
             .clickable(role = Role.Button, onClickLabel = title) { onToggle() }
-            .padding(start = 32.dp, end = 32.dp, top = 24.dp, bottom = 9.dp)
-            .semantics { heading() },
+            .padding(start = 20.dp, end = 20.dp, top = 15.dp, bottom = 15.dp)
+            .semantics {
+                heading()
+                this.selected = open
+            },
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(title, style = Evo.type.overline, color = Evo.colors.textMuted, modifier = Modifier.weight(1f))
-        EvoIcon(Glyphs.Down, null, tint = Evo.colors.textMuted, size = 16.dp, modifier = Modifier.graphicsLayer(rotationZ = rotation))
+        Text(title, style = Evo.type.title.copy(fontWeight = FontWeight.SemiBold), color = Evo.colors.text, modifier = Modifier.weight(1f))
     }
 }
 
@@ -328,6 +363,11 @@ private fun GlassSection(settings: BrowserSettings, update: Update, preview: Pre
     LiveSlider("Shadow drop", glass.shadowOffset, GlassRanges.shadowOffset, ::dpText, preview, update, glassOf { copy(shadowOffset = it) })
     LiveSlider("Roundness", glass.rounding, GlassRanges.rounding, ::percentText, preview, update, glassOf { copy(rounding = it) })
     SwitchRow("Adapt colour to the page", settings.adaptiveTint, { on -> update { it.copy(adaptiveTint = on) } })
+    SwitchRow(
+        "Apply to Settings", settings.applyGlassToSettings,
+        { on -> update { it.copy(applyGlassToSettings = on) } },
+        subtitle = "Use this glass on Settings cards, headers and controls",
+    )
     ListRow("Reset glass", titleColor = Evo.colors.accent, onClick = { update { it.copy(savedGlass = GlassSettings()) } })
     }
 }

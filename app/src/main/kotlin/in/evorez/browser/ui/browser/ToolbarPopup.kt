@@ -9,6 +9,7 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -72,6 +73,8 @@ import `in`.evorez.browser.design.Glyph
 import `in`.evorez.browser.design.Glyphs
 import `in`.evorez.browser.design.LocalCardColor
 import `in`.evorez.browser.dns.DnsProfiles
+import `in`.evorez.browser.model.BOOKMARK_ROOT
+import `in`.evorez.browser.model.DownloadStatus
 import `in`.evorez.browser.model.ThemeId
 import `in`.evorez.browser.model.FullscreenMode
 import `in`.evorez.browser.model.ProfileInfo
@@ -113,12 +116,16 @@ fun ToolbarPopup(
     val onPage = !UrlDisplay.isNewTab(url) && url.startsWith("http")
     val bookmarked = onPage && bookmarks.any { it.url == url }
     var qr by remember { mutableStateOf(false) }
-    var dnsOpen by remember { mutableStateOf(false) }
-    var profilesOpen by remember { mutableStateOf(false) }
+    // EVO2-15: compact sub-panels inside this popup (null = main menu). Back
+    // from a panel returns here; Settings and wallet flows stay full-page.
+    var panel by remember { mutableStateOf<String?>(null) }
+    val dnsOpen = panel == "dns"
+    val profilesOpen = panel == "profiles"
+    val popupOn = settings.evoPopup
     var shown by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { shown = true }
 
-    BackHandler { onDismiss() }
+    BackHandler { if (panel != null) panel = null else onDismiss() }
     fun open(screen: Screen) {
         onDismiss()
         scope.nav.open(screen)
@@ -227,16 +234,17 @@ fun ToolbarPopup(
                 Column(
                     Modifier
                         .heightIn(max = 600.dp)
+                        .animateContentSize(motion.size())
                         .verticalScroll(rememberScrollState())
                         .padding(vertical = 6.dp),
                 ) {
                     if (dnsOpen) {
-                        row("Private DNS", Glyphs.Back, showDivider = true) { dnsOpen = false }
+                        row("Private DNS", Glyphs.Back, showDivider = true) { panel = null }
                         @Composable
                         fun dnsOption(label: String, subtitle: String, profileId: String?, selected: Boolean) {
                             row(label, Glyphs.Server, subtitle = subtitle, selectedMark = selected) {
                                 scope.container.updateSettings { it.copy(encryptedDnsProfileId = profileId) }
-                                dnsOpen = false
+                                panel = null
                             }
                         }
                         dnsOption("System default", "Android's DNS", null, chosenDns == null)
@@ -250,7 +258,7 @@ fun ToolbarPopup(
                         // Compact floating switcher (like the DNS one above): picking a
                         // profile switches instantly on this screen; Settings is only
                         // reached through Manage Profiles.
-                        row("Profiles", Glyphs.Back) { profilesOpen = false }
+                        row("Profiles", Glyphs.Back) { panel = null }
 
                         @Composable
                         fun profileOption(profile: ProfileInfo) {
@@ -308,12 +316,82 @@ fun ToolbarPopup(
                         row("Manage Profiles", Glyphs.Settings, chevron = true, showDivider = false) {
                             open(Screen.Settings("profiles"))
                         }
+                    } else if (panel == "bookmarks") {
+                        row("Bookmarks", Glyphs.Back) { panel = null }
+                        bookmarks.filter { it.parentId == BOOKMARK_ROOT && !it.isFolder && it.url != null }.take(8).forEach { bookmark ->
+                            row(bookmark.title, Glyphs.Bookmark, subtitle = UrlDisplay.hostLabel(bookmark.url.orEmpty())) {
+                                act { vm.load(bookmark.url.orEmpty()) }
+                            }
+                        }
+                        row("All bookmarks", Glyphs.Bookmark, chevron = true, showDivider = false) { open(Screen.Bookmarks) }
+                    } else if (panel == "history") {
+                        val recent by scope.container.history.observe("", 8).collectAsStateWithLifecycle(emptyList())
+                        row("History", Glyphs.Back) { panel = null }
+                        recent.forEach { entry ->
+                            row(UrlDisplay.titleOr(entry.title, entry.url), Glyphs.History, subtitle = UrlDisplay.hostLabel(entry.url)) {
+                                act { vm.load(entry.url) }
+                            }
+                        }
+                        row("All history", Glyphs.History, chevron = true, showDivider = false) { open(Screen.History) }
+                    } else if (panel == "downloads") {
+                        val records by scope.container.downloads.records.collectAsStateWithLifecycle(emptyList())
+                        val progress by scope.container.downloads.progress.collectAsStateWithLifecycle()
+                        row("Downloads", Glyphs.Back) { panel = null }
+                        if (records.isEmpty()) {
+                            row("No downloads yet", Glyphs.Download, enabled = false, showDivider = false) {}
+                        } else {
+                            records.take(8).forEach { record ->
+                                val transfer = progress[record.id]
+                                val subtitle = when (record.status) {
+                                    DownloadStatus.RUNNING -> if (transfer != null && transfer.total > 0) {
+                                        "${(transfer.bytes * 100 / transfer.total)}% · downloading"
+                                    } else "Downloading\u2026"
+                                    DownloadStatus.PAUSED -> "Paused"
+                                    DownloadStatus.COMPLETED -> "Completed"
+                                    DownloadStatus.FAILED -> "Failed \u2014 tap to retry in Downloads"
+                                    DownloadStatus.CANCELLED -> "Cancelled"
+                                    DownloadStatus.QUEUED -> "Queued"
+                                }
+                                row(record.fileName, Glyphs.Download, subtitle = subtitle) {
+                                    if (record.status == DownloadStatus.COMPLETED) {
+                                        act {
+                                            runCatching {
+                                                scope.activity.startActivity(scope.container.downloads.openIntent(record))
+                                            }.onFailure { vm.message = UiMessage("Couldn't open this file") }
+                                        }
+                                    } else open(Screen.Downloads)
+                                }
+                            }
+                            row("All downloads", Glyphs.Download, chevron = true, showDivider = false) { open(Screen.Downloads) }
+                        }
+                    } else if (panel == "reading") {
+                        val articles by scope.container.articles.all.collectAsStateWithLifecycle(emptyList())
+                        row("Reading list", Glyphs.Back) { panel = null }
+                        if (articles.isEmpty()) {
+                            row("Nothing saved yet", Glyphs.Reader, enabled = false, showDivider = false) {}
+                        } else {
+                            articles.take(8).forEach { article ->
+                                row(article.title, Glyphs.Reader, subtitle = UrlDisplay.hostLabel(article.url)) {
+                                    open(Screen.Reader(article.id))
+                                }
+                            }
+                            row("All reading list", Glyphs.Reader, chevron = true, showDivider = false) { open(Screen.ReadingList) }
+                        }
+                    } else if (panel == "privacy") {
+                        val stats by scope.container.stats.daily.collectAsStateWithLifecycle(emptyList())
+                        val blockedToday = stats.sumOf { it.adsBlocked + it.trackersBlocked }
+                        row("Privacy", Glyphs.Back) { panel = null }
+                        row("Blocked overall", Glyphs.ShieldCheck, value = blockedToday.toString(), enabled = false) {}
+                        row("Evo Shield", Glyphs.Filter, subtitle = "Ads, trackers, pop-ups and rules", chevron = true) {
+                            open(Screen.Settings("blocking"))
+                        }
+                        row("All privacy settings", Glyphs.ShieldCheck, chevron = true, showDivider = false) { open(Screen.Privacy) }
                     } else {
                         if (ToolbarShortcut.NEW_TAB in shownShortcuts) row("New tab", Glyphs.Plus) { act { vm.newTab(private = false) } }
                         if (ToolbarShortcut.NEW_INCOGNITO_TAB in shownShortcuts) row("New incognito tab", Glyphs.Private) { act { vm.newTab(private = true) } }
-                        if (ToolbarShortcut.BOOKMARKS in shownShortcuts) row("Bookmarks", Glyphs.Bookmark) { open(Screen.Bookmarks) }
-                        if (ToolbarShortcut.HISTORY in shownShortcuts) row("History", Glyphs.Clock) { open(Screen.History) }
-                        if (ToolbarShortcut.DOWNLOADS in shownShortcuts) row("Downloads", Glyphs.Download) { open(Screen.Downloads) }
+                        if (ToolbarShortcut.BOOKMARKS in shownShortcuts) row("Bookmarks", Glyphs.Bookmark) { if (popupOn) panel = "bookmarks" else open(Screen.Bookmarks) }
+                        if (ToolbarShortcut.HISTORY in shownShortcuts) row("History", Glyphs.Clock) { if (popupOn) panel = "history" else open(Screen.History) }
+                        if (ToolbarShortcut.DOWNLOADS in shownShortcuts) row("Downloads", Glyphs.Download) { if (popupOn) panel = "downloads" else open(Screen.Downloads) }
                         if (vm.profilesSupported && ToolbarShortcut.SPLIT_VIEW in shownShortcuts) {
                             val splitNow = vm.splitState
                             row(
@@ -347,20 +425,25 @@ fun ToolbarPopup(
                         if (ToolbarShortcut.DARK_MODE in shownShortcuts) {
                             ThemeSlider(settings.theme) { chosen -> vm.setTheme(chosen, systemDarkNow) }
                         }
-                        if (ToolbarShortcut.PRIVATE_DNS in shownShortcuts) row("Private DNS", Glyphs.Server, value = dnsName, chevron = true) { dnsOpen = true }
+                        if (ToolbarShortcut.HIGH_CONTRAST in shownShortcuts) row(
+                            "High contrast", Glyphs.Contrast, checked = settings.highContrast,
+                        ) {
+                            scope.container.updateSettings { it.copy(highContrast = !settings.highContrast) }
+                        }
+                        if (ToolbarShortcut.PRIVATE_DNS in shownShortcuts) row("Private DNS", Glyphs.Server, value = dnsName, chevron = true) { panel = "dns" }
 
                         if (ToolbarShortcut.SETTINGS in shownShortcuts) row("Settings", Glyphs.Settings) { open(Screen.Settings()) }
                         if (ToolbarShortcut.PROFILES in shownShortcuts && vm.splitState == null) row(
                             "Profiles", Glyphs.Layers,
                             value = settings.activeProfile.name, chevron = true,
                         ) {
-                            if (vm.profilesSupported) profilesOpen = true else open(Screen.Settings("profiles"))
+                            if (vm.profilesSupported) panel = "profiles" else open(Screen.Settings("profiles"))
                         }
                         if (ToolbarShortcut.ALL_TABS in shownShortcuts) row("All tabs", Glyphs.Tabs, value = tabs.visibleTabs.size.toString()) {
                             vm.captureThumbnail()
                             open(Screen.Tabs())
                         }
-                        if (ToolbarShortcut.READING_LIST in shownShortcuts) row("Reading list", Glyphs.Reader) { open(Screen.ReadingList) }
+                        if (ToolbarShortcut.READING_LIST in shownShortcuts) row("Reading list", Glyphs.Reader) { if (popupOn) panel = "reading" else open(Screen.ReadingList) }
                         if (ToolbarShortcut.PIN_TAB in shownShortcuts) row("Pin tab", Glyphs.Pin, checked = tab?.pinned == true, enabled = tab != null) {
                             tab?.let { vm.setPinned(it.id, !it.pinned) }
                         }
@@ -424,7 +507,7 @@ fun ToolbarPopup(
                             }
                         }
                         row("Wallet", Glyphs.Wallet) { open(Screen.Settings("wallet")) }
-                        if (ToolbarShortcut.PRIVACY_DASHBOARD in shownShortcuts) row("Privacy dashboard", Glyphs.ShieldCheck) { open(Screen.Privacy) }
+                        if (ToolbarShortcut.PRIVACY_DASHBOARD in shownShortcuts) row("Privacy dashboard", Glyphs.ShieldCheck) { if (popupOn) panel = "privacy" else open(Screen.Privacy) }
                         if (ToolbarShortcut.EXIT in shownShortcuts) row("Exit", Glyphs.External, showDivider = false) {
                             vm.closeAll(private = false)
                             vm.closeAll(private = true)

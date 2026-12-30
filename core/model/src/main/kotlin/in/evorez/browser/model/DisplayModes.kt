@@ -10,6 +10,14 @@ object DisplayModes {
     private const val TOLERANCE = 1.5f
 
     /**
+     * The distinct refresh rates this display genuinely reports, highest first —
+     * the only rates the settings UI may offer (EVO2-09): the UI must never
+     * promise 90/120 Hz on hardware that lacks them.
+     */
+    fun supported( modes: List<DisplayMode>): List<Int> =
+        modes.map { it.hertz.toInt() }.distinct().sortedDescending()
+
+    /**
      * The mode to ask for, or null to leave the choice to the system: the fastest one at the
      * [current] resolution that is no faster than [wanted], and never slower than 60 Hz.
      */

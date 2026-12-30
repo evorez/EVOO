@@ -5,10 +5,14 @@ package `in`.evorez.browser.blocker
  * publishers at runtime and are not bundled with the app; the built-in EVO
  * tracker rules always work, even before anything has downloaded.
  *
- * FIX-08 (owner decision): advertising lists were removed entirely. Only
- * tracker-protection lists remain — EasyPrivacy and AdGuard Tracking
- * Protection, plus the trackers half of the old built-in baseline. Requests
- * that are also trackers may still be blocked; that is intended.
+ * EVO2-10 (owner decision superseding FIX-08): advertising lists return.
+ * The engine always supported ad rules end-to-end (parsing, matching,
+ * categories, counters); FIX-08 had only removed the sources. Evo Shield
+ * now ships the built-in EVO baseline (trackers + a small ad-network
+ * baseline that works offline) plus downloadable official lists:
+ * EasyList (ads), EasyPrivacy (trackers), IndianList (regional ads) and
+ * AdGuard Tracking Protection. No list is bundled from a personal mirror;
+ * every URL below is the publisher's own.
  */
 data class FilterListInfo(
     val id: String,
@@ -25,16 +29,19 @@ object FilterListCatalog {
     const val BASELINE = "evo-baseline"
 
     val lists = listOf(
-        FilterListInfo(BASELINE, "EVO Tracker Protection", "Built-in EVO tracker rules that work offline", null, BlockCategory.TRACKERS),
+        FilterListInfo(BASELINE, "EVO Baseline", "Built-in EVO rules that work offline, before downloads", null, BlockCategory.TRACKERS),
+        FilterListInfo("easylist", "EasyList", "Advertising networks and annoyances", "https://easylist.to/easylist/easylist.txt", BlockCategory.ADS, fallbackUrl = "https://easylist-downloads.adblockplus.org/easylist.txt"),
+        FilterListInfo("indianlist", "IndianList", "Indian advertising networks and regional annoyances", "https://easylist.to/easylist/easylist_india.txt", BlockCategory.ADS, fallbackUrl = "https://raw.githubusercontent.com/easylist/easylist_india/master/easylist_india.txt"),
         FilterListInfo("easyprivacy", "EasyPrivacy", "Trackers and analytics", "https://easylist.to/easylist/easyprivacy.txt", BlockCategory.TRACKERS, fallbackUrl = "https://easylist-downloads.adblockplus.org/easyprivacy.txt"),
         FilterListInfo("adguard-tracking", "AdGuard Tracking Protection", "Trackers and web analytics", "https://filters.adtidy.org/extension/ublock/filters/3.txt", BlockCategory.TRACKERS, fallbackUrl = "https://filters.adtidy.org/windows/filters/3.txt"),
     )
 
     fun byId(id: String): FilterListInfo? = lists.firstOrNull { it.id == id }
 
-    /** The bundled tracker rules (the advertising half was removed in FIX-08). */
+    /** The bundled rules: EVO trackers and a small EVO ad-network baseline. */
     fun bundledSources(): List<FilterSource> = listOf(
         FilterSource("$BASELINE-trackers", BlockCategory.TRACKERS, resourceLines("/evo/baseline-trackers.txt")),
+        FilterSource("$BASELINE-ads", BlockCategory.ADS, resourceLines("/evo/baseline-ads.txt")),
     )
 
     private fun resourceLines(path: String): Sequence<String> {

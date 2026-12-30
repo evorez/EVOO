@@ -1,5 +1,6 @@
 package `in`.evorez.browser.ui.settings
 
+import `in`.evorez.browser.blocker.FilterListCatalog
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -168,13 +169,6 @@ internal fun PrivacySettings(settings: BrowserSettings, update: Update) {
 
     SectionHeader("Protection")
     ChoiceRow(null, ProtectionLevel.entries, settings.protection, { it.label() }) { level -> update { it.copy(protection = level) } }
-    InfoRow(
-        "Protection levels",
-        "Standard \u2014 blocks ads and known trackers with good compatibility.\n\n" +
-            "Balanced \u2014 also blocks third-party cookies and strips tracking parameters. Recommended.\n\n" +
-            "Strict \u2014 also blocks third-party scripts and frames and requires HTTPS. Some sites will break.\n\n" +
-            "Custom \u2014 choose each protection below.",
-    )
     if (settings.protection == ProtectionLevel.CUSTOM) {
         CustomToggles(settings.customProtection) { toggles -> update { it.copy(customProtection = toggles) } }
     } else {
@@ -219,6 +213,9 @@ internal fun PrivacySettings(settings: BrowserSettings, update: Update) {
         "Block screenshots of private tabs", settings.privateScreenshotProtection,
         { on -> update { it.copy(privateScreenshotProtection = on) } },
     )
+    ListRow("Passwords", glyph = Glyphs.Key, tile = Tiles.Blue, opensPage = true, onClick = {
+        scope.nav.open(Screen.Settings("passwords"))
+    })
     SwitchRow(
         "Hide private copies from clipboard previews", settings.markPrivateClipboardSensitive,
         { on -> update { it.copy(markPrivateClipboardSensitive = on) } },
@@ -233,7 +230,6 @@ internal fun PrivacySettings(settings: BrowserSettings, update: Update) {
             update { it.copy(clearOnExit = if (on) it.clearOnExit + item else it.clearOnExit - item) }
         })
     }
-    InfoRow("Clearing when EVO starts fresh", "Cleared when EVO is opened after being closed, because Android doesn't reliably tell apps when they are being killed.")
 
     if (clearing) ClearDataSheet { clearing = false }
 
@@ -304,25 +300,78 @@ internal fun BlockingSettings(settings: BrowserSettings, update: Update) {
     var allow by remember { mutableStateOf("") }
     var showExceptions by remember { mutableStateOf(false) }
 
-    // Unified summary (EVO-03): unique enforced rules, not downloaded lines —
-    // a rule count is a coverage fact, never a protection score.
+    // Unified summary (EVO-03, EVO2-10): unique enforced rules, not downloaded
+    // lines — a rule count is a coverage fact, never a protection score.
     val activeRules = engine.activeRuleCount
     val lastUpdated = status.values.filter { it.updatedAt > 0 }.maxOfOrNull { it.updatedAt } ?: 0L
     val allowed = (settings.allowlist + siteMap.values.filter { it.blockingEnabled == false }.map { it.host }).sorted()
+    val effective = ProtectionPolicy.toggles(settings.protection, settings.customProtection)
+    fun setToggle(transform: (PrivacyToggles) -> PrivacyToggles) {
+        // Flipping any toggle makes the level Custom, seeded from what's live now.
+        update {
+            it.copy(
+                protection = ProtectionLevel.CUSTOM,
+                customProtection = transform(ProtectionPolicy.toggles(it.protection, it.customProtection)),
+            )
+        }
+    }
 
+    SwitchRow(
+        "Evo Shield", settings.shieldEnabled,
+        { on -> update { it.copy(shieldEnabled = on) } },
+        subtitle = "Blocks ads, trackers and pop-ups; cosmetic rules hide cookie banners and sponsored blocks",
+    )
     ListRow(
-        "Tracker protection",
+        "Active rules",
         glyph = Glyphs.ShieldCheck,
         tile = Tiles.Red,
         value = if (activeRules > 0) "${"%,d".format(activeRules)} rules" else "Preparing rules\u2026",
     )
-    ListRow(
-        "Protection level",
-        glyph = Glyphs.ShieldCheck,
-        value = settings.protection.label(),
-        opensPage = true,
-        onClick = { scope.nav.open(Screen.Settings("privacy")) },
-    )
+    ChoiceRow("Protection level", ProtectionLevel.entries, settings.protection, { it.label() }) { level ->
+        update { it.copy(protection = level) }
+    }
+    SwitchRow("Block ads", effective.blockAds, { on -> setToggle { t -> t.copy(blockAds = on) } })
+    SwitchRow("Block trackers", effective.blockTrackers, { on -> setToggle { t -> t.copy(blockTrackers = on) } })
+    SwitchRow("Block pop-ups", effective.blockPopups, { on -> setToggle { t -> t.copy(blockPopups = on) } })
+    SwitchRow("Cosmetic filtering", effective.cosmeticFiltering, { on -> setToggle { t -> t.copy(cosmeticFiltering = on) } })
+
+    SectionHeader("Filter lists")
+    FilterListCatalog.lists.forEach { info ->
+        val enabled = info.id in settings.enabledFilterLists
+        val listStatus = status[info.id]
+        val rules = if (info.id == FilterListCatalog.BASELINE) {
+            (engine.statsBySource["${FilterListCatalog.BASELINE}-trackers"]?.let { it.network + it.cosmetic } ?: 0) +
+                (engine.statsBySource["${FilterListCatalog.BASELINE}-ads"]?.let { it.network + it.cosmetic } ?: 0)
+        } else {
+            engine.statsBySource[info.id]?.let { it.network + it.cosmetic } ?: listStatus?.ruleCount ?: 0
+        }
+        val detail = buildString {
+            append(info.description)
+            if (rules > 0) append(" \u00b7 ${"%,d".format(rules)} active rules")
+            if (listStatus?.error != null) append(" \u00b7 update failed")
+        }
+        SwitchRow(
+            info.name, enabled,
+            { on ->
+                update {
+                    it.copy(
+                        enabledFilterLists = if (on) it.enabledFilterLists + info.id else it.enabledFilterLists - info.id,
+                    )
+                }
+            },
+            subtitle = detail,
+        )
+        if (listStatus?.error != null) {
+            ListRow(
+                "Retry ${info.name}",
+                glyph = Glyphs.Reload,
+                subtitle = listStatus.error,
+                titleColor = Evo.colors.accent,
+                enabled = !updating,
+                onClick = { blocker.updateList(info.id) },
+            )
+        }
+    }
     ListRow(
         "Last successful update",
         glyph = Glyphs.Reload,

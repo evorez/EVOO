@@ -34,7 +34,8 @@ object ProtectionPolicy {
 
     fun resolve(settings: BrowserSettings, site: SiteSettings?, host: String?): EffectivePolicy {
         val base = toggles(settings.protection, settings.customProtection)
-        val blocking = site?.blockingEnabled ?: !isAllowlisted(host, settings.allowlist)
+        // EVO2-10: the Evo Shield master switch wins over everything else.
+        val blocking = settings.shieldEnabled && (site?.blockingEnabled ?: !isAllowlisted(host, settings.allowlist))
         var effective = base
         if (!blocking) {
             effective = effective.copy(

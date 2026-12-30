@@ -3,6 +3,26 @@ package `in`.evorez.browser.design
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.ProgressBarRange
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.progressRange
+import kotlin.math.roundToInt
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.snap
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.sin
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -67,10 +87,8 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -96,7 +114,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import kotlin.math.roundToInt
 
 /** Icon button with a 44dp target and a spoken label. */
 @OptIn(ExperimentalFoundationApi::class)
@@ -272,10 +289,8 @@ fun ListRow(
             Spacer(Modifier.width(12.dp))
             trailing()
         }
-        if (opensPage) {
-            Spacer(Modifier.width(6.dp))
-            Chevron()
-        }
+        // EVO2-28: rows that open a page carry no trailing chevron; the whole
+        // row is the affordance (pressed feedback + semantics stay).
     }
 }
 
@@ -371,21 +386,75 @@ fun OptionItem(text: String, onClick: () -> Unit, checked: Boolean? = null, glyp
     }
 }
 
-/** A capsule switch with a wide thumb; green while it is on. */
+/**
+ * The shared liquid switch (EVO2-07): the thumb stretches as it travels,
+ * squashes under the finger, and settles with a slight overshoot. It can be
+ * dragged 1:1 across the track and commits at the midpoint; a tap toggles.
+ * Reduced motion snaps without stretch. Used by every switch in EVO.
+ */
 @Composable
 fun EvoSwitch(checked: Boolean, onCheckedChange: ((Boolean) -> Unit)?, enabled: Boolean = true, label: String? = null) {
     val motion = Evo.motion
-    val place by animateFloatAsState(if (checked) 1f else 0f, motion.spatial(0.001f), label = "switch")
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val haptics = LocalHapticFeedback.current
+    var dragging by remember { mutableStateOf(false) }
+    var dragPlace by remember { mutableFloatStateOf(if (checked) 1f else 0f) }
+    val animatedPlace by animateFloatAsState(
+        if (checked) 1f else 0f,
+        if (motion.enabled) spring(dampingRatio = 0.55f, stiffness = 420f, visibilityThreshold = 0.001f) else snap(),
+        label = "switch",
+    )
+    val place = if (dragging) dragPlace else animatedPlace
     val track by animateColorAsState(if (checked) EvoPalette.SWITCH_ON else Evo.colors.fill.copy(alpha = 0.3f), motion.effects(), label = "track")
+    // Liquid deformation: stretch peaks mid-travel; a press squashes slightly.
+    val travelling = motion.enabled && (dragging || place > 0.02f && place < 0.98f)
+    val stretch = if (travelling) 1f + 0.38f * sin((place.coerceIn(0f, 1f) * PI).toFloat()) else 1f
+    val pressSquash = if (pressed && enabled) 0.9f else 1f
+    val thumbW = 38f * stretch * pressSquash
     Box(
         Modifier
             .then(if (label != null) Modifier.semantics { contentDescription = label } else Modifier)
             .then(
                 if (onCheckedChange != null) {
                     Modifier.toggleable(
-                        checked, remember { MutableInteractionSource() }, indication = null,
-                        enabled = enabled, role = Role.Switch, onValueChange = onCheckedChange,
+                        checked, interaction, indication = null,
+                        enabled = enabled, role = Role.Switch, onValueChange = { value ->
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onCheckedChange(value)
+                        },
                     )
+                } else Modifier,
+            )
+            .then(
+                if (onCheckedChange != null && enabled) {
+                    Modifier.pointerInput(checked) {
+                        detectHorizontalDragGestures(
+                            onDragStart = {
+                                dragging = true
+                                dragPlace = if (checked) 1f else 0f
+                            },
+                            onHorizontalDrag = { change, amount ->
+                                change.consume()
+                                val trackPx = size.width.toFloat().coerceAtLeast(1f)
+                                val next = (dragPlace + amount / trackPx * 1.6f).coerceIn(0f, 1f)
+                                dragPlace = next
+                            },
+                            onDragEnd = {
+                                val target = dragPlace > 0.5f
+                                dragging = false
+                                dragPlace = if (target) 1f else 0f
+                                if (target != checked) {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onCheckedChange(target)
+                                }
+                            },
+                            onDragCancel = {
+                                dragging = false
+                                dragPlace = if (checked) 1f else 0f
+                            },
+                        )
+                    }
                 } else Modifier,
             )
             .minimumInteractiveComponentSize()
@@ -397,41 +466,138 @@ fun EvoSwitch(checked: Boolean, onCheckedChange: ((Boolean) -> Unit)?, enabled: 
     ) {
         Box(
             Modifier
-                .padding(2.dp)
-                .offset { IntOffset((place.coerceIn(0f, 1f) * 20.dp.toPx()).roundToInt(), 0) }
+                .offset {
+                    val travel = (58f - thumbW).coerceAtLeast(0f)
+                    IntOffset(((2f + place.coerceIn(0f, 1f) * travel).dp.toPx()).roundToInt(), 0)
+                }
+                .graphicsLayer {
+                    scaleY = if (travelling) 1f - 0.1f * abs(place - 0.5f) * 2f else 1f
+                }
                 .shadow(2.dp, CircleShape)
-                .size(38.dp, 24.dp)
+                .size(thumbW.dp, 24.dp)
                 .background(Color.White, CircleShape),
         )
     }
 }
 
-/** A thin track with a white capsule to drag. */
-@OptIn(ExperimentalMaterial3Api::class)
+/**
+ * A Liquid Glass slider (EVO2-04): frosted capsule track with an accent fill
+ * and edge light, and a white glass thumb that stretches while it travels
+ * and squashes under the finger, settling with a spring. Dragging tracks
+ * the finger 1:1 (with optional steps); tapping jumps. Reduced motion
+ * removes the deformation. Semantics expose value/range and +/- actions.
+ */
 @Composable
 fun EvoSlider(value: Float, onValueChange: (Float) -> Unit, range: ClosedFloatingPointRange<Float>, label: String, steps: Int = 0, onFinished: (() -> Unit)? = null) {
     val accent = Evo.colors.accent
-    val rest = Evo.colors.fill
-    val state = remember(range, steps) { SliderState(value, steps, range) }
-    state.value = value
-    Slider(
-        state = state,
-        onValueChange = onValueChange,
-        onValueChangeFinished = onFinished,
-        modifier = Modifier.semantics { contentDescription = label },
-        thumb = {
-            Box(Modifier.shadow(3.dp, CircleShape).size(36.dp, 24.dp).background(Color.White, CircleShape))
-        },
-        track = {
-            Canvas(Modifier.fillMaxWidth().height(6.dp)) {
-                val round = CornerRadius(size.height / 2)
-                drawRoundRect(rest, cornerRadius = round)
-                val end = size.width * state.coercedValueAsFraction
-                val start = if (layoutDirection == LayoutDirection.Ltr) 0f else size.width - end
-                drawRoundRect(accent, Offset(start, 0f), Size(end, size.height), round)
-            }
-        },
+    val motion = Evo.motion
+    val haptics = LocalHapticFeedback.current
+    val density = LocalDensity.current
+    val min = range.start
+    val max = range.endInclusive
+    fun fractionOf(v: Float): Float = if (max > min) ((v - min) / (max - min)).coerceIn(0f, 1f) else 0f
+    fun snap(v: Float): Float {
+        if (steps <= 0) return v.coerceIn(min, max)
+        val stepSize = (max - min) / (steps + 1)
+        return (min + ((v - min) / stepSize).roundToInt() * stepSize).coerceIn(min, max)
+    }
+    var dragging by remember { mutableStateOf(false) }
+    var dragFraction by remember { mutableFloatStateOf(fractionOf(value)) }
+    var lastEmitted by remember { mutableFloatStateOf(value) }
+    LaunchedEffect(value) { if (!dragging) dragFraction = fractionOf(value) }
+    val shown = if (dragging) dragFraction else fractionOf(value)
+    val stretch by animateFloatAsState(
+        if (dragging && motion.enabled) 1.32f else 1f,
+        if (motion.enabled) spring(dampingRatio = 0.55f, stiffness = 420f) else snap(),
+        label = "sliderThumb",
     )
+    fun emit(fraction: Float) {
+        val next = snap(min + fraction.coerceIn(0f, 1f) * (max - min))
+        if (next != lastEmitted) {
+            if (steps > 0) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            lastEmitted = next
+            onValueChange(next)
+        } else if (!dragging) {
+            onValueChange(next)
+        }
+    }
+    BoxWithConstraints(
+        Modifier
+            .fillMaxWidth()
+            .height(36.dp)
+            .semantics {
+                contentDescription = label
+                role = Role.Slider
+                progressRange = ProgressBarRange(value, range)
+                customActions = listOf(
+                    CustomAccessibilityAction("Increase") {
+                        val step = if (steps > 0) (max - min) / (steps + 1) else (max - min) / 20f
+                        onValueChange(snap(value + step)); onFinished?.invoke(); true
+                    },
+                    CustomAccessibilityAction("Decrease") {
+                        val step = if (steps > 0) (max - min) / (steps + 1) else (max - min) / 20f
+                        onValueChange(snap(value - step)); onFinished?.invoke(); true
+                    },
+                )
+            }
+            .pointerInput(range, steps) {
+                detectTapGestures { offset ->
+                    emit(offset.x / size.width.toFloat())
+                    onFinished?.invoke()
+                }
+            }
+            .pointerInput(range, steps, onFinished) {
+                detectHorizontalDragGestures(
+                    onDragStart = { offset ->
+                        dragging = true
+                        dragFraction = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
+                        emit(dragFraction)
+                    },
+                    onHorizontalDrag = { change, _ ->
+                        change.consume()
+                        dragFraction = (change.position.x / size.width.toFloat()).coerceIn(0f, 1f)
+                        emit(dragFraction)
+                    },
+                    onDragEnd = {
+                        dragging = false
+                        onFinished?.invoke()
+                    },
+                    onDragCancel = { dragging = false },
+                )
+            },
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        // Frosted track with the accent fill and a top edge light.
+        Box(
+            Modifier.fillMaxWidth().height(28.dp).clip(RoundedCornerShape(14.dp))
+                .background(Evo.colors.surfaceRaised.copy(alpha = 0.55f))
+                .border(1.dp, Evo.colors.separator.copy(alpha = 0.5f), RoundedCornerShape(14.dp)),
+        ) {
+            if (shown > 0f) {
+                Box(
+                    Modifier.fillMaxHeight().fillMaxWidth(shown)
+                        .background(Brush.horizontalGradient(listOf(accent.copy(alpha = 0.7f), accent))),
+                )
+            }
+            Box(
+                Modifier.fillMaxWidth().height(1.dp)
+                    .background(Color.White.copy(alpha = if (Evo.colors.isDark) 0.18f else 0.5f)),
+            )
+        }
+        // The glass thumb: stretches along travel, squashes across it.
+        val thumbWidth = (36f * stretch).dp
+        val thumbHeight = (24f * (1f - (stretch - 1f) * 0.55f).coerceIn(0.78f, 1f)).dp
+        val travelPx = with(density) { (maxWidth - thumbWidth).toPx() }
+        Box(
+            Modifier
+                .offset { IntOffset((shown * travelPx).roundToInt(), 0) }
+                .shadow(3.dp, CircleShape)
+                .size(thumbWidth, thumbHeight)
+                .clip(CircleShape)
+                .background(Brush.linearGradient(listOf(Color.White.copy(alpha = 0.9f), Color.White.copy(alpha = 0.62f))))
+                .border(1.dp, Color.White.copy(alpha = 0.65f), CircleShape),
+        )
+    }
 }
 
 /** A capsule to filter or pick with: filled with the accent while selected. */
@@ -615,8 +781,11 @@ private class TitleState {
 }
 
 /**
- * A full screen with a large title. Scrolling tucks the title away and shows it, smaller, between
- * the buttons of the bar.
+ * A full screen whose title is one element that morphs (EVO2-24): expanded
+ * it sits centred and large below the bar; scrolling shrinks it in place
+ * into the centred toolbar title, and scrolling back reverses it. The same
+ * [TitleState] nested-scroll connection drives both directions, with a
+ * snap on release; reduced motion switches at the midpoint instead.
  */
 @Composable
 fun ScreenScaffold(
@@ -629,61 +798,48 @@ fun ScreenScaffold(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val state = remember { TitleState() }
-    val small by remember { derivedStateOf { state.fraction > 0.8f } }
-    val shown by animateFloatAsState(if (small) 1f else 0f, Evo.motion.effects(), label = "title")
+    val density = LocalDensity.current
+    SideEffect { if (state.height == 0f) state.height = with(density) { 44.dp.toPx() } }
+    val motion = Evo.motion
+    val rawFraction = state.fraction
+    val fraction = if (motion.enabled) rawFraction else if (rawFraction > 0.5f) 1f else 0f
     val separator = Evo.colors.separator
+    val expandedFont = Evo.type.display.fontSize
+    val compactFont = Evo.type.headline.fontSize
+    val titleFont = expandedFont * (1f - fraction) + compactFont * fraction
     Column(modifier.fillMaxSize().background(Evo.colors.background).statusBarsPadding().nestedScroll(state.connection)) {
         Box(
             Modifier
                 .fillMaxWidth()
-                .drawBehind { drawRect(separator.copy(alpha = separator.alpha * shown), Offset(0f, size.height - 0.7.dp.toPx()), Size(size.width, 0.7.dp.toPx())) }
-                .padding(horizontal = 16.dp, vertical = 6.dp),
+                .height((96.dp * (1f - fraction) + 52.dp * fraction))
+                .drawBehind { drawRect(separator.copy(alpha = separator.alpha * fraction), Offset(0f, size.height - 0.7.dp.toPx()), Size(size.width, 0.7.dp.toPx())) },
         ) {
+            // The one title: centred, morphing size and staff position with scroll.
             Text(
                 title,
-                style = Evo.type.headline,
+                style = Evo.type.display.copy(fontSize = titleFont),
                 color = Evo.colors.text,
-                // Only one of the two titles is there for screen readers.
+                textAlign = TextAlign.Center,
                 modifier = Modifier
                     .align(Alignment.Center)
+                    .offset(y = (10.dp * (1f - fraction)))
                     .padding(horizontal = 96.dp)
-                    .graphicsLayer { alpha = shown }
-                    .then(if (small) Modifier.semantics { heading() } else Modifier.clearAndSetSemantics {}),
+                    .semantics { heading() },
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            Row(Modifier.align(Alignment.CenterStart), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.align(Alignment.TopStart).padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                 BarButton(Glyphs.Back, "Back", onBack)
                 if (leadingActions != null) leadingActions()
             }
             if (actions != null) {
                 Row(
-                    Modifier.align(Alignment.CenterEnd).barPiece().defaultMinSize(minHeight = 44.dp),
+                    Modifier.align(Alignment.TopEnd).padding(top = 2.dp).barPiece().defaultMinSize(minHeight = 44.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     content = actions,
                 )
             }
         }
-        Text(
-            title,
-            style = Evo.type.display,
-            color = Evo.colors.text,
-            modifier = Modifier
-                .clipToBounds()
-                .layout { measurable, constraints ->
-                    val placeable = measurable.measure(constraints)
-                    if (state.height != placeable.height.toFloat()) {
-                        state.height = placeable.height.toFloat()
-                        state.hidden = state.hidden.coerceAtMost(state.height)
-                    }
-                    val hidden = state.hidden.roundToInt()
-                    layout(placeable.width, placeable.height - hidden) { placeable.place(0, -hidden) }
-                }
-                .then(if (small) Modifier.clearAndSetSemantics {} else Modifier.semantics { heading() })
-                .padding(start = 20.dp, end = 20.dp, top = 2.dp, bottom = 8.dp),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
         content()
     }
 }

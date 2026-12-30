@@ -112,45 +112,43 @@ class PrivacyTest : BrowserTest() {
         load("/whoami", "cookie: none")
     }
 
-    // FIX-08: ad blocking was removed entirely; tracker protection remains.
-    // The ads page's trackers are still blocked, its ads load freely.
+    // EVO2-10: Evo Shield ships on. Ads and trackers are both blocked from
+    // the bundled baseline lists, before any downloaded list lands.
     @Test
-    fun trackersAreBlockedAdsAreNot() {
-        waitFor("the built-in filters") { container.blocker.engine.value.networkRuleCount > 0 }
-        load("/ads", "Ads page")
-        try {
-            waitFor("blocked trackers") { vm.trackersOnPage() >= 1 }
-        } catch (e: ComposeTimeoutException) {
-            throw AssertionError("Blocked: ${vm.adsOnPage()} ads, ${vm.trackersOnPage()} trackers", e)
-        }
-        assertEquals(0, vm.adsOnPage())
-        tapIcon("Toolbar")
-        screenshot("06-menu")
-    }
-
-    // FIX-08: custom user rules and cosmetic hiding were removed with ad
-    // blocking. The fixtures that used to be blocked now load in the open,
-    // and no user-rules source exists in the compiled engine.
-    @Test
-    fun customRulesAreGoneAndAdsLoadFreely() {
+    fun adsAndTrackersAreBlocked() {
         waitFor("the built-in filters") { container.blocker.engine.value.networkRuleCount > 0 }
         assertTrue(
             "user rules must not compile: ${container.blocker.engine.value.statsBySource.keys}",
             container.blocker.engine.value.statsBySource.keys.none { it.contains("user", ignoreCase = true) },
         )
-        load("/fixtures", "Blocking fixtures")
-        waitFor("the allowed scripts") { evaluate("window.firstParty === true && window.partner === true") == "true" }
-        // Nothing is hidden or blocked any more: the sponsored box shows,
-        // the banner is fetched, and the spy script runs.
-        assertEquals("\"block\"", display("sponsored"))
-        assertEquals("\"block\"", display("content"))
-        waitFor("the banner to be fetched") { "/fixtures/evo-banner.png" in server.requests.toString() }
-        assertEquals("true", evaluate("window.spy === true"))
-        assertEquals(0, vm.adsOnPage())
+        load("/ads", "Ads page")
+        try {
+            waitFor("blocked ads and trackers") { vm.adsOnPage() >= 1 && vm.trackersOnPage() >= 1 }
+        } catch (e: ComposeTimeoutException) {
+            throw AssertionError("Blocked: ${vm.adsOnPage()} ads, ${vm.trackersOnPage()} trackers", e)
+        }
+        tapIcon("Toolbar")
+        screenshot("06-menu")
     }
 
-    private fun display(id: String) =
-        evaluate("(function(){var e=document.getElementById('$id');return e?getComputedStyle(e).display:''})()")
+    // EVO2-10: the shield master switch is the off switch — with it off, the
+    // same ad request goes through. Settings are restored either way.
+    @Test
+    fun shieldOffLetsAdsLoad() {
+        waitFor("the built-in filters") { container.blocker.engine.value.networkRuleCount > 0 }
+        kotlinx.coroutines.runBlocking {
+            container.settingsStore.update { it.copy(shieldEnabled = false) }
+        }
+        try {
+            load("/ads", "Ads page")
+            Thread.sleep(2_000)
+            assertEquals(0, vm.adsOnPage())
+        } finally {
+            kotlinx.coroutines.runBlocking {
+                container.settingsStore.update { it.copy(shieldEnabled = true) }
+            }
+        }
+    }
 
     private fun writeDeviceInfo() {
         val directory = InstrumentationRegistry.getArguments().getString("additionalTestOutputDir") ?: return

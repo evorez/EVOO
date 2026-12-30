@@ -161,7 +161,15 @@ class MainActivity : FragmentActivity(), ActivityBridge {
         // In picture-in-picture the video is still on screen, so a stop
         // there must keep it playing (no pause command, session stays
         // active) instead of treating it as backgrounded-off.
-        val background = playing && !isFinishing && (isInPictureInPictureMode || container.settings.backgroundPlayback)
+        // EVO2-12: a playing video that is eligible for auto-PiP counts the
+        // same way — the pause command below was the app-controlled cause
+        // of mobile PiP auto-pause whenever PiP entry lagged the stop.
+        val pipMedia = viewModel.fullscreen?.session?.state?.value?.media
+            ?: viewModel.session.value?.state?.value?.media
+        val pipEligible = container.settings.autoPictureInPicture && pipMedia != null && pipMedia.isVideo && pipMedia.playing
+        val background = playing && !isFinishing && (isInPictureInPictureMode || container.settings.backgroundPlayback || pipEligible)
+        // EVO2-18: saved passwords re-lock whenever EVO goes to the background.
+        viewModel.lockPasswords()
         viewModel.onStop(background)
         if (background && !isInPictureInPictureMode) MediaPlaybackService.start(this)
     }

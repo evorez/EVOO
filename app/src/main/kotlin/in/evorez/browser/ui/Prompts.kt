@@ -1,5 +1,6 @@
 package `in`.evorez.browser.ui
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -52,6 +53,56 @@ fun PromptHost() {
             Text(prompt.url.take(200), style = Evo.type.caption, color = Evo.colors.textMuted, maxLines = 4)
         }
         is Prompt.Download -> DownloadQuestion(prompt)
+        is Prompt.SavePassword -> SavePasswordQuestion(prompt)
+    }
+}
+
+/**
+ * EVO2-18: asks before keeping a submitted login. Saving unlocks the vault
+ * behind the system prompt first; "Never for this site" is remembered
+ * without unlocking (hostnames only). The password itself is never shown.
+ */
+@Composable
+private fun SavePasswordQuestion(prompt: Prompt.SavePassword) {
+    val vm = app.vm
+    EvoDialog(
+        title = "Save password?",
+        onDismiss = { vm.answerSavePassword(prompt, save = false, neverForHost = false) },
+        confirmText = "Save",
+        onConfirm = {
+            authenticate(app.activity, "Unlock passwords") {
+                vm.passwords.unlock()
+                vm.answerSavePassword(prompt, save = true, neverForHost = false)
+            }
+        },
+        dismissText = "Not now",
+    ) {
+        Text(
+            prompt.host,
+            style = Evo.type.body.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold),
+            color = Evo.colors.text,
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            if (prompt.username.isEmpty()) "A password with no username" else prompt.username,
+            style = Evo.type.body,
+            color = Evo.colors.textMuted,
+        )
+        Spacer(Modifier.height(8.dp))
+        Text(
+            "Stored only on this device, encrypted. EVO fills it only after you unlock.",
+            style = Evo.type.caption,
+            color = Evo.colors.textMuted,
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            "Never ask for this site",
+            style = Evo.type.label.copy(color = Evo.colors.accent),
+            color = Evo.colors.accent,
+            modifier = Modifier
+                .padding(vertical = 6.dp)
+                .clickable { vm.answerSavePassword(prompt, save = false, neverForHost = true) },
+        )
     }
 }
 

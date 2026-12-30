@@ -147,7 +147,8 @@ class TabReducerTest {
             LiveSession("current", 5, selected = true),
         )
         assertEquals(listOf("old", "mid"), SuspensionPolicy.toSuspend(live, 3))
-        assertEquals(listOf("old", "mid", "pinned"), SuspensionPolicy.toSuspend(live, SuspensionPolicy.maxLiveSessions(PerformancePreset.BATTERY_SAVER)))
+        // EVO2-05: battery saver keeps 4 live at the default memory class, so one goes.
+        assertEquals(listOf("old"), SuspensionPolicy.toSuspend(live, SuspensionPolicy.maxLiveSessions(PerformancePreset.BATTERY_SAVER)))
         assertTrue(SuspensionPolicy.toSuspend(live, 10).isEmpty())
     }
 

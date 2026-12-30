@@ -1,0 +1,13 @@
+{
+  "updated_utc": "2026-12-30T16:33:15Z",
+  "batch": "EVO-BATCH-2",
+  "pipeline": {
+    "router": ".agents/skills/skills_route.py (also docs/skill-pipeline/)",
+    "runner": ".agents/skills/skills_run.py",
+    "verifier": ".agents/skills/skills_verify.py",
+    "hook": ".agents/skills/pipeline_hook.py (registered in .claude/settings.json; host activation unverified in this sandbox)"
+  },
+  "adapted_from": "evorez/Executing PR #10 @4ca4848 (skills_run/pipeline_hook architecture; lightweight Evo adaptation, not a copy)",
+  "requirements": {},
+  "failure_signatures": []
+}

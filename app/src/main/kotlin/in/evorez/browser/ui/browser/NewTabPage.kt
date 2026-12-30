@@ -1,6 +1,20 @@
 package `in`.evorez.browser.ui.browser
 
 import android.graphics.BitmapFactory
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.semantics.contentDescription
+import `in`.evorez.browser.design.EvoTextField
+import `in`.evorez.browser.model.AnimationIntensity
 import android.text.format.DateFormat
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.border
@@ -69,7 +83,6 @@ import `in`.evorez.browser.design.Evo
 import `in`.evorez.browser.design.EvoDialog
 import `in`.evorez.browser.design.EvoIcon
 import `in`.evorez.browser.design.EvoPalette
-import `in`.evorez.browser.design.EvoTextField
 import `in`.evorez.browser.design.GlassSurface
 import `in`.evorez.browser.design.Glyph
 import `in`.evorez.browser.design.Glyphs
@@ -366,10 +379,8 @@ private fun Greeting(custom: String) {
     val date = remember(locale, now.get(Calendar.YEAR), now.get(Calendar.DAY_OF_YEAR)) {
         SimpleDateFormat(DateFormat.getBestDateTimePattern(locale, "EEEEdMMMM"), locale).format(now.time)
     }
-    val is24Hour = DateFormat.is24HourFormat(context)
-    val timeText = remember(now, is24Hour, locale) {
-        SimpleDateFormat(if (is24Hour) "HH:mm" else "h:mm a", locale).format(now.time)
-    }
+    // EVO2-03: the pill shows a live HH|MM|SS rolling clock (24-hour, seconds
+    // instead of AM/PM) driven by RollingClock's own per-second ticker.
     Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 22.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(date, style = Evo.type.label, color = Evo.colors.textMuted)
@@ -381,7 +392,7 @@ private fun Greeting(custom: String) {
                 ) {
                     EvoIcon(Glyphs.Clock, null, tint = Evo.colors.textMuted, size = 14.dp)
                     Spacer(Modifier.width(6.dp))
-                    Text(timeText, style = Evo.type.label, color = Evo.colors.text, maxLines = 1)
+                    RollingClock()
                 }
             }
         }
@@ -389,21 +400,192 @@ private fun Greeting(custom: String) {
     }
 }
 
+/**
+ * The live homepage clock (EVO2-03): HH|MM|SS rolling wheels, 24-hour with
+ * seconds instead of AM/PM. Each digit animates only when it changes, so
+ * 09\u219210, 59\u219200 and 23:59:59\u219200:00:00 roll directly. Ticks stop with
+ * composition (the homepage is not composed while browsing), follow the
+ * system clock and timezone, and snap without rolling in reduced motion.
+ */
+@Composable
+private fun RollingClock() {
+    val settings = settingsState()
+    var now by remember { mutableStateOf(Calendar.getInstance()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            val cal = Calendar.getInstance()
+            now = cal
+            val millisLeft = 1000L - cal.get(Calendar.MILLISECOND)
+            delay(millisLeft.coerceAtLeast(30L))
+        }
+    }
+    val reduced = settings.animationIntensity == AnimationIntensity.NONE || settings.liteMode || settings.highContrast
+    val hour = now.get(Calendar.HOUR_OF_DAY)
+    val minute = now.get(Calendar.MINUTE)
+    val second = now.get(Calendar.SECOND)
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.semantics {
+            contentDescription = "%02d:%02d:%02d".format(hour, minute, second)
+        },
+    ) {
+        ClockDigit(hour / 10, reduced)
+        ClockDigit(hour % 10, reduced)
+        ClockColon()
+        ClockDigit(minute / 10, reduced)
+        ClockDigit(minute % 10, reduced)
+        ClockColon()
+        ClockDigit(second / 10, reduced)
+        ClockDigit(second % 10, reduced)
+    }
+}
+
+@Composable
+private fun ClockColon() {
+    Text(":", style = Evo.type.label, color = Evo.colors.textMuted, maxLines = 1)
+}
+
+@Composable
+private fun ClockDigit(digit: Int, reduced: Boolean) {
+    Box(
+        Modifier.width(11.dp).height(18.dp).clipToBounds(),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (reduced) {
+            Text("$digit", style = Evo.type.label, color = Evo.colors.text, maxLines = 1)
+        } else {
+            AnimatedContent(
+                targetState = digit,
+                transitionSpec = {
+                    (slideInVertically(spring(dampingRatio = 0.85f, stiffness = 520f)) { it } +
+                        fadeIn(spring(stiffness = 520f))) togetherWith
+                        (slideOutVertically(spring(dampingRatio = 0.85f, stiffness = 520f)) { -it } +
+                            fadeOut(spring(stiffness = 520f)))
+                },
+                label = "clockDigit",
+            ) { value ->
+                Text("$value", style = Evo.type.label, color = Evo.colors.text, maxLines = 1)
+            }
+        }
+    }
+}
+
+private data class HomeSuggestion(val glyph: Glyph, val title: String, val subtitle: String, val action: () -> Unit)
+
+/**
+ * The homepage search bar (EVO2-02): tapping expands this same bar in place
+ * into a field (keyboard up, engine named), with local suggestions —
+ * bookmarks, history, the typed query as search/address, and Paste —
+ * listed beneath it. No second field and no separate screen.
+ */
 @Composable
 private fun SearchPill(onSearch: () -> Unit, backdrop: Backdrop?) {
+    val scope = app
     val settings = settingsState()
-    GlassSurface(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 16.dp), backdrop = backdrop, shadow = 0.6f) {
-        Row(
-            Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "Search", onClick = onSearch)
-                .padding(horizontal = 18.dp, vertical = 15.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            EvoIcon(Glyphs.Search, null, tint = Evo.colors.text.copy(alpha = 0.72f), size = 20.dp)
-            Spacer(Modifier.width(10.dp))
-            Text(
-                "Search with ${SearchEngines.selected(settings).name}",
-                style = Evo.type.body, color = Evo.colors.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
+    var active by remember { mutableStateOf(false) }
+    var query by remember { mutableStateOf("") }
+    val focus = remember { FocusRequester() }
+    val clipboard = LocalClipboardManager.current
+    fun submit(text: String) {
+        val value = text.trim()
+        if (value.isNotEmpty()) {
+            active = false
+            query = ""
+            scope.vm.load(value)
+        }
+    }
+    LaunchedEffect(active) { if (active) runCatching { focus.requestFocus() } }
+    BackHandler(enabled = active) { active = false }
+
+    val suggestions by produceState(emptyList<HomeSuggestion>(), active, query) {
+        if (!active) return@produceState
+        val text = query.trim()
+        if (text.isEmpty()) {
+            value = emptyList()
+            return@produceState
+        }
+        val result = mutableListOf<HomeSuggestion>()
+        scope.container.bookmarks.search(text, 4).filter { it.url != null }.forEach { bookmark ->
+            result += HomeSuggestion(Glyphs.Bookmark, bookmark.title, bookmark.url.orEmpty()) { submit(bookmark.url.orEmpty()) }
+        }
+        if (settings.localSuggestions) {
+            scope.container.history.suggest(text, 5)
+                .filter { site -> result.none { it.subtitle == site.url } }
+                .forEach { site ->
+                    result += HomeSuggestion(Glyphs.History, UrlDisplay.titleOr(site.title, site.url), site.url) { submit(site.url) }
+                }
+        }
+        value = result
+    }
+
+    Column(Modifier.fillMaxWidth()) {
+        GlassSurface(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 16.dp), backdrop = backdrop, shadow = 0.6f) {
+            if (!active) {
+                Row(
+                    Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "Search", onClick = { active = true })
+                        .padding(horizontal = 18.dp, vertical = 15.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    EvoIcon(Glyphs.Search, null, tint = Evo.colors.text.copy(alpha = 0.72f), size = 20.dp)
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        "Search with ${SearchEngines.selected(settings).name}",
+                        style = Evo.type.body, color = Evo.colors.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            } else {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    EvoTextField(
+                        query, { query = it }, "Search or address",
+                        Modifier.weight(1f),
+                        glyph = Glyphs.Search,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(onSearch = { submit(query) }),
+                        focusRequester = focus,
+                        plain = true,
+                    )
+                    if (query.isNotEmpty()) {
+                        EvoIconButton(Glyphs.Close, "Clear search", { query = "" }, size = 40.dp, iconSize = 18.dp)
+                    }
+                }
+            }
+        }
+        AnimatedVisibility(visible = active) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+                val paste = clipboard.getText()?.text?.trim().orEmpty()
+                if (query.isEmpty() && paste.isNotEmpty()) {
+                    HomeSuggestionRow(Glyphs.Copy, "Paste", paste.take(60)) { submit(paste) }
+                }
+                if (query.isNotEmpty()) {
+                    HomeSuggestionRow(Glyphs.Search, query.trim(), "Search with ${SearchEngines.selected(settings).name}") { submit(query) }
+                }
+                suggestions.take(7).forEach { suggestion ->
+                    HomeSuggestionRow(suggestion.glyph, suggestion.title, suggestion.subtitle, suggestion.action)
+                }
+                Spacer(Modifier.height(8.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeSuggestionRow(glyph: Glyph, title: String, subtitle: String, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        EvoIcon(glyph, null, tint = Evo.colors.textMuted, size = 18.dp)
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, style = Evo.type.body, color = Evo.colors.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (subtitle.isNotEmpty()) {
+                Text(subtitle, style = Evo.type.caption, color = Evo.colors.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
         }
     }
 }

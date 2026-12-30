@@ -48,6 +48,16 @@ sealed interface Prompt {
         override fun dismiss() = Unit
     }
 
+    /** EVO2-18: a login was submitted; ask before keeping it. */
+    class SavePassword(
+        override val session: EngineSession,
+        val host: String,
+        val username: String,
+        val password: String,
+    ) : Prompt {
+        override fun dismiss() = Unit
+    }
+
     class Download(
         override val session: EngineSession?,
         val request: DownloadRequest,

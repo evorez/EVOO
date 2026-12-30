@@ -57,6 +57,9 @@ import `in`.evorez.browser.model.SiteSettings
 import `in`.evorez.browser.model.ThemeId
 import `in`.evorez.browser.model.UserAgentProfile
 import `in`.evorez.browser.model.hostOf
+import `in`.evorez.browser.passwords.PasswordScripts
+import `in`.evorez.browser.passwords.PasswordVault
+import org.json.JSONObject
 import `in`.evorez.browser.navigation.ExternalSchemes
 import `in`.evorez.browser.navigation.NEW_TAB_URL
 import `in`.evorez.browser.navigation.Omnibox
@@ -137,6 +140,13 @@ class BrowserViewModel @Inject constructor(
 ) : AndroidViewModel(application), SessionDelegate {
     val engine = container.engine
     private val walletContext: Application = application
+
+    /** EVO2-18: saved logins, encrypted on-device; unlocked behind a system prompt. */
+    val passwords: PasswordVault = PasswordVault(application)
+
+    /** The session whose page showed a password field and may be offered a fill. */
+    var passwordOffer by mutableStateOf<EngineSession?>(null)
+        private set
     // ---- Per-profile wallets (Phase 13 isolation) ----
     // Each browser profile gets its own WalletManager and storage partition:
     // vault file, prefs (hosts, accounts, tokens, history, settings) and the
@@ -1035,6 +1045,101 @@ class BrowserViewModel @Inject constructor(
     }
 
     /**
+     * EVO2-30: duplicates [id] into [profileId] without changing the global
+     * active profile, selecting the copy, or touching the original. The copy
+     * runs in the destination profile's own session (its own cookies and
+     * storage); on any failure the copy is rolled back and the original is
+     * exactly as it was. Private tabs never duplicate across profiles.
+     */
+    fun duplicateInProfile(id: String, profileId: String): Boolean {
+        val tab = mutableTabs.value.tab(id) ?: return false
+        if (tab.isPrivate) {
+            message = UiMessage("Private tabs can't duplicate between profiles")
+            return false
+        }
+        if (!profilesSupported) {
+            message = UiMessage("Profiles need a newer Android System WebView")
+            return false
+        }
+        val destination = settings.profiles.firstOrNull { it.id == profileId }
+        if (destination == null) {
+            message = UiMessage("Couldn't duplicate this tab")
+            return false
+        }
+        if (tab.profileId == profileId) return false
+        val copyId = newId()
+        try {
+            mutableTabs.update { TabReducer.duplicate(it, id, copyId, System.currentTimeMillis()) }
+            mutableTabs.update { state ->
+                state.copy(
+                    tabs = state.tabs.map {
+                        if (it.id == copyId) it.copy(profileId = profileId, groupId = null, openerId = null) else it
+                    },
+                )
+            }
+            val copy = mutableTabs.value.tab(copyId) ?: return false
+            if (needsSession(copy)) {
+                val created = createSessionFor(copy)
+                if (created == null) {
+                    release(copyId, keepState = false)
+                    mutableTabs.update { TabReducer.close(it, copyId, System.currentTimeMillis()) }
+                    message = UiMessage("Couldn't duplicate this tab in ${destination.name}")
+                    return false
+                }
+                created.setActive(false)
+            }
+            message = UiMessage("Duplicated in ${destination.name}")
+            return true
+        } catch (t: Throwable) {
+            release(copyId, keepState = false)
+            mutableTabs.update { TabReducer.close(it, copyId, System.currentTimeMillis()) }
+            message = UiMessage("Couldn't duplicate this tab in ${destination.name}")
+            return false
+        }
+    }
+
+    /** EVO2-29 bulk actions (Select Tabs): the same reducer operations as the
+     *  single-tab actions, applied to many tabs with one activation at the end. */
+    fun duplicateTabs(ids: List<String>) {
+        if (ids.isEmpty()) return
+        captureThumbnail()
+        val now = System.currentTimeMillis()
+        ids.forEach { id -> mutableTabs.update { state -> TabReducer.duplicate(state, id, newId(), now) } }
+        activate()
+        message = UiMessage(if (ids.size == 1) "Tab duplicated" else "${ids.size} tabs duplicated")
+    }
+
+    fun setPinnedTabs(ids: List<String>, pinned: Boolean) {
+        mutableTabs.update { state -> ids.fold(state) { acc, id -> TabReducer.setPinned(acc, id, pinned) } }
+    }
+
+    fun setGroupTabs(ids: List<String>, groupId: String?) {
+        mutableTabs.update { state -> ids.fold(state) { acc, id -> TabReducer.setGroup(acc, id, groupId) } }
+    }
+
+    /** Creates one group holding every selected tab of the first tab's mode. */
+    fun createGroupForTabs(name: String, ids: List<String>) {
+        val first = ids.firstOrNull()?.let { mutableTabs.value.tab(it) } ?: return
+        val group = TabGroup(newId(), name, mutableTabs.value.groups.size % 5, first.isPrivate)
+        val members = ids.filter { mutableTabs.value.tab(it)?.isPrivate == first.isPrivate }
+        mutableTabs.update { TabReducer.createGroup(it, group, members) }
+    }
+
+    fun bookmarkTabs(ids: List<String>) {
+        viewModelScope.launch {
+            var added = 0
+            ids.forEach { id ->
+                val tab = mutableTabs.value.tab(id) ?: return@forEach
+                if (!UrlDisplay.isNewTab(tab.url) && container.bookmarks.find(tab.url) == null) {
+                    container.bookmarks.add(UrlDisplay.titleOr(tab.title, tab.url), tab.url)
+                    added++
+                }
+            }
+            message = UiMessage(if (added == 1) "Bookmarked" else "$added tabs bookmarked")
+        }
+    }
+
+    /**
      * Moves a tab to another profile: a fresh copy opens there (its own cookies
      * and storage, so sign-ins start clean), and only once that copy's session
      * exists is the original closed. Private tabs never move — they have no
@@ -1231,6 +1336,7 @@ class BrowserViewModel @Inject constructor(
         pages[created] = PageContext(policy).also { it.pending = tab.url }
         installCosmetics(created)
         installWallet(created, tab)
+        installPasswords(created, tab)
         val state = savedStates.remove(tab.id)?.takeIf { it.first == tab.url }?.second
             ?: if (tab.isPrivate) null else files.loadState(tab.id, tab.url)
         val restoredState = state != null && created.restoreState(state)
@@ -1292,13 +1398,21 @@ class BrowserViewModel @Inject constructor(
             sessions[id]?.state?.value?.media?.playing == true
         }, splitTabIds(), downloadingById = { id -> id in blobReadTabs })
 
+    /** Per-process heap class in MB, asked once (EVO2-05 resource-aware retention). */
+    private val memoryClassMb: Int by lazy {
+        (getApplication<Application>().getSystemService(android.app.ActivityManager::class.java)?.memoryClass ?: 256)
+    }
+
     private fun suspendExcess() {
-        // Retention "until memory pressure" (FIX-14): no automatic cap —
-        // sessions live until Android actually pressures the process
-        // (onTrimMemory above still releases, state saved).
+        // EVO2-05: retention scales with the preset and this device's memory
+        // class; pinned/recent tabs are kept longest (see SuspensionPolicy).
+        // onTrimMemory still releases under real pressure, state saved.
         if (settings.suspendAfterMinutes == 0) return
-        SuspensionPolicy.toSuspend(liveSessions(), SuspensionPolicy.maxLiveSessions(settings.performance))
-            .forEach { release(it, keepState = true) }
+        SuspensionPolicy.toSuspend(
+            liveSessions(),
+            SuspensionPolicy.maxLiveSessions(settings.performance, memoryClassMb),
+            now = System.currentTimeMillis(),
+        ).forEach { release(it, keepState = true) }
     }
 
     /** Background tabs nobody has looked at for a while free their memory; they reload when opened. */
@@ -1388,6 +1502,98 @@ class BrowserViewModel @Inject constructor(
     private fun applyWalletScript(session: EngineSession) {
         if (session.profile is ProfileKind.Private) return
         if (!engine.capabilities.documentStartScripts) session.evaluate(WalletProviderScript.script(walletContext))
+    }
+
+    /**
+     * EVO2-18: login capture for the built-in password manager. Private tabs
+     * never get the bridge — nothing they submit is ever offered for saving.
+     */
+    private fun installPasswords(session: EngineSession, tab: Tab) {
+        if (tab.isPrivate) return
+        session.setScriptBridge("EVO_PASSWORDS") { raw -> onPasswordBridge(session, raw) }
+        session.setDocumentStartScript(
+            "passwords",
+            if (engine.capabilities.documentStartScripts && settings.passwordManagerEnabled) PasswordScripts.capture else null,
+        )
+    }
+
+    /** Engines without document-start scripts get the capture script at commit. */
+    private fun applyPasswordScript(session: EngineSession) {
+        if (session.profile is ProfileKind.Private) return
+        if (!settings.passwordManagerEnabled) return
+        if (!engine.capabilities.documentStartScripts) session.evaluate(PasswordScripts.capture)
+    }
+
+    /** EVO2-18: remembers whether this session's page offers a password field. */
+    private fun probePasswordField(session: EngineSession, tab: Tab) {
+        if (tab.isPrivate || !settings.passwordManagerEnabled) {
+            if (passwordOffer === session) passwordOffer = null
+            return
+        }
+        session.evaluate(PasswordScripts.probe) { result ->
+            val found = result == "true"
+            passwordOffer = when {
+                found -> session
+                passwordOffer === session -> null
+                else -> passwordOffer
+            }
+        }
+    }
+
+    private fun onPasswordBridge(session: EngineSession, raw: String) {
+        // Everything is re-read and re-checked here; the page script is untrusted.
+        if (!settings.passwordManagerEnabled) return
+        if (session.profile is ProfileKind.Private) return
+        val tab = tabFor(session) ?: return
+        if (tab.isPrivate) return
+        val message = runCatching { JSONObject(raw) }.getOrNull() ?: return
+        val password = message.optString("p")
+        if (password.isEmpty()) return
+        val username = message.optString("u")
+        val url = session.state.value.url
+        val host = hostOf(url) ?: return
+        if (!url.startsWith("https://") && !url.startsWith("http://")) return
+        if (passwords.neverAsksFor(host)) return
+        if (prompts.any { it is Prompt.SavePassword && it.session === session && it.host == host }) return
+        // Duplicates are recognised right away when the vault is unlocked; when
+        // it is locked, savePassword() re-checks after the unlock prompt.
+        if (passwords.unlocked && passwords.contains(host, username, password)) return
+        prompts.add(Prompt.SavePassword(session, host, username, password))
+    }
+
+    /**
+     * Answers a save-login prompt. Saving assumes the UI has already unlocked
+     * the vault (the prompt's confirm action authenticates first); the
+     * duplicate check runs again here so a double-save cannot stack entries.
+     */
+    fun answerSavePassword(prompt: Prompt.SavePassword, save: Boolean, neverForHost: Boolean) {
+        prompts.remove(prompt)
+        when {
+            neverForHost -> passwords.neverAsk(prompt.host)
+            save -> {
+                // The prompt's confirm authenticates before calling this; a
+                // still-locked vault means the prompt was dismissed, so skip.
+                if (!passwords.unlocked) return
+                if (!passwords.contains(prompt.host, prompt.username, prompt.password) &&
+                    passwords.add(prompt.host, prompt.username, prompt.password)
+                ) {
+                    message = UiMessage("Password saved for ${prompt.host}")
+                }
+            }
+        }
+    }
+
+
+    /** Fills one saved login into the session's password field. Vault must be unlocked. */
+    fun fillPassword(session: EngineSession, entry: `in`.evorez.browser.passwords.PasswordEntry) {
+        if (!passwords.unlocked) return
+        session.evaluate(PasswordScripts.fill(entry.username, entry.password))
+    }
+
+    /** Re-locks the vault and drops any pending fill offer (app backgrounded). */
+    fun lockPasswords() {
+        passwords.lock()
+        passwordOffer = null
     }
 
     private fun applyCosmetics(session: EngineSession, url: String) {
@@ -1634,8 +1840,8 @@ class BrowserViewModel @Inject constructor(
                 container.bookmarks.delete(existing.id)
                 message = UiMessage("Bookmark removed")
             } else {
-                container.bookmarks.add(UrlDisplay.titleOr(tab.title, tab.url), tab.url)
-                message = UiMessage("Bookmarked")
+                container.bookmarks.add(UrlDisplay.titleOr(tab.title, tab.url), tab.url, favorite = true)
+                message = UiMessage("Added to Favourites")
             }
         }
     }
@@ -1919,6 +2125,7 @@ class BrowserViewModel @Inject constructor(
         uncommittedPopups.remove(session)
         applyCosmetics(session, url)
         applyWalletScript(session)
+        applyPasswordScript(session)
     }
 
     override fun onPageFinished(session: EngineSession, url: String) {
@@ -1932,6 +2139,7 @@ class BrowserViewModel @Inject constructor(
         if (!tab.isPrivate) viewModelScope.launch { container.history.record(url, state.title) }
         if (pages[session]?.policy?.javaScript == true) {
             session.evaluate(ArticleExtractor.probeScript) { result -> readerAvailable[tab.id] = result == "true" }
+            probePasswordField(session, tab)
         }
         if (session === mutableSession.value) {
             viewModelScope.launch { delay(900); if (session === mutableSession.value) captureThumbnail() }
@@ -2004,6 +2212,7 @@ class BrowserViewModel @Inject constructor(
         uncommittedPopups.add(created)
         installCosmetics(created)
         installWallet(created, tab)
+        installPasswords(created, tab)
         mutableTabs.update { TabReducer.open(it, tab, select) }
         if (select) activate() else message = UiMessage("Opened in a new tab", "Show") { select(tab.id) }
         return created

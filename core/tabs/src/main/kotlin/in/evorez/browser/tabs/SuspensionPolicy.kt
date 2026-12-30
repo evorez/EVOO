@@ -25,24 +25,51 @@ data class LiveSession(
 )
 
 object SuspensionPolicy {
-    fun maxLiveSessions(preset: PerformancePreset): Int = when (preset) {
-        PerformancePreset.BATTERY_SAVER -> 2
-        PerformancePreset.BALANCED -> 4
-        PerformancePreset.HIGH -> 7
+    /** Tabs touched within this window are "recent" and kept longest (EVO2-05). */
+    const val RECENT_WINDOW_MS = 2 * 60_000L
+
+    /** Memory class assumed when the device cannot be asked (tests, early boot). */
+    const val DEFAULT_MEMORY_CLASS_MB = 256
+
+    /**
+     * How many sessions may stay loaded (EVO2-05): resource-aware, not a fixed
+     * small cap. The preset sets the intent; the device's per-process memory
+     * class scales it — small-heap devices hold half, large-heap holds half
+     * again — with a floor of two so the selected tab and one more always live.
+     */
+    fun maxLiveSessions(preset: PerformancePreset, memoryClassMb: Int = DEFAULT_MEMORY_CLASS_MB): Int {
+        val base = when (preset) {
+            PerformancePreset.BATTERY_SAVER -> 4
+            PerformancePreset.BALANCED -> 8
+            PerformancePreset.HIGH -> 12
+        }
+        val scaled = when {
+            memoryClassMb < 192 -> base / 2
+            memoryClassMb >= 512 -> base * 3 / 2
+            else -> base
+        }
+        return scaled.coerceAtLeast(2)
     }
 
     /**
-     * Sessions to suspend so at most [maxLive] remain. The selected tab and tabs
-     * playing media are never suspended; otherwise least recently used go first,
-     * with pinned tabs preferred over unpinned ones.
+     * Sessions to suspend so at most [maxLive] remain. Selected, playing,
+     * split-visible and downloading tabs are never taken. Of the rest, the
+     * excess comes first from tabs that are neither pinned nor recent, then
+     * pinned ones, then recent ones — pinned and just-used tabs are the last
+     * to give up their loaded page (EVO2-05). Pass [now] for the recency
+     * window; 0 disables it (deterministic tests).
      */
-    fun toSuspend(live: List<LiveSession>, maxLive: Int): List<String> {
+    fun toSuspend(live: List<LiveSession>, maxLive: Int, now: Long = 0L): List<String> {
         val excess = live.size - maxLive.coerceAtLeast(1)
         if (excess <= 0) return emptyList()
+        fun tier(session: LiveSession): Int {
+            val recent = now > 0L && now - session.lastActiveAt < RECENT_WINDOW_MS
+            return (if (session.pinned) 1 else 0) + (if (recent) 2 else 0)
+        }
         // Protected (split-pane) sessions stay; the excess is taken from the rest,
         // and if the panes alone exceed the cap they win over the cap.
         return live.filter { !it.selected && !it.playingMedia && !it.protected && !it.downloading }
-            .sortedWith(compareBy<LiveSession> { it.pinned }.thenBy { it.lastActiveAt })
+            .sortedWith(compareBy<LiveSession>({ tier(it) }, { it.lastActiveAt }))
             .take(excess)
             .map { it.id }
     }

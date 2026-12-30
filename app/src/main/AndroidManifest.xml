@@ -85,6 +85,15 @@
             </intent-filter>
         </activity>
 
+        <!-- Custom Tabs provider (EVO2-20): other apps may open pages in EVO. -->
+        <service
+            android:name="androidx.browser.customtabs.CustomTabsService"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.support.customtabs.action.CustomTabsService" />
+            </intent-filter>
+        </service>
+
         <service
             android:name=".downloads.DownloadService"
             android:exported="false"

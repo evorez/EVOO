@@ -1,6 +1,7 @@
 package `in`.evorez.browser.tabs
 
 import org.junit.Assert.assertEquals
+import `in`.evorez.browser.model.PerformancePreset
 import org.junit.Test
 
 class SuspensionPolicyTest {
@@ -122,6 +123,31 @@ class SuspensionPolicyTest {
         )
         assertEquals(false, live.first { it.id == "a" }.downloading)
         assertEquals(true, live.first { it.id == "b" }.downloading)
+    }
+
+    // EVO2-05: the live-session cap scales with the device memory class.
+    @Test
+    fun capScalesWithMemoryClass() {
+        assertEquals(4, SuspensionPolicy.maxLiveSessions(PerformancePreset.BATTERY_SAVER, 256))
+        assertEquals(2, SuspensionPolicy.maxLiveSessions(PerformancePreset.BATTERY_SAVER, 128))
+        assertEquals(6, SuspensionPolicy.maxLiveSessions(PerformancePreset.BATTERY_SAVER, 512))
+        assertEquals(8, SuspensionPolicy.maxLiveSessions(PerformancePreset.BALANCED, 256))
+        assertEquals(12, SuspensionPolicy.maxLiveSessions(PerformancePreset.HIGH, 256))
+        assertEquals(18, SuspensionPolicy.maxLiveSessions(PerformancePreset.HIGH, 768))
+    }
+
+    // EVO2-05: excess comes from forgotten tabs first, then pinned, then recent.
+    @Test
+    fun excessPrefersForgottenOverPinnedOverRecent() {
+        val tabs = listOf(
+            live("recent", 1),
+            live("pinned", 60, pinned = true),
+            live("forgotten", 120),
+            live("shown", 1, selected = true),
+        )
+        // Cap of 2 with 4 live: the forgotten tab and the pinned tab go;
+        // the tab used a minute ago stays loaded longest.
+        assertEquals(listOf("forgotten", "pinned"), SuspensionPolicy.toSuspend(tabs, maxLive = 2, now = now))
     }
 
 }

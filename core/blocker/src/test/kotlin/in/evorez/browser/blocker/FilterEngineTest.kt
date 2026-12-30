@@ -187,13 +187,13 @@ class FilterEngineTest {
 }
 
 class BaselineListTest {
-    // FIX-08 removed ad blocking: the bundled baseline is tracker-only, so a
-    // known ads URL must pass through while known trackers stay blocked.
-    @Test fun baselineBlocksKnownTrackersAndLeavesAdsAlone() {
+    // EVO2-10: the bundled baseline blocks both ads and trackers from the
+    // first launch, before any downloaded list lands.
+    @Test fun baselineBlocksKnownAdsAndTrackers() {
         val engine = FilterEngine.build(FilterListCatalog.bundledSources())
         assertEquals(0, engine.statsBySource.values.sumOf { it.unsupported })
         val page = "https://news.example.com/"
-        assertNull(engine.match("https://securepubads.g.doubleclick.net/tag/js/gpt.js", page, ResourceTypes.SCRIPT))
+        assertEquals(BlockCategory.ADS, engine.match("https://securepubads.g.doubleclick.net/tag/js/gpt.js", page, ResourceTypes.SCRIPT)?.category)
         assertEquals(BlockCategory.TRACKERS, engine.match("https://www.google-analytics.com/g/collect?v=2", page, ResourceTypes.XHR)?.category)
         assertNull(engine.match("https://www.example.com/app.js", page, ResourceTypes.SCRIPT))
         assertNull(engine.match("https://en.wikipedia.org/wiki/Advertising", page, ResourceTypes.DOCUMENT))

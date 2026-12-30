@@ -683,14 +683,8 @@ private fun DotFace(state: AddressBarState, progress: () -> Float) {
             modifier = Modifier.height(20.dp),
             contentScale = ContentScale.FillHeight,
         )
-        if (state.blocked > 0 && state.blockingEnabled) {
-            Text(
-                if (state.blocked > 99) "99+" else state.blocked.toString(),
-                style = TextStyle(fontWeight = FontWeight.SemiBold, fontSize = 10.sp, lineHeight = 13.sp),
-                color = Evo.colors.onAccent,
-                modifier = Modifier.align(Alignment.TopEnd).clip(CircleShape).background(Evo.colors.accent).padding(horizontal = 4.dp),
-            )
-        }
+        // EVO2-16: no tracker-count badge on the logo any more; the count
+        // lives in the privacy UI and this button's spoken description.
     }
 }
 

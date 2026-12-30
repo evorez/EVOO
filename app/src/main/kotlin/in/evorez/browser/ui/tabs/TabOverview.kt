@@ -1,5 +1,8 @@
 package `in`.evorez.browser.ui.tabs
 
+import `in`.evorez.browser.design.Chip
+import kotlin.math.roundToInt
+import androidx.compose.ui.unit.DpSize
 import android.graphics.Bitmap
 import androidx.compose.animation.core.animate
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -387,6 +390,17 @@ fun TabOverview(forPane: String? = null) {
     val tabs by vm.tabs.collectAsStateWithLifecycle()
     var query by rememberSaveable { mutableStateOf("") }
     var actionsFor by remember { mutableStateOf<String?>(null) }
+    // EVO2-29 Select Tabs: multi-select with bulk actions.
+    var selecting by remember { mutableStateOf(false) }
+    var selection by remember { mutableStateOf(emptySet<String>()) }
+    var selectSheet by remember { mutableStateOf<String?>(null) }
+    fun exitSelection() {
+        selecting = false
+        selection = emptySet()
+    }
+    fun toggleSelection(id: String) {
+        selection = if (id in selection) selection - id else selection + id
+    }
     var overflow by remember { mutableStateOf(false) }
     var recentlyClosed by remember { mutableStateOf(false) }
     var editingGroup by remember { mutableStateOf<TabGroup?>(null) }
@@ -396,6 +410,10 @@ fun TabOverview(forPane: String? = null) {
     }
 
     fun open(tab: Tab) {
+        if (selecting) {
+            toggleSelection(tab.id)
+            return
+        }
         // Picking a tab for a split pane fills that pane; the browser stays split.
         val pane = forPane?.let { runCatching { SplitPaneId.valueOf(it) }.getOrNull() }
         if (pane != null && vm.splitState != null) {
@@ -413,12 +431,13 @@ fun TabOverview(forPane: String? = null) {
     // picking a tab for a split pane and while the search filter is active
     // (the visible list is then a filtered subset, so positions mislead).
     val dragHolder = remember { TabDragHolder() }
-    val dragEnabled = forPane == null && query.isBlank()
+    val dragEnabled = forPane == null && query.isBlank() && !selecting
     // Profile switching is disabled while split view is on (and in the pane
     // tab picker): each pane keeps the profile it was opened with, and no
     // chip tap can disturb the split panes.
     val profileLocked = forPane != null || tabs.split != null
     val listRoot = remember { mutableStateOf(Offset.Zero) }
+    val contentRoot = remember { mutableStateOf(Offset.Zero) }
     val gridRoot = remember { mutableStateOf(Offset.Zero) }
 
     /**
@@ -488,7 +507,62 @@ fun TabOverview(forPane: String? = null) {
                 Spacer(Modifier.width(10.dp))
                 BarButton(Glyphs.More, "Tab options", { overflow = true })
             }
-            Box(Modifier.weight(1f).fillMaxWidth()) {
+            if (selecting) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        if (selection.isEmpty()) "Tap tabs to select" else "${selection.size} selected",
+                        style = Evo.type.body, color = Evo.colors.text, modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        "Select all", style = Evo.type.label, color = Evo.colors.accent,
+                        modifier = Modifier.clip(CircleShape).clickable(role = Role.Button) {
+                            selection = visible.map { it.id }.toSet()
+                        }.padding(horizontal = 10.dp, vertical = 8.dp),
+                    )
+                    Text(
+                        "Done", style = Evo.type.label, color = Evo.colors.accent,
+                        modifier = Modifier.clip(CircleShape).clickable(role = Role.Button) { exitSelection() }
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                    )
+                }
+            }
+            Box(
+                Modifier.weight(1f).fillMaxWidth()
+                    .onGloballyPositioned { contentRoot.value = it.positionInRoot() },
+            ) {
+                // EVO2-29: while dragging, a ghost copy of the card floats at
+                // root level following the finger. The LazyGrid/List cell
+                // itself stays (invisible) so the gesture target never leaves
+                // composition when auto-scroll recycles cells — the thumbnail
+                // used to vanish partway down the screen for exactly that reason.
+                val dragTab = dragHolder.draggedId?.let { id -> visible.firstOrNull { it.id == id } }
+                val dragStart = dragHolder.startRect
+                if (dragTab != null && dragStart != null) {
+                    val density = LocalDensity.current
+                    val origin = dragStart.topLeft - contentRoot.value + dragHolder.totalDrag
+                    Box(
+                        Modifier
+                            .offset { IntOffset(origin.x.roundToInt(), origin.y.roundToInt()) }
+                            .size(with(density) { DpSize(dragStart.width.toDp(), dragStart.height.toDp()) })
+                            .graphicsLayer {
+                                scaleX = 1.04f
+                                scaleY = 1.04f
+                                shadowElevation = 14.dp.toPx()
+                            }
+                            .zIndex(10f),
+                    ) {
+                        TabCard(
+                            dragTab, dragTab.id == tabs.selectedId, vm.thumbnails[dragTab.id],
+                            groupColor(tabs, dragTab),
+                            onOpen = {}, onClose = {}, onActions = {},
+                            swipeEnabled = false, actionsOnLongClick = false,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+                }
                 if (visible.isEmpty()) {
                     val activeProfileName = settings.profiles.firstOrNull { it.id == tabs.activeProfileId }?.name
                     EmptyState(
@@ -539,20 +613,19 @@ fun TabOverview(forPane: String? = null) {
                                             TabCard(
                                                 entry.tab, entry.tab.id == tabs.selectedId, vm.thumbnails[entry.tab.id],
                                                 groupColor(tabs, entry.tab),
+                                                checked = selecting && entry.tab.id in selection,
                                                 onOpen = { open(entry.tab) }, onClose = { close(entry.tab) },
-                                                onActions = { actionsFor = entry.tab.id },
+                                                onActions = { if (selecting) toggleSelection(entry.tab.id) else actionsFor = entry.tab.id },
                                                 swipeEnabled = !dragging,
                                                 actionsOnLongClick = !dragEnabled,
                                                 swipeVertically = false,
                                                 modifier = Modifier.animateItem()
                                                     .zIndex(if (dragging) 1f else 0f)
                                                     .graphicsLayer {
-                                                        if (dragging) {
-                                                            translationX = dragHolder.totalDrag.x
-                                                            translationY = dragHolder.totalDrag.y
-                                                            scaleX = 1.03f
-                                                            scaleY = 1.03f
-                                                        }
+                                                        // EVO2-29: the cell stays put (and keeps
+                                                        // the gesture); a ghost copy rides at root
+                                                        // level so the thumbnail never clips away.
+                                                        if (dragging) alpha = 0f
                                                     }
                                                     .tabDragOrder(
                                                         tabId = entry.tab.id,
@@ -683,19 +756,18 @@ fun TabOverview(forPane: String? = null) {
                                                 first = i == 0 || list[i - 1] is Entry.Header,
                                                 last = i == list.lastIndex || list[i + 1] is Entry.Header,
                                                 entry.tab, entry.tab.id == tabs.selectedId, groupColor(tabs, entry.tab),
+                                                checked = selecting && entry.tab.id in selection,
                                                 onOpen = { open(entry.tab) }, onClose = { close(entry.tab) },
-                                                onActions = { actionsFor = entry.tab.id },
+                                                onActions = { if (selecting) toggleSelection(entry.tab.id) else actionsFor = entry.tab.id },
                                                 swipeEnabled = !dragging,
                                                 actionsOnLongClick = !dragEnabled,
                                                 modifier = Modifier.animateItem()
                                                     .zIndex(if (dragging) 1f else 0f)
                                                     .graphicsLayer {
-                                                        if (dragging) {
-                                                            translationX = dragHolder.totalDrag.x
-                                                            translationY = dragHolder.totalDrag.y
-                                                            scaleX = 1.03f
-                                                            scaleY = 1.03f
-                                                        }
+                                                        // EVO2-29: the cell stays put (and keeps
+                                                        // the gesture); a ghost copy rides at root
+                                                        // level so the thumbnail never clips away.
+                                                        if (dragging) alpha = 0f
                                                     }
                                                     .tabDragOrder(
                                                         tabId = entry.tab.id,
@@ -762,7 +834,7 @@ fun TabOverview(forPane: String? = null) {
                                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                     TabCard(
                                         tab, tab.id == tabs.selectedId, vm.thumbnails[tab.id], groupColor(tabs, tab),
-                                        onOpen = { open(tab) }, onClose = { close(tab) }, onActions = { actionsFor = tab.id },
+                                        onOpen = { open(tab) }, onClose = { close(tab) }, onActions = { if (selecting) toggleSelection(tab.id) else actionsFor = tab.id },
                                         swipeVertically = true,
                                     )
                                 }
@@ -827,9 +899,59 @@ fun TabOverview(forPane: String? = null) {
         }
     }
 
+    if (selecting) {
+        val ids = selection.toList()
+        val allPinned = ids.isNotEmpty() && ids.all { id -> tabs.tab(id)?.pinned == true }
+        Box(
+            Modifier.align(Alignment.BottomCenter).padding(start = 12.dp, end = 12.dp, bottom = below + 52.dp)
+                .clip(RoundedCornerShape(22.dp)).background(Evo.colors.surface)
+                .border(1.dp, Evo.colors.separator, RoundedCornerShape(22.dp))
+                .padding(horizontal = 8.dp, vertical = 8.dp),
+        ) {
+            Row(
+                Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Chip("Duplicate", false, { vm.duplicateTabs(ids); exitSelection() }, glyph = Glyphs.Copy)
+                Chip("Close", false, {
+                    ids.forEachIndexed { index, id -> vm.closeTab(id, announce = index == ids.lastIndex) }
+                    exitSelection()
+                }, glyph = Glyphs.Close)
+                Chip(if (allPinned) "Unpin" else "Pin", false, { vm.setPinnedTabs(ids, !allPinned); exitSelection() }, glyph = Glyphs.Pin)
+                Chip("Bookmark", false, { vm.bookmarkTabs(ids); exitSelection() }, glyph = Glyphs.Bookmark)
+                Chip("Group", false, { selectSheet = "group" }, glyph = Glyphs.Grid)
+                Chip("Profile", false, { selectSheet = "profile" }, glyph = Glyphs.Layers)
+                Chip("Split view", false, {
+                    val first = ids.firstOrNull()
+                    val second = ids.getOrNull(1)
+                    if (first != null) {
+                        if (second != null) {
+                            vm.select(first)
+                            vm.enterSplit(second, vm.splitPrefersSideBySide())
+                        } else {
+                            vm.select(first)
+                            tabs.tab(first)?.let { vm.openInSplit(it.url, vm.splitPrefersSideBySide()) }
+                        }
+                        exitSelection()
+                        scope.nav.back()
+                    }
+                }, glyph = Glyphs.SplitSide)
+            }
+        }
+    }
+
+    selectSheet?.let { kind ->
+        val ids = selection.toList()
+        when (kind) {
+            "group" -> SelectionGroupSheet(tabs, ids, onDismiss = { selectSheet = null }) { exitSelection() }
+            "profile" -> SelectionProfileSheet(tabs, ids, onDismiss = { selectSheet = null }) { exitSelection() }
+        }
+    }
+
     actionsFor?.let { id -> TabActions(tabs, id, onDismiss = { actionsFor = null }) }
     if (overflow) {
-        OverflowSheet(tabs, onRecentlyClosed = { recentlyClosed = true }, onDismiss = { overflow = false })
+        OverflowSheet(tabs, onRecentlyClosed = { recentlyClosed = true }, onDismiss = { overflow = false }, onSelectTabs = { selecting = true })
     }
     if (recentlyClosed) RecentlyClosedSheet(tabs) { recentlyClosed = false }
     editingGroup?.let { group ->
@@ -1021,8 +1143,12 @@ private fun TabCard(
     swipeVertically: Boolean = false,
     swipeEnabled: Boolean = true,
     actionsOnLongClick: Boolean = true,
+    checked: Boolean = false,
 ) {
     val title = UrlDisplay.titleOr(tab.title, tab.url)
+    val cardSettings = settingsState()
+    val cardProfile = cardSettings.profiles.firstOrNull { it.id == tab.profileId }
+    val showProfileBadge = !tab.isPrivate && cardProfile != null && tab.profileId != cardSettings.activeProfileId
     val newTab = UrlDisplay.isNewTab(tab.url)
     val shape = RoundedCornerShape(Evo.glass.corner(24.dp))
     val colors = Evo.colors
@@ -1065,6 +1191,28 @@ private fun TabCard(
                 } else {
                     SiteBadge(tab.url, title, size = 56.dp)
                 }
+                if (showProfileBadge && cardProfile != null) {
+                    Box(
+                        Modifier.align(Alignment.TopStart).padding(8.dp).size(22.dp)
+                            .background(profileBadgeColor(cardProfile.id, cardProfile.name), CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            cardProfile.name.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "?",
+                            style = Evo.type.caption.copy(fontSize = 11.sp, lineHeight = 13.sp, fontWeight = FontWeight.Bold),
+                            color = Color.White,
+                        )
+                    }
+                }
+                if (checked) {
+                    Box(
+                        Modifier.align(Alignment.BottomEnd).padding(8.dp).size(24.dp)
+                            .background(colors.accent, CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        EvoIcon(Glyphs.Check, "Selected", tint = colors.onAccent, size = 14.dp)
+                    }
+                }
                 Box(
                     Modifier.align(Alignment.TopEnd).size(44.dp).clip(CircleShape)
                         .clickable(role = Role.Button, onClick = onClose).semantics { contentDescription = "Close $title" },
@@ -1102,8 +1250,12 @@ private fun TabRow(
     modifier: Modifier = Modifier,
     swipeEnabled: Boolean = true,
     actionsOnLongClick: Boolean = true,
+    checked: Boolean = false,
 ) {
     val title = UrlDisplay.titleOr(tab.title, tab.url)
+    val rowSettings = settingsState()
+    val rowProfile = rowSettings.profiles.firstOrNull { it.id == tab.profileId }
+    val showRowBadge = !tab.isPrivate && rowProfile != null && tab.profileId != rowSettings.activeProfileId
     Swipeable(false, onClose, modifier, enabled = swipeEnabled) {
         GroupedItem(if (first) 0 else 1, if (last) (if (first) 1 else 2) else 3, separatorInset = LEADING_INSET) {
             ListRow(
@@ -1117,6 +1269,28 @@ private fun TabRow(
                 onClick = onOpen,
                 onLongClick = if (actionsOnLongClick) onActions else null,
                 trailing = {
+                    if (checked) {
+                        Box(
+                            Modifier.size(22.dp).background(Evo.colors.accent, CircleShape),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            EvoIcon(Glyphs.Check, "Selected", tint = Evo.colors.onAccent, size = 13.dp)
+                        }
+                        Spacer(Modifier.width(8.dp))
+                    }
+                    if (showRowBadge && rowProfile != null) {
+                        Box(
+                            Modifier.size(20.dp).background(profileBadgeColor(rowProfile.id, rowProfile.name), CircleShape),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                rowProfile.name.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "?",
+                                style = Evo.type.caption.copy(fontSize = 10.sp, lineHeight = 12.sp, fontWeight = FontWeight.Bold),
+                                color = Color.White,
+                            )
+                        }
+                        Spacer(Modifier.width(8.dp))
+                    }
                     if (tab.pinned) EvoIcon(Glyphs.Pin, "Pinned", tint = Evo.colors.accent, size = 14.dp)
                     if (groupColor != null) {
                         Spacer(Modifier.width(8.dp))
@@ -1129,6 +1303,89 @@ private fun TabRow(
     }
 }
 
+/** Stable tint for a tab's profile badge (EVO2-30). */
+private val PROFILE_BADGE_COLORS = listOf(
+    Color(0xFF7C6CF0), Color(0xFF30D158), Color(0xFFFF9F0A), Color(0xFF64D2FF),
+    Color(0xFFFF375F), Color(0xFFBF5AF2), Color(0xFF40C8E0), Color(0xFFFFD60A),
+)
+
+private fun profileBadgeColor(profileId: String, name: String): Color {
+    val seed = (profileId.ifEmpty { "personal" } + name).hashCode()
+    return PROFILE_BADGE_COLORS[(seed and 0x7fffffff) % PROFILE_BADGE_COLORS.size]
+}
+
+/** EVO2-29: bulk group assignment for the current selection. */
+@Composable
+private fun SelectionGroupSheet(state: TabsState, ids: List<String>, onDismiss: () -> Unit, onDone: () -> Unit) {
+    val scope = app
+    val vm = scope.vm
+    var naming by remember { mutableStateOf(false) }
+    val first = ids.firstOrNull()?.let { state.tab(it) }
+    val eligible = ids.filter { id -> state.tab(id)?.pinned != true }
+    val skipped = ids.size - eligible.size
+    fun finish(action: () -> Unit) {
+        action()
+        onDone()
+        onDismiss()
+    }
+    if (naming) {
+        NameDialog("New group", "", onDismiss = onDismiss) { name ->
+            finish { vm.createGroupForTabs(name, eligible) }
+        }
+        return
+    }
+    EvoSheet("Move to group", onDismiss) { dismiss ->
+        if (skipped > 0) {
+            Text(
+                "$skipped pinned tab${if (skipped == 1) "" else "s"} can't join a group.",
+                style = Evo.type.caption, color = Evo.colors.textMuted,
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
+            )
+        }
+        state.groups.filter { it.isPrivate == first?.isPrivate }.forEach { group ->
+            ListRow("Add to ${group.name}", glyph = Glyphs.Grid, onClick = {
+                finish { vm.setGroupTabs(eligible, group.id) }
+            })
+        }
+        ListRow("New group", glyph = Glyphs.Plus, onClick = { naming = true })
+        ListRow("Remove from group", glyph = Glyphs.Close, onClick = {
+            finish { vm.setGroupTabs(eligible, null) }
+        })
+    }
+}
+
+/** EVO2-29/30: bulk duplicate-in / move-to profile for the current selection. */
+@Composable
+private fun SelectionProfileSheet(state: TabsState, ids: List<String>, onDismiss: () -> Unit, onDone: () -> Unit) {
+    val scope = app
+    val vm = scope.vm
+    val profiles = settingsState().profiles
+    val movable = ids.filter { id -> state.tab(id)?.isPrivate == false }
+    val skippedPrivate = ids.size - movable.size
+    EvoSheet("Profiles", onDismiss) { dismiss ->
+        if (skippedPrivate > 0) {
+            Text(
+                "$skippedPrivate private tab${if (skippedPrivate == 1) "" else "s"} stay private and are skipped.",
+                style = Evo.type.caption, color = Evo.colors.textMuted,
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
+            )
+        }
+        profiles.forEach { profile ->
+            val targets = movable.filter { id -> state.tab(id)?.profileId != profile.id }
+            if (targets.isEmpty()) return@forEach
+            ListRow("Duplicate ${targets.size} in ${profile.name}", glyph = Glyphs.Copy, onClick = {
+                targets.forEach { id -> vm.duplicateInProfile(id, profile.id) }
+                onDone(); dismiss()
+            })
+            ListRow("Move ${targets.size} to ${profile.name}", glyph = Glyphs.Layers, onClick = {
+                targets.forEach { id -> vm.openInProfile(id, profile.id) }
+                onDone(); dismiss()
+                scope.nav.back()
+            })
+        }
+    }
+}
+
 @Composable
 private fun TabActions(state: TabsState, id: String, onDismiss: () -> Unit) {
     val scope = app
@@ -1136,7 +1393,6 @@ private fun TabActions(state: TabsState, id: String, onDismiss: () -> Unit) {
     val tab = state.tab(id) ?: return
     val context = scope.activity
     var naming by remember { mutableStateOf(false) }
-    var pickingProfile by remember { mutableStateOf(false) }
     val mode = state.tabsOf(tab.isPrivate)
     val profiles = settingsState().profiles
     val index = mode.indexOfFirst { it.id == id }
@@ -1146,19 +1402,6 @@ private fun TabActions(state: TabsState, id: String, onDismiss: () -> Unit) {
             vm.createGroup(name, id)
             onDismiss()
         }
-        return
-    }
-    if (pickingProfile) {
-        MoveToProfileSheet(
-            tab = tab,
-            profiles = profiles,
-            onDismiss = onDismiss,
-            onPick = { profile ->
-                val moved = vm.openInProfile(id, profile.id)
-                onDismiss()
-                if (moved) scope.nav.back()
-            },
-        )
         return
     }
     EvoSheet(UrlDisplay.titleOr(tab.title, tab.url), onDismiss) { dismiss ->
@@ -1205,15 +1448,19 @@ private fun TabActions(state: TabsState, id: String, onDismiss: () -> Unit) {
             }
         }
         if (!tab.isPrivate && vm.profilesSupported) {
-            val current = profiles.firstOrNull { it.id == tab.profileId }
-                ?: profiles.firstOrNull { it.id.isEmpty() }
-            ListRow(
-                "Move to Profile",
-                glyph = Glyphs.Layers,
-                subtitle = current?.name,
-                value = "›",
-                onClick = { pickingProfile = true },
-            )
+            // EVO2-30: one row per other profile, both directions. Duplicate
+            // keeps this tab and the global profile untouched; Move proves
+            // the destination session before the original closes.
+            profiles.filter { it.id != tab.profileId }.forEach { profile ->
+                ListRow("Duplicate in ${profile.name}", glyph = Glyphs.Copy, onClick = {
+                    run { vm.duplicateInProfile(id, profile.id) }
+                })
+                ListRow("Move to ${profile.name}", glyph = Glyphs.Layers, onClick = {
+                    val moved = vm.openInProfile(id, profile.id)
+                    dismiss()
+                    if (moved) scope.nav.back()
+                })
+            }
         }
         if (web) {
             GroupBreak(12.dp)
@@ -1249,7 +1496,7 @@ private fun TabPeek(tab: Tab, thumbnail: Bitmap?, suspended: Boolean, onOpen: ()
 }
 
 @Composable
-private fun OverflowSheet(state: TabsState, onRecentlyClosed: () -> Unit, onDismiss: () -> Unit) {
+private fun OverflowSheet(state: TabsState, onRecentlyClosed: () -> Unit, onDismiss: () -> Unit, onSelectTabs: () -> Unit = {}) {
     val scope = app
     val vm = scope.vm
     val settings = settingsState()
@@ -1260,6 +1507,10 @@ private fun OverflowSheet(state: TabsState, onRecentlyClosed: () -> Unit, onDism
             Modifier.padding(horizontal = 16.dp),
         )
         GroupBreak(16.dp)
+        ListRow("Select tabs", glyph = Glyphs.Check, onClick = {
+            dismiss()
+            onSelectTabs()
+        })
         ListRow("Recently closed", glyph = Glyphs.History, enabled = state.recentlyClosed.isNotEmpty(), onClick = {
             dismiss()
             onRecentlyClosed()
@@ -1392,96 +1643,4 @@ private val MOVE_AVATAR_COLORS: List<Color> = listOf(
 private fun moveProfileColor(profile: ProfileInfo): Color {
     val seed = (profile.id.ifEmpty { "personal" } + profile.name).hashCode()
     return MOVE_AVATAR_COLORS[(seed and 0x7fffffff) % MOVE_AVATAR_COLORS.size]
-}
-
-/**
- * The compact Liquid Glass profile switcher for moving a tab: the destination
- * profiles with avatars and names, a checkmark on the tab's current profile.
- * Picking one recreates the tab there with that profile's own cookies and
- * storage — nothing (no cookies, no sign-in) is carried across.
- */
-@Composable
-private fun MoveToProfileSheet(
-    tab: Tab,
-    profiles: List<ProfileInfo>,
-    onDismiss: () -> Unit,
-    onPick: (ProfileInfo) -> Unit,
-) {
-    val colors = Evo.colors
-    EvoSheet(UrlDisplay.titleOr(tab.title, tab.url), onDismiss) { dismiss ->
-        Column(
-            Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
-                .padding(horizontal = 12.dp, vertical = 4.dp),
-        ) {
-            Row(
-                Modifier.fillMaxWidth()
-                    .clickable(role = Role.Button, onClickLabel = "Back") { dismiss() }
-                    .semantics(mergeDescendants = true) { contentDescription = "Back to tab actions" }
-                    .padding(horizontal = 10.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                EvoIcon(Glyphs.Back, null, tint = colors.accent, size = 18.dp)
-                Spacer(Modifier.width(10.dp))
-                Text(
-                    "Move to Profile",
-                    style = Evo.type.headline,
-                    color = colors.text,
-                    maxLines = 1,
-                )
-            }
-            profiles.forEach { profile ->
-                val current = profile.id == tab.profileId
-                Row(
-                    Modifier.fillMaxWidth()
-                        .clickable(
-                            enabled = !current,
-                            role = Role.Button,
-                            onClickLabel = if (current) "${profile.name}, current profile" else "Move to ${profile.name}",
-                        ) { onPick(profile) }
-                        .semantics(mergeDescendants = true) {
-                            contentDescription = if (current) "${profile.name}, current profile"
-                                else "Move this tab to ${profile.name}"
-                        }
-                        .alpha(if (current) 0.55f else 1f)
-                        .padding(horizontal = 10.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(
-                        Modifier.size(40.dp).clip(CircleShape).background(moveProfileColor(profile)),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            profile.name.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "?",
-                            style = Evo.type.body.copy(fontWeight = FontWeight.SemiBold),
-                            color = Color.White,
-                        )
-                    }
-                    Spacer(Modifier.width(14.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            profile.name,
-                            style = Evo.type.body,
-                            color = colors.text,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            if (current) "Current profile" else "Opens fresh here — sign-in not carried",
-                            style = Evo.type.caption,
-                            color = colors.textMuted,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    if (current) EvoIcon(Glyphs.Check, null, tint = colors.accent, size = 18.dp)
-                }
-            }
-            Spacer(Modifier.height(6.dp))
-            Text(
-                "The tab keeps its page and title; its history here stays behind.",
-                style = Evo.type.caption,
-                color = colors.textMuted,
-                modifier = Modifier.padding(horizontal = 10.dp),
-            )
-            Spacer(Modifier.height(14.dp))
-        }
-    }
 }

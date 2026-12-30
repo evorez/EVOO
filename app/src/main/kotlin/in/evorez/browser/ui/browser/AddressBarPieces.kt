@@ -1,11 +1,25 @@
 package `in`.evorez.browser.ui.browser
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import `in`.evorez.browser.model.AnimationIntensity
+import kotlinx.coroutines.launch
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -41,14 +55,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asComposePath
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.GraphicsLayerScope
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.ContentScale
@@ -117,30 +128,98 @@ internal fun ToolbarButton(actions: AddressBarActions, metrics: AddressBarMetric
 }
 
 @Composable
-/** Site settings shortcut in the pill rows, with the blocked count riding along. */
+/** Site settings shortcut in the pill rows: the Evo logo. The blocked count
+ *  lives in the spoken description and the privacy UI, not as a badge here. */
+@Composable
 internal fun SiteSettingsButton(state: AddressBarState, actions: AddressBarActions, metrics: AddressBarMetrics) {
     val description = if (state.blockingEnabled) "Protection: ${state.blocked} blocked" else "Protection off for this site"
-    Box(contentAlignment = Alignment.TopEnd) {
-        Box(
-            Modifier.size(metrics.button).clip(CircleShape)
-                .clickable(role = Role.Button, onClick = actions.site)
-                .semantics { contentDescription = description },
-            contentAlignment = Alignment.Center,
-        ) {
-            Image(
-                painterResource(R.drawable.evo_logo),
-                contentDescription = null,
-                modifier = Modifier.height(metrics.button * 0.42f),
-                contentScale = ContentScale.FillHeight,
-            )
+    val fraction = state.downloadFraction
+    val pulse = remember { Animatable(1f) }
+    var previousFraction by remember { mutableStateOf<Float?>(null) }
+    LaunchedEffect(fraction) {
+        if (previousFraction != null && previousFraction!! >= 0.99f && fraction == null) {
+            pulse.snapTo(1f)
+            pulse.animateTo(1.28f, spring(dampingRatio = 0.5f, stiffness = 300f))
+            pulse.animateTo(1f, spring(dampingRatio = 0.7f, stiffness = 300f))
         }
-        if (state.blocked > 0 && state.blockingEnabled) {
-            Text(
-                if (state.blocked > 99) "99+" else state.blocked.toString(),
-                style = BADGE,
-                color = Evo.colors.onAccent,
-                modifier = Modifier.padding(top = 2.dp).clip(CircleShape).background(Evo.colors.accent).padding(horizontal = 6.dp),
-            )
+        previousFraction = fraction
+    }
+    Box(
+        Modifier
+            .size(metrics.button)
+            .clickable(role = Role.Button, onClick = actions.site)
+            .semantics { contentDescription = description },
+        contentAlignment = Alignment.Center,
+    ) {
+        if (fraction != null || state.downloadFailed) {
+            EvoOrbitRing(fraction = fraction, failed = state.downloadFailed, private = state.private)
+        }
+        Image(
+            painterResource(R.drawable.evo_logo),
+            contentDescription = null,
+            modifier = Modifier.height(metrics.button * 0.42f).graphicsLayer {
+                scaleX = pulse.value
+                scaleY = pulse.value
+            },
+            contentScale = ContentScale.FillHeight,
+        )
+    }
+}
+
+/**
+ * Evo Orbit (EVO2-16): a thin ring inside the logo button showing the
+ * frontmost download — byte-weighted arc for known sizes, three chasing
+ * dots ahead of the arc for unknown sizes, frozen while paused, and a
+ * single subtle error dot after a failure. Nothing animates while idle.
+ */
+@Composable
+private fun EvoOrbitRing(fraction: Float?, failed: Boolean, private: Boolean) {
+    val accent = if (private) Evo.colors.privateAccent else Evo.colors.accent
+    val reduced = Evo.motion.intensity == AnimationIntensity.NONE
+    val rotation = if (fraction == null || reduced) {
+        0f
+    } else {
+        val transition = rememberInfiniteTransition(label = "orbit")
+        val angle by transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(tween(1400, easing = LinearEasing)),
+            label = "orbitAngle",
+        )
+        angle
+    }
+    Canvas(Modifier.fillMaxSize()) {
+        val stroke = 2.dp.toPx()
+        val radius = (size.minDimension - stroke) / 2f
+        val center = Offset(size.width / 2f, size.height / 2f)
+        when {
+            fraction != null && fraction >= 0f -> {
+                drawArc(
+                    color = accent,
+                    startAngle = -90f,
+                    sweepAngle = 360f * fraction.coerceIn(0f, 1f),
+                    useCenter = false,
+                    topLeft = Offset(center.x - radius, center.y - radius),
+                    size = Size(radius * 2f, radius * 2f),
+                    style = Stroke(width = stroke, cap = StrokeCap.Round),
+                )
+            }
+            fraction != null -> {
+                // Unknown size: three dots chasing around the ring.
+                val dotR = stroke * 0.9f
+                for (step in 0..2) {
+                    val radians = Math.toRadians((rotation + step * 42f - 90f).toDouble())
+                    val dotCenter = Offset(
+                        center.x + (radius * kotlin.math.cos(radians)).toFloat(),
+                        center.y + (radius * kotlin.math.sin(radians)).toFloat(),
+                    )
+                    drawCircle(accent.copy(alpha = 1f - step * 0.25f), radius = dotR, center = dotCenter)
+                }
+            }
+            failed -> {
+                val dotCenter = Offset(center.x, center.y - radius)
+                drawCircle(Evo.colors.danger, radius = stroke * 1.1f, center = dotCenter)
+            }
         }
     }
 }

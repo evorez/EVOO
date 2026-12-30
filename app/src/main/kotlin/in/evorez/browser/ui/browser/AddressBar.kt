@@ -138,6 +138,14 @@ data class AddressBarState(
     val progressOnAddress: Boolean = false,
     /** A custom accent picked from the rainbow swatch: progress is drawn as a rainbow. */
     val rainbowProgress: Boolean = false,
+    /** EVO2-16 Evo Orbit: frontmost download fraction for the logo ring; null = idle, -1 = unknown size. */
+    val downloadFraction: Float? = null,
+    /** EVO2-16: a failed download with nothing active shows a subtle error token. */
+    val downloadFailed: Boolean = false,
+    /** EVO2-13: eligible video (width to height) for the quick PiP button, or null. */
+    val pipVideo: Pair<Int, Int>? = null,
+    /** EVO2-18: the page has a password field the manager may fill. */
+    val passwordField: Boolean = false,
 )
 
 class AddressBarActions(
@@ -164,6 +172,10 @@ class AddressBarActions(
     val selectTab: (String) -> Unit = {},
     /** Closes the tab with this id; only the tab bar uses it. */
     val closeTab: (String) -> Unit = {},
+    /** EVO2-13: enters picture-in-picture for the current video (single tap). */
+    val pip: () -> Unit = {},
+    /** EVO2-18: opens the saved-login picker for this page. */
+    val passwords: () -> Unit = {},
 )
 
 /** "840 ms", or "2.4 s" once a second has passed. */
@@ -306,6 +318,18 @@ private fun AddressRow(state: AddressBarState, actions: AddressBarActions, fille
                 tint = tint,
                 size = button,
                 iconSize = 17.dp,
+            )
+        }
+        if (state.pipVideo != null && !state.onNewTabPage) {
+            EvoIconButton(
+                Glyphs.PictureInPicture, "Picture in picture", actions.pip,
+                size = button, iconSize = 17.dp,
+            )
+        }
+        if (state.passwordField && !state.onNewTabPage) {
+            EvoIconButton(
+                Glyphs.Key, "Fill saved password", actions.passwords,
+                size = button, iconSize = 17.dp,
             )
         }
         QuickDoubleTap {

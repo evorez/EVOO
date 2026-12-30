@@ -14,8 +14,6 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -182,20 +180,14 @@ fun EvoTheme(settings: BrowserSettings, content: @Composable () -> Unit) {
     val context = LocalContext.current
     val systemDark = isSystemInDarkTheme()
     val reducedMotion = rememberReducedMotion()
-    var colors = EvoPalette.colors(settings.theme, settings.accent, systemDark, settings.highContrast)
+    // EVO2-21: High Contrast and Lite Mode are one unified solid, readable look.
+    val solidLook = settings.highContrast || settings.liteMode
+    var colors = EvoPalette.colors(settings.theme, settings.accent, systemDark, solidLook)
     val custom = settings.customAccent?.let { Color(it) }
     if (custom != null) colors = with(EvoPalette) { colors.withAccent(custom) }
-    val dynamic = settings.theme == ThemeId.SYSTEM && Build.VERSION.SDK_INT >= 31
-    val scheme = if (dynamic) {
-        val s = if (colors.isDark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-        colors = colors.copy(
-            background = s.surface, surface = s.surfaceContainer, surfaceRaised = s.surfaceContainerHigh,
-            text = s.onSurface, textMuted = s.onSurfaceVariant, accent = s.primary, onAccent = s.onPrimary,
-            glassTint = s.surfaceContainer, separator = s.outlineVariant.copy(alpha = 0.6f),
-        )
-        if (custom != null) colors = with(EvoPalette) { colors.withAccent(custom) }
-        s.copy(primary = colors.accent, onPrimary = colors.onAccent)
-    } else {
+    // EVO2-23: wallpaper (Material You) colours are never imported, in System
+    // mode or any other; System resolves to the Evo Light/Dark palettes above.
+    val scheme = run {
         val base = if (colors.isDark) darkColorScheme() else lightColorScheme()
         base.copy(
             primary = colors.accent, onPrimary = colors.onAccent, background = colors.background, onBackground = colors.text,
@@ -223,7 +215,7 @@ fun EvoTheme(settings: BrowserSettings, content: @Composable () -> Unit) {
         accent = colors.accent,
         dark = colors.isDark,
         canBlur = Build.VERSION.SDK_INT >= 31,
-        highContrast = settings.highContrast,
+        highContrast = solidLook,
         batterySaver = battery,
         adaptiveTint = settings.adaptiveTint,
     )

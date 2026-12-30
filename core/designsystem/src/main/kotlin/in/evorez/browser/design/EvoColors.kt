@@ -109,12 +109,12 @@ object EvoPalette {
             ThemeId.SYSTEM -> systemDark
         }
         val accent = accent(accentColor, dark)
-        val colors = when (theme) {
-            ThemeId.OBSIDIAN -> base(true, 0xFF000000, 0xFF111113, 0xFF1B1B1E, 0xFFF2F2F7, 0xFF8E8E93, accent)
-            ThemeId.LIGHT -> base(false, 0xFFF6F3EE, 0xFFFFFCF7, 0xFFFFFFFF, 0xFF1D1B17, 0xFF6F6A61, accent)
-            ThemeId.SYSTEM ->
-                if (dark) base(true, 0xFF000000, 0xFF1C1C1E, 0xFF2C2C2E, 0xFFFFFFFF, 0xFF98989F, accent)
-                else base(false, 0xFFF2F2F7, 0xFFFFFFFF, 0xFFFFFFFF, 0xFF000000, 0xFF6C6C72, accent)
+        // EVO2-23: System means Evo Light in OS light mode and Evo Dark in OS
+        // dark mode — the exact same palettes, never wallpaper colours.
+        val colors = if (dark) {
+            base(true, 0xFF000000, 0xFF111113, 0xFF1B1B1E, 0xFFF2F2F7, 0xFF8E8E93, accent)
+        } else {
+            base(false, 0xFFF6F3EE, 0xFFFFFCF7, 0xFFFFFFFF, 0xFF1D1B17, 0xFF6F6A61, accent)
         }
         return if (highContrast) {
             colors.copy(

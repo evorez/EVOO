@@ -158,6 +158,7 @@ enum class ToolbarShortcut(val title: String) {
     COPY_LINK("Copy link"),
     DESKTOP_SITE("Desktop site"),
     DARK_MODE("Dark mode"),
+    HIGH_CONTRAST("High contrast"),
     PRIVATE_DNS("Private DNS"),
     ALL_TABS("All tabs"),
     READING_LIST("Reading list"),
@@ -250,7 +251,7 @@ data class BrowserSettings(
     val restoreTabs: Boolean = true,
     val openLinksInBackground: Boolean = false,
     // Home
-    val homeSections: List<HomeSection> = listOf(HomeSection.SHORTCUTS, HomeSection.RECENTLY_CLOSED, HomeSection.PRIVACY_STATS),
+    val homeSections: List<HomeSection> = listOf(HomeSection.SHORTCUTS, HomeSection.FAVORITES, HomeSection.RECENTLY_CLOSED, HomeSection.PRIVACY_STATS),
     /** The address bar is always at hand, so the page doesn't repeat it unless asked to. */
     val hiddenHomeSections: Set<HomeSection> = setOf(HomeSection.SEARCH),
     val greeting: String = "",
@@ -265,6 +266,8 @@ data class BrowserSettings(
     /** Searches typed in the address bar open in a new tab instead of the current one. */
     val searchInNewTab: Boolean = false,
     // Privacy and security
+    /** EVO2-10: Evo Shield master switch; off disables all rule blocking. */
+    val shieldEnabled: Boolean = true,
     val protection: ProtectionLevel = ProtectionLevel.BALANCED,
     val customProtection: PrivacyToggles = PrivacyToggles(),
     /** Tell sites not to track, through headers and the matching page properties. */
@@ -275,7 +278,7 @@ data class BrowserSettings(
     val markPrivateClipboardSensitive: Boolean = true,
     val clearOnExit: Set<ClearableData> = emptySet(),
     // Content blocking
-    val enabledFilterLists: Set<String> = setOf("evo-baseline", "easyprivacy"),
+    val enabledFilterLists: Set<String> = setOf("evo-baseline", "easylist", "easyprivacy"),
     val customFilterLists: List<CustomFilterList> = emptyList(),
     val userRules: String = "",
     val allowlist: Set<String> = emptySet(),
@@ -312,6 +315,20 @@ data class BrowserSettings(
     val toolbarShortcutsV3: Boolean = false,
     /** True once the Split view shortcut joined the Toolbar menu; see SettingsStore. */
     val toolbarShortcutsV4: Boolean = false,
+    /** True once the High contrast shortcut joined the Toolbar menu; see SettingsStore. */
+    val toolbarShortcutsV5: Boolean = false,
+    /** EVO2-15: menu destinations open as compact popups instead of full pages. */
+    val evoPopup: Boolean = true,
+    /** EVO2-21: Lite Mode — solid surfaces, no blur/refraction/shadows (with High contrast one switch). */
+    val liteMode: Boolean = false,
+    /** EVO2-26: reuse the user's glass configuration on Settings surfaces. */
+    val applyGlassToSettings: Boolean = false,
+    /** EVO2-09: private-tab downloads may keep history entries — explicit opt-in only. */
+    val keepPrivateDownloadHistory: Boolean = false,
+    /** EVO2-20: serve Android Custom Tabs when other apps ask. */
+    val customTabsEnabled: Boolean = true,
+    /** EVO2-18: offer to save logins and fill them, after an unlock prompt. */
+    val passwordManagerEnabled: Boolean = true,
     // Media
     val autoPictureInPicture: Boolean = true,
     val backgroundPlayback: Boolean = false,

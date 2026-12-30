@@ -1,0 +1,38 @@
+! Title: EVO Baseline (ads)
+! Original list maintained by EVOREZ LABS for EVO; the best-known advertising
+! networks, so ads are blocked from the first launch, before EasyList downloads.
+! This is a floor, not coverage: EasyList/IndianList carry the long tail.
+! Never applied to a page's own address.
+||doubleclick.net^
+||googlesyndication.com^
+||googleadservices.com^
+||amazon-adsystem.com^
+||adnxs.com^
+||rubiconproject.com^
+||pubmatic.com^
+||openx.net^
+||casalemedia.com^
+||criteo.com^
+||adform.net^
+||smartadserver.com^
+||ads.yahoo.com^
+||ads.twitter.com^
+||ads.linkedin.com^
+||advertising.com^
+||moatads.com^
+||scorecardresearch.com^$image,pixel
+||tribalfusion.com^
+||yieldmo.com^
+||sharethrough.com^
+||outbrain.com^
+||taboola.com^
+||revcontent.com^
+||mgid.com^
+||propellerads.com^
+||popcash.net^
+||exoclick.com^
+||juicyads.com^
+||trafficjunky.com^
+||adsterra.com^
+||onclickads.net^
+||tpclicks.com^

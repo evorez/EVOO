@@ -85,7 +85,7 @@ fun glassStyle(
         borderWidth = (border / 10f).dp,
         borderAlpha = if (highContrast) maxOf(glass.borderOpacity / 100f, 0.5f) else glass.borderOpacity / 100f,
         specular = if (highContrast || batterySaver) 0f else glass.specular / 100f,
-        shadowAlpha = shadow.coerceAtMost(0.95f),
+        shadowAlpha = if (highContrast) 0f else shadow.coerceAtMost(0.95f),
         shadowRadius = glass.shadowSize.dp,
         shadowOffset = glass.shadowOffset.dp,
         rounding = glass.rounding / 100f,

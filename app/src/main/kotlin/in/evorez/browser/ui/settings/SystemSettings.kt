@@ -1,5 +1,8 @@
 package `in`.evorez.browser.ui.settings
 
+import kotlin.math.roundToInt
+import `in`.evorez.browser.design.EvoSlider
+import androidx.compose.animation.AnimatedVisibility
 import android.content.Context
 import android.content.Intent
 import android.net.ConnectivityManager
@@ -50,6 +53,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -100,6 +104,9 @@ import `in`.evorez.browser.model.DnsProfile
 import `in`.evorez.browser.model.ParsedUrl
 import `in`.evorez.browser.model.PerformancePreset
 import `in`.evorez.browser.model.RefreshRate
+import `in`.evorez.browser.model.DisplayModes
+import androidx.compose.ui.platform.LocalView
+import `in`.evorez.browser.ui.describeMode
 import `in`.evorez.browser.model.UserAgentProfile
 import `in`.evorez.browser.tabs.SessionCodec
 import `in`.evorez.browser.tabs.SuspensionPolicy
@@ -307,7 +314,61 @@ internal fun ToolbarMenuSettings(settings: BrowserSettings, update: Update) {
             },
         )
     }
-    InfoRow("Hidden toolbar items", "Hidden items disappear from the Toolbar menu until turned back on here.")
+    SwitchRow(
+        "Evo Popup", settings.evoPopup,
+        { on -> update { it.copy(evoPopup = on) } },
+        subtitle = "Bookmarks, History, Downloads and Reading list open as compact popups from the Toolbar menu",
+    )
+    SwitchRow(
+        "Custom Tabs", settings.customTabsEnabled,
+        { on -> update { it.copy(customTabsEnabled = on) } },
+        subtitle = "Let other apps open pages in EVO instead of their own in-app browser",
+    )
+}
+
+/**
+ * One download setting as an inline expandable slider row (EVO2-06): the
+ * header shows icon-less title and current value; tapping expands a compact
+ * slider in the card itself. Only one is open at a time (the caller owns the
+ * expanded key). No chevrons, no dialogs.
+ */
+@Composable
+private fun <T> InlineSliderRow(
+    key: String,
+    expandedKey: String?,
+    onToggle: (String) -> Unit,
+    title: String,
+    options: List<T>,
+    selected: T,
+    label: (T) -> String,
+    note: String? = null,
+    onSelect: (T) -> Unit,
+) {
+    val index = options.indexOf(selected).coerceAtLeast(0)
+    ListRow(title, value = label(selected), onClick = { onToggle(key) })
+    AnimatedVisibility(visible = expandedKey == key) {
+        Column(Modifier.cell().padding(horizontal = 16.dp, vertical = 10.dp)) {
+            EvoSlider(
+                value = index.toFloat(),
+                onValueChange = { fraction ->
+                    val next = fraction.roundToInt().coerceIn(0, options.lastIndex)
+                    if (options[next] != selected) onSelect(options[next])
+                },
+                range = 0f..options.lastIndex.toFloat(),
+                label = title,
+                steps = (options.size - 2).coerceAtLeast(0),
+            )
+            Row(Modifier.fillMaxWidth()) {
+                Text(label(options.first()), style = Evo.type.caption, color = Evo.colors.textMuted)
+                Spacer(Modifier.weight(1f))
+                Text(label(options.last()), style = Evo.type.caption, color = Evo.colors.textMuted)
+            }
+            if (note != null) {
+                Spacer(Modifier.height(6.dp))
+                Text(note, style = Evo.type.caption, color = Evo.colors.textMuted)
+            }
+        }
+    }
 }
 
 @Composable
@@ -325,6 +386,11 @@ internal fun DownloadSettings(settings: BrowserSettings, update: Update) {
         update { it.copy(downloadTreeUri = uri.toString()) }
     }
 
+    var expandedSlider by remember { mutableStateOf<String?>(null) }
+    fun toggleSlider(key: String) {
+        expandedSlider = if (expandedSlider == key) null else key
+    }
+
     GroupBreak(8.dp)
     SwitchRow(
         "Ask before downloading", settings.confirmDownloads, { on -> update { it.copy(confirmDownloads = on) } },
@@ -339,56 +405,52 @@ internal fun DownloadSettings(settings: BrowserSettings, update: Update) {
         subtitle = "Split large downloads into parallel connections when the server allows ranges",
     )
     if (settings.fastDownloads) {
-        ListRow(
-            "Connections",
-            value = when (settings.downloadConnections) {
-                0 -> "Auto"
-                1 -> "1 (single stream)"
-                else -> settings.downloadConnections.toString()
-            },
-            opensPage = true,
-            onClick = {
-                val options = listOf(0, 1, 4, 8, 16, 32)
-                val next = options[(options.indexOf(settings.downloadConnections).coerceAtLeast(0) + 1) % options.size]
-                update { it.copy(downloadConnections = next) }
-            },
+        InlineSliderRow(
+            key = "connections",
+            expandedKey = expandedSlider,
+            onToggle = ::toggleSlider,
+            title = "Connections",
+            options = listOf(0, 1, 4, 8, 16, 32),
+            selected = settings.downloadConnections,
+            label = { value -> if (value == 0) "Auto" else if (value == 1) "1 (single stream)" else value.toString() },
+            note = "Auto uses 4 connections on Wi-Fi and 2 on mobile data. Servers that ignore ranges always fall back to one safe stream.",
+            onSelect = { value -> update { it.copy(downloadConnections = value) } },
         )
-        InfoRow("Auto", "4 connections on Wi-Fi, 2 on mobile data. Servers that ignore ranges always fall back to one safe stream.")
     }
-    ListRow(
-        "Simultaneous downloads",
-        value = if (settings.maxSimultaneousDownloads <= 0) "Unlimited" else settings.maxSimultaneousDownloads.toString(),
-        opensPage = true,
-        onClick = {
-            val options = listOf(1, 2, 3, 5, 0)
-            val next = options[(options.indexOf(settings.maxSimultaneousDownloads).coerceAtLeast(0) + 1) % options.size]
-            update { it.copy(maxSimultaneousDownloads = next) }
-        },
+    InlineSliderRow(
+        key = "simultaneous",
+        expandedKey = expandedSlider,
+        onToggle = ::toggleSlider,
+        title = "Simultaneous downloads",
+        options = listOf(1, 2, 3, 5, 0),
+        selected = settings.maxSimultaneousDownloads,
+        label = { value -> if (value <= 0) "Unlimited" else value.toString() },
+        onSelect = { value -> update { it.copy(maxSimultaneousDownloads = value) } },
     )
     SwitchRow(
         "Wi-Fi only", settings.wifiOnlyDownloads,
         { on -> update { it.copy(wifiOnlyDownloads = on) } },
         subtitle = "Wait for Wi-Fi before starting downloads",
     )
-    ListRow(
-        "Speed limit",
-        value = if (settings.downloadSpeedLimitKBps <= 0) "No limit" else "${settings.downloadSpeedLimitKBps} KB/s",
-        opensPage = true,
-        onClick = {
-            val options = listOf(0, 256, 512, 1024, 2048)
-            val next = options[(options.indexOf(settings.downloadSpeedLimitKBps).coerceAtLeast(0) + 1) % options.size]
-            update { it.copy(downloadSpeedLimitKBps = next) }
-        },
+    InlineSliderRow(
+        key = "speed",
+        expandedKey = expandedSlider,
+        onToggle = ::toggleSlider,
+        title = "Speed limit",
+        options = listOf(0, 256, 512, 1024, 2048),
+        selected = settings.downloadSpeedLimitKBps,
+        label = { value -> if (value <= 0) "No limit" else "$value KB/s" },
+        onSelect = { value -> update { it.copy(downloadSpeedLimitKBps = value) } },
     )
-    ListRow(
-        "Pause below battery",
-        value = if (settings.downloadMinBatteryPercent <= 0) "Off" else "${settings.downloadMinBatteryPercent}%",
-        opensPage = true,
-        onClick = {
-            val options = listOf(0, 15, 25, 50)
-            val next = options[(options.indexOf(settings.downloadMinBatteryPercent).coerceAtLeast(0) + 1) % options.size]
-            update { it.copy(downloadMinBatteryPercent = next) }
-        },
+    InlineSliderRow(
+        key = "battery",
+        expandedKey = expandedSlider,
+        onToggle = ::toggleSlider,
+        title = "Pause below battery",
+        options = listOf(0, 15, 25, 50),
+        selected = settings.downloadMinBatteryPercent,
+        label = { value -> if (value <= 0) "Off" else "$value%" },
+        onSelect = { value -> update { it.copy(downloadMinBatteryPercent = value) } },
     )
     ListRow(
         "Save to",
@@ -402,7 +464,11 @@ internal fun DownloadSettings(settings: BrowserSettings, update: Update) {
             update { it.copy(downloadTreeUri = null) }
         })
     }
-    InfoRow("Private tab downloads", "Downloads from private tabs are saved as files but never listed after the private session ends.")
+    SwitchRow(
+        "Keep private download history", settings.keepPrivateDownloadHistory,
+        { on -> update { it.copy(keepPrivateDownloadHistory = on) } },
+        subtitle = "Private downloads save as files either way. This only keeps their history entries on this device.",
+    )
 }
 
 @Composable
@@ -425,7 +491,6 @@ internal fun MediaSettings(settings: BrowserSettings, update: Update) {
     ChoiceRow("Fullscreen mode", FullscreenMode.entries, settings.fullscreenMode, { it.label() }) { mode ->
         update { it.copy(fullscreenMode = mode) }
     }
-    InfoRow("Background playback", "Some sites stop playback when they are in the background, and EVO doesn't work around their rules.")
 }
 
 @Composable
@@ -436,10 +501,29 @@ internal fun AdvancedSettings(settings: BrowserSettings, update: Update) {
     SectionHeader("Performance")
     ChoiceRow(null, PerformancePreset.entries, settings.performance, { it.label() }) { preset -> update { it.copy(performance = preset) } }
     Note("Keeps up to ${SuspensionPolicy.maxLiveSessions(settings.performance)} tabs loaded. Others reload when you return to them.")
-    ChoiceRow("Refresh rate", RefreshRate.entries, settings.refreshRate, { it.hertz?.takeIf { hz -> hz < 1000 }?.let { hz -> "$hz Hz" } ?: it.label() }) { rate -> update { it.copy(refreshRate = rate) } }
+    // EVO2-09: offer only rates this display actually reports; a rate saved
+    // on other hardware falls back to System instead of being promised.
+    val display = LocalView.current.display
+    val supportedRates = remember(display) { display?.supportedModes?.map(::describeMode) ?: emptyList() }
+    val offeredRates = remember(supportedRates) {
+        val rates = DisplayModes.supported(supportedRates)
+        val mapped = rates.mapNotNull { hz ->
+            RefreshRate.entries.firstOrNull { it.hertz != null && it.hertz < 1000 && kotlin.math.abs(it.hertz - hz) <= 2 }
+        }
+        buildList {
+            add(RefreshRate.SYSTEM)
+            addAll(mapped)
+            if ((rates.firstOrNull() ?: 0) > 120) add(RefreshRate.HIGHEST)
+        }.distinct()
+    }
+    val effectiveRate = if (settings.refreshRate in offeredRates) settings.refreshRate else RefreshRate.SYSTEM
+    LaunchedEffect(effectiveRate) {
+        if (effectiveRate != settings.refreshRate) update { it.copy(refreshRate = effectiveRate) }
+    }
+    ChoiceRow("Refresh rate", offeredRates, effectiveRate, { it.hertz?.takeIf { hz -> hz < 1000 }?.let { hz -> "$hz Hz" } ?: it.label() }) { rate -> update { it.copy(refreshRate = rate) } }
     Note(
         if (settings.performance == PerformancePreset.BATTERY_SAVER) "Battery saver leaves Highest to the system."
-        else "Rates the display doesn't offer fall back to the nearest one it does. Android can still lower it to save power.",
+        else "Only rates this display supports are listed. Android can still lower it to save power.",
     )
 
     SectionHeader("Pages")
@@ -464,7 +548,6 @@ internal fun AdvancedSettings(settings: BrowserSettings, update: Update) {
             "User agent string", Modifier.cell(), plain = true,
         )
     }
-    InfoRow("User agents", "A different user agent only changes what sites are told. Rendering is still done by this device's WebView.")
 
     SectionHeader("Reset")
     ListRow("Reset all settings", titleColor = Evo.colors.danger, onClick = { resetting = true })
@@ -663,22 +746,16 @@ private const val EVO_TELEGRAM_URL = "https://t.me/evorezlabs"
 internal fun AboutSettings(settings: BrowserSettings, update: Update) {
     val context = LocalContext.current
     val scope = app
-    // External links (website, Telegram): HTTPS intent with a friendly
-    // retry message on failure — About must never crash (EVO-17).
-    fun openExternal(url: String) {
-        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri())) }
-            .onFailure { scope.vm.message = UiMessage("Couldn't open that link. Check your connection and try again.") }
-    }
-    // The legal documents live on evorez.in: open them in a browser tab first,
-    // with the system browser as fallback; failures degrade to the same message.
-    fun openDocument(url: String) {
-        val openedInApp = runCatching {
+    // EVO2-11: every About link opens immediately in EVO's own foreground
+    // navigation — no external intent, no background tab. Back returns here.
+    fun openForeground(url: String) {
+        runCatching {
             scope.vm.load(url)
             scope.nav.home()
-            true
-        }.getOrDefault(false)
-        if (!openedInApp) openExternal(url)
+        }.onFailure { scope.vm.message = UiMessage("Couldn't open that link. Try again.") }
     }
+    fun openExternal(url: String) = openForeground(url)
+    fun openDocument(url: String) = openForeground(url)
     Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp)) {
         // Unified profile card (EVO-18 correction): the owner's portrait,
         // name and the app's dynamic version in one centered card. The

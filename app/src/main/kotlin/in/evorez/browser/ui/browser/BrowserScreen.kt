@@ -1,5 +1,11 @@
 package `in`.evorez.browser.ui.browser
 
+import `in`.evorez.browser.ui.authenticate
+import `in`.evorez.browser.design.EvoDialog
+import `in`.evorez.browser.model.DownloadStatus
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
@@ -145,6 +151,7 @@ fun BrowserScreen() {
     var editing by remember { mutableStateOf(false) }
     var toolbarOpen by remember { mutableStateOf(false) }
     var siteOpen by remember { mutableStateOf(false) }
+    var passwordPicker by remember { mutableStateOf(false) }
     var findOpen by remember(tab?.id) { mutableStateOf(false) }
     var reloadMenu by remember { mutableStateOf(false) }
     var addressMenu by remember { mutableStateOf(false) }
@@ -206,6 +213,19 @@ fun BrowserScreen() {
         value = null
         if (look.showBookmarkStar && url.startsWith("http")) scope.container.bookmarks.isBookmarked(url).collect { value = it }
     }
+    // EVO2-16: the logo ring follows the frontmost active download; a failed
+    // one with nothing active leaves only a subtle error token.
+    val downloadRecords by scope.container.downloads.records.collectAsStateWithLifecycle(emptyList())
+    val downloadProgress by scope.container.downloads.progress.collectAsStateWithLifecycle()
+    val orbitRecord = downloadRecords.firstOrNull {
+        it.status == DownloadStatus.RUNNING || it.status == DownloadStatus.PAUSED || it.status == DownloadStatus.QUEUED
+    }
+    val orbitFraction: Float? = orbitRecord?.let { record ->
+        val transfer = downloadProgress[record.id]
+        val total = transfer?.total?.takeIf { it > 0 } ?: record.totalBytes.takeIf { it > 0 }
+        if (total == null) -1f else ((transfer?.bytes ?: record.receivedBytes).toFloat() / total).coerceIn(0f, 1f)
+    }
+    val orbitFailed = orbitRecord == null && downloadRecords.any { it.status == DownloadStatus.FAILED }
     val state = AddressBarState(
         label = UrlDisplay.hostLabel(url),
         security = page.security,
@@ -231,6 +251,12 @@ fun BrowserScreen() {
         progress = { pageState.value.progress / 100f },
         progressOnAddress = !tabBar.enabled,
         rainbowProgress = settings.customAccent != null,
+        downloadFraction = orbitFraction,
+        downloadFailed = orbitFailed,
+        pipVideo = page.media.takeIf { it.isVideo && it.width > 0 && it.height > 0 }?.let { it.width to it.height },
+        // EVO2-18: offer filling only on a probed login page outside private tabs.
+        passwordField = settings.passwordManagerEnabled && !tabs.privateMode &&
+            session != null && vm.passwordOffer === session,
     )
 
     fun openTabs() {
@@ -305,6 +331,14 @@ fun BrowserScreen() {
         bookmark = vm::toggleBookmark,
         selectTab = vm::select,
         closeTab = { vm.closeTab(it) },
+        pip = {
+            val media = vm.fullscreen?.session?.state?.value?.media ?: vm.session.value?.state?.value?.media
+            if (media != null && media.width > 0 && media.height > 0) {
+                scope.activity.enterPip(media.width, media.height)
+            }
+        },
+        // EVO2-18: the key button — the picker unlocks, then fills.
+        passwords = { passwordPicker = true },
     )
 
     // Back walks the tab's history, then returns to the opener; at the root it leaves the app.
@@ -552,6 +586,16 @@ fun BrowserScreen() {
         )
     }
     if (addressMenu && !inPip) AddressMenu(url, onDismiss = { addressMenu = false })
+    if (passwordPicker && !inPip) {
+        PasswordPickerDialog(
+            host = `in`.evorez.browser.model.hostOf(url),
+            onDismiss = { passwordPicker = false },
+            onFill = { entry ->
+                session?.let { vm.fillPassword(it, entry) }
+                passwordPicker = false
+            },
+        )
+    }
     if (siteOpen && !inPip) SiteSheet(url, onDismiss = { siteOpen = false })
     if (reloadMenu && !inPip) {
         // FIX-13: long-pressing Reload offers Hard Reload — fresh copies
@@ -875,12 +919,17 @@ private fun SplitPane(
         }
 
         if (!active) {
-            // A tap anywhere on the inactive pane makes it active; the tap still
-            // reaches the page, so links and fields behave as tapped.
+            // EVO2-14: the first touch anywhere on the inactive pane makes it
+            // active WITHOUT consuming the gesture — the page under it keeps
+            // full use (scroll, fields, links) while focus moves. The old
+            // consuming tap detector froze the pane until a tap landed.
             Box(
                 Modifier.fillMaxSize().zIndex(1f)
                     .pointerInput(paneId) {
-                        detectTapGestures { onActivate() }
+                        awaitEachGesture {
+                            awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                            onActivate()
+                        }
                     },
             )
             Box(
@@ -1089,6 +1138,56 @@ private fun SplitPaneMenu(
                 dismiss()
                 vm.exitSplit()
             })
+        }
+    }
+}
+
+/**
+ * EVO2-18: the saved-login picker behind the address-bar key. Locked vaults
+ * unlock behind the system prompt; nothing is filled from a locked vault.
+ */
+@Composable
+private fun PasswordPickerDialog(
+    host: String?,
+    onDismiss: () -> Unit,
+    onFill: (`in`.evorez.browser.passwords.PasswordEntry) -> Unit,
+) {
+    val vm = app.vm
+    val unlocked = vm.passwords.unlocked
+    val entries = androidx.compose.runtime.remember(unlocked, host) {
+        if (unlocked && host != null) vm.passwords.findForHost(host) else emptyList()
+    }
+    EvoDialog(
+        title = "Fill password",
+        onDismiss = onDismiss,
+        confirmText = if (unlocked) null else "Unlock",
+        onConfirm = {
+            `in`.evorez.browser.ui.authenticate(app.activity, "Unlock passwords") { vm.passwords.unlock() }
+        },
+        dismissText = "Close",
+    ) {
+        when {
+            !unlocked -> Text(
+                "Saved passwords are locked. Unlock to see logins for ${host ?: "this site"}.",
+                style = Evo.type.body,
+                color = Evo.colors.textMuted,
+            )
+            entries.isEmpty() -> Text(
+                "No password saved for ${host ?: "this site"}.",
+                style = Evo.type.body,
+                color = Evo.colors.textMuted,
+            )
+            else -> entries.forEach { entry ->
+                Text(
+                    entry.username.ifEmpty { "(no username)" },
+                    style = Evo.type.body,
+                    color = Evo.colors.text,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onFill(entry) }
+                        .padding(vertical = 10.dp),
+                )
+            }
         }
     }
 }

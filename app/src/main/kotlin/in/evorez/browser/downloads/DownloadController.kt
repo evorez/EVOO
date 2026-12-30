@@ -626,11 +626,17 @@ class DownloadController @Inject constructor(
 
     private fun persist(record: DownloadRecord) {
         if (record.id in removedIds) return
-        if (record.id in privateIds) {
+        // EVO2-09: private records stay in memory only, unless the user opted
+        // in to keeping private download history. Consented copies drop the
+        // referrer and user-agent — history needs name, size and outcome,
+        // not the page that led here. Files themselves always persist.
+        val consentedPrivate = record.id in privateIds && settings.value.keepPrivateDownloadHistory
+        if (record.id in privateIds && !consentedPrivate) {
             privateRecords.update { list -> listOf(record) + list.filterNot { it.id == record.id } }
         } else {
+            val stored = if (consentedPrivate) record.copy(referrer = "", userAgent = "") else record
             writerScope.launch {
-                if (record.id !in removedIds) repository.save(record)
+                if (record.id !in removedIds) repository.save(stored)
             }
         }
     }

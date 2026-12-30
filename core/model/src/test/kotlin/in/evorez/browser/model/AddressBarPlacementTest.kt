@@ -104,6 +104,8 @@ class AddressBarPlacementTest {
         assertEquals(3, DisplayModes.pick(modes, now, RefreshRate.HZ_120)?.id)
         assertEquals(2, DisplayModes.pick(modes, now, RefreshRate.HZ_90)?.id)
         assertEquals(1, DisplayModes.pick(modes, now, RefreshRate.HZ_60)?.id)
+        // EVO2-09: the settings UI may only offer rates the display reports.
+        assertEquals(listOf(144, 119, 90, 60), DisplayModes.supported(modes))
         assertNull(DisplayModes.pick(modes, now, RefreshRate.SYSTEM))
     }
 

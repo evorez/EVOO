@@ -1,8 +1,19 @@
 package `in`.evorez.browser.ui.settings
 
+import `in`.evorez.browser.design.rememberBackdrop
+import `in`.evorez.browser.design.backdropSource
+import `in`.evorez.browser.design.LocalCardColor
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.runtime.CompositionLocalProvider
 import android.view.inputmethod.InputMethodManager
 import androidx.activity.compose.BackHandler
+import `in`.evorez.browser.R
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -42,6 +53,7 @@ import `in`.evorez.browser.design.GroupedList
 import `in`.evorez.browser.design.ListRow
 import `in`.evorez.browser.design.MenuRow
 import `in`.evorez.browser.design.ScreenScaffold
+import `in`.evorez.browser.design.settingsElasticScroll
 import `in`.evorez.browser.design.SectionFooter
 import `in`.evorez.browser.design.SegmentedControl
 import `in`.evorez.browser.design.cell
@@ -57,6 +69,8 @@ private class Page(
     val title: String,
     val glyph: Glyph,
     val tile: Color,
+    /** EVO2-19: show the official Evo mark instead of a generic glyph tile. */
+    val logo: Boolean = false,
     /** Lays itself out instead of scrolling as one column, to keep something in view. */
     val pinned: Boolean = false,
     val content: @Composable (BrowserSettings, Update) -> Unit,
@@ -72,12 +86,13 @@ private val pages = listOf(
     Page("media", "Media", Glyphs.Play, Tiles.Pink) { s, u -> MediaSettings(s, u) },
     Page("privacy", "Privacy and security", Glyphs.ShieldCheck, Tiles.Blue) { s, u -> PrivacySettings(s, u) },
     Page("profiles", "Profiles", Glyphs.Layers, Tiles.Indigo) { s, u -> ProfilesSettings(s, u) },
-    Page("blocking", "Tracker Protection", Glyphs.Filter, Tiles.Red) { s, u -> BlockingSettings(s, u) },
+    Page("blocking", "Evo Shield", Glyphs.Filter, Tiles.Red) { s, u -> BlockingSettings(s, u) },
+    Page("passwords", "Passwords", Glyphs.Key, Tiles.Blue) { s, u -> PasswordSettings(s, u) },
     Page("sites", "Site permissions", Glyphs.Lock, Tiles.Green) { s, u -> SitePermissionSettings(s, u) },
     Page("advanced", "Performance and advanced", Glyphs.Settings, Tiles.Grey) { s, u -> AdvancedSettings(s, u) },
     Page("backup", "Backup and restore", Glyphs.Upload, Tiles.Purple) { s, u -> BackupSettings(s, u) },
     Page("wallet", "Evo Wallet", Glyphs.Wallet, Tiles.Purple) { _, _ -> WalletSettings() },
-    Page("about", "About EVO", Glyphs.Star, Tiles.Black) { s, u -> AboutSettings(s, u) },
+    Page("about", "About EVO", Glyphs.Star, Tiles.Black, logo = true) { s, u -> AboutSettings(s, u) },
 )
 
 /** Where a new card starts in the list: looks, browsing, privacy, the rest. */
@@ -125,8 +140,21 @@ fun SettingsScreen(page: String?) {
             current.content(settings, update)
             return@ScreenScaffold
         }
+        // EVO2-26: with Apply to Settings on (and no High Contrast/Lite), the
+        // user's glass config tints these cards over one soft backdrop —
+        // a single screen-level backdrop, never per-card live captures.
+        val settingsGlass = settings.applyGlassToSettings && !settings.highContrast && !settings.liteMode
+        val settingsCardColor = if (settingsGlass) {
+            val tinted = androidx.compose.ui.graphics.lerp(
+                Evo.colors.surface, Evo.glass.tint, Evo.glass.tintAlpha,
+            )
+            tinted.copy(alpha = (0.45f + Evo.glass.fill * 0.45f).coerceIn(0.45f, 0.95f))
+        } else null
+        Box(Modifier.weight(1f).settingsElasticScroll()) {
+        if (settingsGlass) SettingsGlassBackdrop()
+        CompositionLocalProvider(LocalCardColor provides settingsCardColor) {
         GroupedList(
-            Modifier.weight(1f).verticalScroll(rememberScrollState()).navigationBarsPadding().imePadding(),
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding().imePadding(),
         ) {
             when {
                 searching && current == null -> SettingsSearchContent(
@@ -146,6 +174,14 @@ fun SettingsScreen(page: String?) {
                         if (index in GROUP_STARTS) GroupBreak()
                         ListRow(
                             entry.title, glyph = entry.glyph, tile = entry.tile, opensPage = true,
+                            leading = if (entry.logo) {{
+                                Image(
+                                    painterResource(R.drawable.evo_logo),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(30.dp),
+                                    contentScale = ContentScale.Fit,
+                                )
+                            }} else null,
                             onClick = { scope.nav.open(Screen.Settings(entry.id)) },
                         )
                     }
@@ -153,7 +189,27 @@ fun SettingsScreen(page: String?) {
             }
             GroupBreak(32.dp)
         }
+        }
+        }
     }
+}
+
+/** The soft colour field Settings glass cards float over (EVO2-26). */
+@Composable
+private fun SettingsGlassBackdrop() {
+    val background = rememberBackdrop()
+    Box(
+        Modifier.fillMaxSize().backdropSource(background)
+            .background(
+                Brush.linearGradient(
+                    listOf(
+                        Evo.colors.surfaceRaised,
+                        Evo.colors.background,
+                        Evo.colors.accent.copy(alpha = 0.16f),
+                    ),
+                ),
+            ),
+    )
 }
 
 /** One searchable setting: its row label, the page it lives on, and extra words it answers to. */
@@ -175,7 +231,7 @@ private val settingsIndex: List<SettingsEntry> = listOf(
     SettingsEntry("Media", "media", "video background play picture in picture pip floating landscape", isPage = true),
     SettingsEntry("Privacy and security", "privacy", "private tabs incognito lock cookies tracking https clear data do not track screenshots clipboard protection dns", isPage = true),
     SettingsEntry("Profiles", "profiles", "switch profile accounts multi profile new profile", isPage = true),
-    SettingsEntry("Tracker Protection", "blocking", "trackers tracking filters update lists", isPage = true),
+    SettingsEntry("Evo Shield", "blocking", "trackers tracking filters update lists", isPage = true),
     SettingsEntry("Site permissions", "sites", "camera microphone location permissions site settings ask block allow", isPage = true),
     SettingsEntry("Performance and advanced", "advanced", "performance battery saver refresh rate reset settings speed memory javascript user agent", isPage = true),
     SettingsEntry("Backup and restore", "backup", "backup export import restore encrypted file save load", isPage = true),
@@ -218,6 +274,7 @@ private val settingsIndex: List<SettingsEntry> = listOf(
     SettingsEntry("Lock EVO", "privacy", "app lock fingerprint face screen lock unlock"),
     SettingsEntry("Lock private tabs", "privacy", "private tab lock ask to unlock returning pin biometric"),
     SettingsEntry("Block screenshots of private tabs", "privacy", "screenshots screen capture recent apps private"),
+    SettingsEntry("Passwords", "passwords", "password passwords login sign in save fill vault credentials"),
     SettingsEntry("Hide private copies from clipboard previews", "privacy", "clipboard copy previews sensitive private"),
     SettingsEntry("Clear browsing data", "privacy", "delete history cookies cache data clear on exit forget"),
     SettingsEntry("DNS-over-HTTPS", "privacy", "doh dns encrypted resolver evo dns"),
@@ -313,22 +370,6 @@ internal fun SwitchRow(
         title, subtitle = subtitle, value = value, enabled = enabled, onClick = { onChange(!checked) },
         trailing = { EvoSwitch(checked, null, enabled = enabled, label = title) },
     )
-}
-
-/**
- * An education row (EVO-07/EVO-19): the explanation lives behind an info
- * dialog instead of a permanent caption under the title. Live status,
- * warnings and errors never use this — they stay visible on their rows.
- */
-@Composable
-internal fun InfoRow(title: String, body: String) {
-    var open by remember { mutableStateOf(false) }
-    ListRow(title, opensPage = true, onClick = { open = true })
-    if (open) {
-        EvoDialog(title, onDismiss = { open = false }, confirmText = "Done", onConfirm = { open = false }) {
-            Text(body, style = Evo.type.body, color = Evo.colors.text)
-        }
-    }
 }
 
 /**
