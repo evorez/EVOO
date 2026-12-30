@@ -198,9 +198,11 @@ class NavigationPolicyTest {
     fun rewrittenNavigationsGoThroughLoadWithoutAcceptance() {
         val h = Harness()
         h.pages["s1"] = PageContext(h.policy)
-        h.prepared = { "https://search.example/?q=it" }
-        assertTrue(h.navigation.onNavigationRequest("s1", "example.com", isMainFrame = true, isRedirect = false, hasGesture = true))
-        assertEquals(listOf("https://search.example/?q=it" to h.tab.id), h.loaded)
+        // A LOAD-classified URL that prepare() rewrites (e.g. an HTTPS upgrade):
+        // the policy loads the target itself and must not also fire acceptance.
+        h.prepared = { "https://example.com/secure" }
+        assertTrue(h.navigation.onNavigationRequest("s1", "http://example.com/", isMainFrame = true, isRedirect = false, hasGesture = true))
+        assertEquals(listOf("https://example.com/secure" to h.tab.id), h.loaded)
         assertTrue(h.accepted.isEmpty())
     }
 
