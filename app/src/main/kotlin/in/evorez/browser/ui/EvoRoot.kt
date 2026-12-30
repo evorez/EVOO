@@ -109,6 +109,10 @@ class Navigator {
     private var lastPopAt = Long.MIN_VALUE
 
     fun open(screen: Screen) {
+        // A fresh push starts a new navigation cycle: the next back is a new
+        // user action even if it lands inside the previous pop's guard window
+        // (fast tap→back→tap→back sequences must not lose the second pop).
+        lastPopAt = Long.MIN_VALUE
         if (current != screen) stack.add(screen)
     }
 

@@ -62,6 +62,17 @@ class NavigatorTest {
     }
 
     @Test
+    fun popOpenPopWithinGuardWindowStillPops() {
+        val f = Fixture()
+        f.push(Screen.Settings(page = null))
+        assertTrue(f.nav.back())
+        // A new push re-arms back immediately (no 250ms dead zone after open).
+        f.push(Screen.Downloads)
+        assertTrue(f.nav.back())
+        assertEquals(Screen.Browser, f.nav.current)
+    }
+
+    @Test
     fun repeatedBacksNeverEmptyTheStack() {
         val f = Fixture()
         f.push(Screen.History)

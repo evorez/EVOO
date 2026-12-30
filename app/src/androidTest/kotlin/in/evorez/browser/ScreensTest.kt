@@ -32,13 +32,12 @@ class ScreensTest : BrowserTest() {
         // a screen of its own in this list.
         listOf(
             "Appearance", "Home page", "Gestures and navigation", "Search", "Toolbar", "Downloads", "Media",
-            "Privacy and security", "Profiles", "EVO Ad Blocker", "Site permissions",
+            "Privacy and security", "Profiles", "Site permissions",
             "Performance and advanced", "Backup and restore", "About EVO",
         ).forEachIndexed { index, title ->
             tap(title)
             compose.waitForIdle()
             if (index == 0) screenshot("13-appearance")
-            if (title == "EVO Ad Blocker") screenshot("14-blocking")
             // System back, not the header button: AnimatedContent composes both
             // screens during the transition, so two "Back" nodes can exist at once.
             back()

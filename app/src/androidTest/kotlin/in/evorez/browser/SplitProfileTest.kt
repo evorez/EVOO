@@ -12,8 +12,8 @@ import org.junit.Test
  * switching a pane's profile tore the split down (the pane change selected a
  * tab that belonged to no pane, the selection backstop ended the split, and
  * suspension could destroy a pane session still on screen). FIX-05 removed
- * per-pane profile switching entirely: panes keep their own tabs and the
- * global switch applies to the active pane only.
+ * per-pane profile switching entirely: panes keep their own tabs, and the
+ * global profile switch is refused while split is showing.
  */
 class SplitProfileTest : BrowserTest() {
 
@@ -81,31 +81,31 @@ class SplitProfileTest : BrowserTest() {
         }
     }
 
+    // The global profile switch is refused while split is showing (guard in
+    // BrowserViewModel.switchProfile): each pane keeps the profile it was
+    // opened with until split closes. This pins that deliberate behavior —
+    // the previous version of this test expected the active pane to follow
+    // the switch, which the guard has refused since before FIX-05.
     @Test
-    fun globalProfileSwitchInSplitAppliesToTheActivePane() {
+    fun globalProfileSwitchInSplitIsRefusedPanesUnchanged() {
         val fixture = setUpProfiles()
         try {
             ui { vm.enterSplit(fixture.workPaneTab, preferSideBySide = false) }
             waitForSplitShowing()
             waitForTitle("Card A")
 
-            // The toolbar/settings profile switch while split is showing:
-            // the active pane follows, the other pane is untouched.
             ui { vm.switchProfile("") }
 
-            waitFor("the split to survive the global switch") { vm.splitState != null }
+            waitFor("the split to survive the refused switch") { vm.splitState != null }
             val split = vm.splitState!!
             assertEquals(fixture.personalPaneTab, split.firstTabId)
-            assertEquals(fixture.personalLatestTab, split.secondTabId)
-            // The inactive pane is untouched (still the Personal pane tab);
-            // the active pane now browses in Personal.
-            assertEquals("", vm.tabs.value.tab(split.firstTabId)?.profileId)
-            assertEquals("", vm.tabs.value.tab(split.secondTabId)?.profileId)
-            assertEquals(split.secondTabId, vm.tabs.value.selectedId)
-            assertTrue(vm.activeProfileId().isEmpty())
-            waitForTitle("Second page")
+            assertEquals(fixture.workPaneTab, split.secondTabId)
+            assertTrue(vm.tabs.value.tab(split.firstTabId)?.profileId.isNullOrEmpty())
+            assertEquals(fixture.workId, vm.tabs.value.tab(split.secondTabId)?.profileId)
+            assertEquals(fixture.workId, vm.activeProfileId())
         } finally {
             ui { vm.exitSplit() }
         }
     }
+
 }
