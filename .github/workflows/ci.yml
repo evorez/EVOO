@@ -37,6 +37,8 @@ jobs:
             :app:stabilityCheck :app:createDebugUnitTestCoverageReport 2>&1 | tee build.log
       - name: Publish regenerated stability baselines (on build failure)
         if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           ./gradlew :app:stabilityDump || true
           .github/scripts/publish-blob.sh app/stability/*.stability
