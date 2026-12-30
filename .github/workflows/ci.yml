@@ -48,7 +48,7 @@ jobs:
         if: always()
         env:
           GH_TOKEN: ${{ github.token }}
-        run: .github/scripts/publish-blob.sh app/build/outputs/apk/preview/*.apk core/data/schemas/*/*.json
+        run: .github/scripts/publish-blob.sh app/build/outputs/apk/preview/*.apk app/build/outputs/apk/debug/*.apk core/data/schemas/*/*.json
       - uses: actions/upload-artifact@v7
         if: always()
         with:
