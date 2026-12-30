@@ -1,0 +1,2 @@
+Kotlin compilation failed in CI: Unresolved reference 'USER_RULES' at PrivacyTest.kt:134,
+task :app:compileDebugAndroidTestKotlin FAILED. Unit test failure after adblock removal.

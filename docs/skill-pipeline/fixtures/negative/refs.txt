@@ -1,0 +1,3 @@
+fixture=negative
+skill: adblock-engineering/SKILL.md
+skill: diagnosing-bugs/SKILL.md

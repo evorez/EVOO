@@ -1,0 +1,3 @@
+fixture=positive
+skill: diagnosing-bugs/SKILL.md
+skill: android-testing/SKILL.md

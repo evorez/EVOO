@@ -1,0 +1,28 @@
+{
+  "utc": "2026-12-30T08:39:34Z",
+  "skills_root": ".agents/skills",
+  "gates": [
+    {
+      "gate": "skill-refs",
+      "checked": 4,
+      "failures": [],
+      "pass": true
+    },
+    {
+      "gate": "skill-sanity",
+      "checked": 8,
+      "failures": [],
+      "pass": true
+    },
+    {
+      "gate": "cmd",
+      "command": "python3 .agents/skills/skills_route.py --skills-root .agents/skills --limit 1 'kotlin compile unresolved reference'",
+      "exit_code": 0,
+      "stdout_tail": "[\n  {\n    \"skill\": \"kotlin-concurrency-expert\",\n    \"path\": \".agents/skills/kotlin-concurrency-expert/SKILL.md\",\n    \"score\": 13\n  }\n]\n",
+      "stderr_tail": "",
+      "pass": true
+    }
+  ],
+  "pass": true,
+  "exit_code": 0
+}
