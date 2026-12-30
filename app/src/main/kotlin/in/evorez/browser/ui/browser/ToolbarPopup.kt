@@ -334,8 +334,17 @@ fun ToolbarPopup(
                         }
                         row("All history", Glyphs.History, chevron = true, showDivider = false) { open(Screen.History) }
                     } else if (panel == "downloads") {
-                        val records by scope.container.downloads.records.collectAsStateWithLifecycle(emptyList())
+                        val allRecords by scope.container.downloads.records.collectAsStateWithLifecycle(emptyList())
                         val progress by scope.container.downloads.progress.collectAsStateWithLifecycle()
+                        // EVO2-15 honesty: the panel must honour the private-tab
+                        // lock exactly like the full Downloads screen does.
+                        val popupSettings = settingsState()
+                        val privateLocked = popupSettings.privateTabLock && !scope.activity.privateUnlocked
+                        val records = if (privateLocked) {
+                            allRecords.filterNot(scope.container.downloads::isPrivate)
+                        } else {
+                            allRecords
+                        }
                         row("Downloads", Glyphs.Back) { panel = null }
                         if (records.isEmpty()) {
                             row("No downloads yet", Glyphs.Download, enabled = false, showDivider = false) {}

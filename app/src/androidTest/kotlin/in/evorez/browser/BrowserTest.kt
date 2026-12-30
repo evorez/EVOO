@@ -68,7 +68,10 @@ abstract class BrowserTest {
         UiDevice.getInstance(InstrumentationRegistry.getInstrumentation()).findObject(By.res("android", "aerr_wait"))?.click()
         server = TestServer()
         // The welcome has a test of its own; everywhere else it has been seen.
-        ui { container.updateSettings { it.copy(onboardingDone = true) } }
+        // EVO2-15: menu entries open Evo Popup panels by default; instrumented
+        // flows exercise the full-page destinations (popup-on is covered by
+        // the Batch 2 device checks in EVO-BATCH-2-PENDING.md).
+        ui { container.updateSettings { it.copy(onboardingDone = true, evoPopup = false) } }
         waitFor("the welcome to be done") { container.settingsOrNull.value?.onboardingDone == true }
         waitFor("the session to be restored") { vm.restored }
         // Clean slate: restored tabs and the active profile from earlier

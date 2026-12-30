@@ -35,6 +35,11 @@ jobs:
           ./gradlew --continue --no-configuration-cache \
             testDebugUnitTest test lintDebug assembleDebug assemblePreview assembleRelease :baselineprofile:assemble \
             :app:stabilityCheck :app:createDebugUnitTestCoverageReport 2>&1 | tee build.log
+      - name: Publish regenerated stability baselines (on build failure)
+        if: failure()
+        run: |
+          ./gradlew :app:stabilityDump || true
+          .github/scripts/publish-blob.sh app/stability/*.stability
       - name: Verify baseline profile shipped in release APK
         if: success()
         run: |

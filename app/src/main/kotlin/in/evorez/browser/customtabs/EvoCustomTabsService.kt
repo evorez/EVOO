@@ -45,7 +45,7 @@ class EvoCustomTabsService : CustomTabsService() {
         sessionToken: CustomTabsSessionToken,
         message: String,
         extras: Bundle?,
-    ): Int = -1
+    ): Int = CustomTabsService.RESULT_FAILURE_DISALLOWED
 
     override fun requestPostMessageChannel(sessionToken: CustomTabsSessionToken, origin: Uri): Boolean = false
 

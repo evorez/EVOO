@@ -88,7 +88,8 @@
         <!-- Custom Tabs provider (EVO2-20): other apps may open pages in EVO. -->
         <service
             android:name="androidx.browser.customtabs.CustomTabsService"
-            android:exported="true">
+            android:exported="true"
+            tools:ignore="ExportedService">
             <intent-filter>
                 <action android:name="android.support.customtabs.action.CustomTabsService" />
             </intent-filter>
