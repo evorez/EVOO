@@ -20,7 +20,7 @@
 ||ads.linkedin.com^
 ||advertising.com^
 ||moatads.com^
-||scorecardresearch.com^$image,pixel
+||scorecardresearch.com^
 ||tribalfusion.com^
 ||yieldmo.com^
 ||sharethrough.com^

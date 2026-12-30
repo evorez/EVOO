@@ -26,8 +26,8 @@ class SettingsStoreTest {
     fun defaultsStayEnabled() {
         val text = SettingsStore.json.encodeToString(BrowserSettings.serializer(), BrowserSettings())
         assertEquals(
-            // FIX-08: easylist (ads) removed from defaults; trackers remain.
-            setOf("evo-baseline", "easyprivacy"),
+            // EVO2-10: Evo Shield defaults — baseline, EasyList (ads), EasyPrivacy.
+            setOf("evo-baseline", "easylist", "easyprivacy"),
             SettingsStore.decode(text).enabledFilterLists,
         )
     }

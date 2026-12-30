@@ -8,7 +8,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.CustomAccessibilityAction
-import androidx.compose.ui.semantics.ProgressBarRange
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.progressRange
 import kotlin.math.roundToInt
@@ -528,7 +528,7 @@ fun EvoSlider(value: Float, onValueChange: (Float) -> Unit, range: ClosedFloatin
             .semantics {
                 contentDescription = label
                 role = Role.Slider
-                progressRange = ProgressBarRange(value, range)
+                progressRange = ProgressBarRangeInfo(value, range)
                 customActions = listOf(
                     CustomAccessibilityAction("Increase") {
                         val step = if (steps > 0) (max - min) / (steps + 1) else (max - min) / 20f
