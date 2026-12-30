@@ -8,9 +8,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.CustomAccessibilityAction
-import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.customActions
-import androidx.compose.ui.semantics.progressRange
 import kotlin.math.roundToInt
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.snap
@@ -70,6 +68,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -528,7 +528,6 @@ fun EvoSlider(value: Float, onValueChange: (Float) -> Unit, range: ClosedFloatin
             .semantics {
                 contentDescription = label
                 role = Role.Slider
-                progressRange = ProgressBarRangeInfo(value, range)
                 customActions = listOf(
                     CustomAccessibilityAction("Increase") {
                         val step = if (steps > 0) (max - min) / (steps + 1) else (max - min) / 20f
@@ -806,7 +805,7 @@ fun ScreenScaffold(
     val separator = Evo.colors.separator
     val expandedFont = Evo.type.display.fontSize
     val compactFont = Evo.type.headline.fontSize
-    val titleFont = expandedFont * (1f - fraction) + compactFont * fraction
+    val titleFont = (expandedFont.value * (1f - fraction) + compactFont.value * fraction).sp
     Column(modifier.fillMaxSize().background(Evo.colors.background).statusBarsPadding().nestedScroll(state.connection)) {
         Box(
             Modifier
