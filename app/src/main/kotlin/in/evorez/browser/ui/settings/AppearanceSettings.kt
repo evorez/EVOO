@@ -1,5 +1,6 @@
 package `in`.evorez.browser.ui.settings
 
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize

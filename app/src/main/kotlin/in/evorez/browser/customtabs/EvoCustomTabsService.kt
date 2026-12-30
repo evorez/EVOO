@@ -4,7 +4,6 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import androidx.browser.customtabs.CustomTabsService
-import androidx.browser.customtabs.CustomTabsSession
 import androidx.browser.customtabs.CustomTabsSessionToken
 import `in`.evorez.browser.EvoApplication
 
@@ -15,13 +14,14 @@ import `in`.evorez.browser.EvoApplication
  * This is a protocol bridge, not a second browser: [onLaunchUrl] routes the
  * URL into the ordinary browser (the existing VIEW-intent path, which opens
  * a new tab in the active profile) and honors the Custom Tabs toggle in
- * Settings. Sessions the protocol offers — navigation callbacks,
- * pre-warming, URL validation, post-message — have no honest backing in a
- * full browser tab, so they are refused rather than faked.
+ * Settings. What the protocol offers beyond launching — pre-warming,
+ * likely-URL hints, post-message channels, relationship validation — has
+ * no honest backing in a full browser tab, so all of it is refused rather
+ * than faked: sessions are never created, so there is nothing to warm,
+ * hint, message or validate against.
  *
- * Written against androidx.browser 1.8.0 (`CustomTabsService` session-based
- * abstracts). The token-based API that replaced them in later releases is
- * not used here.
+ * Written against the token-based androidx.browser 1.8.0 API
+ * (`newSession(...): Boolean`, four-arg `onLaunchUrl`).
  */
 class EvoCustomTabsService : CustomTabsService() {
 
@@ -29,12 +29,13 @@ class EvoCustomTabsService : CustomTabsService() {
         (application as EvoApplication).container.settings.customTabsEnabled
     }.getOrDefault(false)
 
-    override fun newSession(sessionToken: CustomTabsSessionToken): CustomTabsSession? = null
+    override fun newSession(sessionToken: CustomTabsSessionToken): Boolean = false
 
     override fun onLaunchUrl(
         packageName: String,
-        sessionToken: CustomTabsSessionToken?,
+        sessionToken: CustomTabsSessionToken,
         url: Uri,
+        extras: Bundle?,
     ): Boolean {
         if (!customTabsAllowed()) return false
         val target = url.toString()
@@ -50,20 +51,32 @@ class EvoCustomTabsService : CustomTabsService() {
         return true
     }
 
-    @Deprecated("Deprecated in Java")
     override fun warmup(flags: Long): Boolean = false
 
-    override fun onNavigationEvent(session: CustomTabsSession, navigationEvent: Int) = Unit
-
-    override fun requestPostMessageOrigin(session: CustomTabsSession, origin: Uri): Boolean = false
-
-    override fun postMessage(
-        session: CustomTabsSession,
-        message: String,
+    override fun mayLaunchUrl(
+        sessionToken: CustomTabsSessionToken,
+        url: Uri?,
         extras: Bundle?,
+        otherLikelyBundles: List<Bundle>?,
     ): Boolean = false
 
-    override fun updateVisuals(sessionToken: CustomTabsSessionToken, extras: Bundle?): Boolean = false
+    /** RESULT_FAILURE_DISALLOWED: no session was ever created, so nothing can receive. */
+    override fun postMessage(
+        sessionToken: CustomTabsSessionToken,
+        message: String,
+        extras: Bundle?,
+    ): Int = -1
+
+    override fun requestPostMessageChannel(sessionToken: CustomTabsSessionToken, origin: Uri): Boolean = false
+
+    override fun updateVisuals(sessionToken: CustomTabsSessionToken, bundle: Bundle?): Boolean = false
+
+    override fun validateRelationship(
+        sessionToken: CustomTabsSessionToken,
+        relation: Int,
+        origin: Uri,
+        extras: Bundle?,
+    ): Boolean = false
 
     override fun extraCommand(commandName: String, args: Bundle?): Bundle? = null
 }

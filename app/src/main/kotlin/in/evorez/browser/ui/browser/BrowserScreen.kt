@@ -1153,6 +1153,7 @@ private fun PasswordPickerDialog(
     onFill: (`in`.evorez.browser.passwords.PasswordEntry) -> Unit,
 ) {
     val vm = app.vm
+    val activity = app.activity
     val unlocked = vm.passwords.unlocked
     val entries = androidx.compose.runtime.remember(unlocked, host) {
         if (unlocked && host != null) vm.passwords.findForHost(host) else emptyList()
@@ -1162,7 +1163,7 @@ private fun PasswordPickerDialog(
         onDismiss = onDismiss,
         confirmText = if (unlocked) null else "Unlock",
         onConfirm = {
-            `in`.evorez.browser.ui.authenticate(app.activity, "Unlock passwords") { vm.passwords.unlock() }
+            `in`.evorez.browser.ui.authenticate(activity, "Unlock passwords") { vm.passwords.unlock() }
         },
         dismissText = "Close",
     ) {

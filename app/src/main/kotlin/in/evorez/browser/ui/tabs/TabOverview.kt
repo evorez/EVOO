@@ -1,5 +1,8 @@
 package `in`.evorez.browser.ui.tabs
 
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.foundation.layout.offset
 import `in`.evorez.browser.design.Chip
 import kotlin.math.roundToInt
 import androidx.compose.ui.unit.DpSize
@@ -902,8 +905,9 @@ fun TabOverview(forPane: String? = null) {
     if (selecting) {
         val ids = selection.toList()
         val allPinned = ids.isNotEmpty() && ids.all { id -> tabs.tab(id)?.pinned == true }
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
         Box(
-            Modifier.align(Alignment.BottomCenter).padding(start = 12.dp, end = 12.dp, bottom = below + 52.dp)
+            Modifier.padding(start = 12.dp, end = 12.dp, bottom = below + 52.dp)
                 .clip(RoundedCornerShape(22.dp)).background(Evo.colors.surface)
                 .border(1.dp, Evo.colors.separator, RoundedCornerShape(22.dp))
                 .padding(horizontal = 8.dp, vertical = 8.dp),
@@ -938,6 +942,7 @@ fun TabOverview(forPane: String? = null) {
                     }
                 }, glyph = Glyphs.SplitSide)
             }
+        }
         }
     }
 

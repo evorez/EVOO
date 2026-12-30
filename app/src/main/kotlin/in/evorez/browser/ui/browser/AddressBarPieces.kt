@@ -1,5 +1,8 @@
 package `in`.evorez.browser.ui.browser
 
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.infiniteRepeatable
@@ -127,7 +130,6 @@ internal fun ToolbarButton(actions: AddressBarActions, metrics: AddressBarMetric
     EvoIconButton(Glyphs.Menu, "Toolbar", actions.toolbar, size = metrics.button, iconSize = metrics.icon)
 }
 
-@Composable
 /** Site settings shortcut in the pill rows: the Evo logo. The blocked count
  *  lives in the spoken description and the privacy UI, not as a badge here. */
 @Composable
@@ -137,7 +139,8 @@ internal fun SiteSettingsButton(state: AddressBarState, actions: AddressBarActio
     val pulse = remember { Animatable(1f) }
     var previousFraction by remember { mutableStateOf<Float?>(null) }
     LaunchedEffect(fraction) {
-        if (previousFraction != null && previousFraction!! >= 0.99f && fraction == null) {
+        val previous = previousFraction
+        if (previous != null && previous >= 0.99f && fraction == null) {
             pulse.snapTo(1f)
             pulse.animateTo(1.28f, spring(dampingRatio = 0.5f, stiffness = 300f))
             pulse.animateTo(1f, spring(dampingRatio = 0.7f, stiffness = 300f))
@@ -188,6 +191,7 @@ private fun EvoOrbitRing(fraction: Float?, failed: Boolean, private: Boolean) {
         )
         angle
     }
+    val dangerColor = Evo.colors.danger
     Canvas(Modifier.fillMaxSize()) {
         val stroke = 2.dp.toPx()
         val radius = (size.minDimension - stroke) / 2f
@@ -218,7 +222,7 @@ private fun EvoOrbitRing(fraction: Float?, failed: Boolean, private: Boolean) {
             }
             failed -> {
                 val dotCenter = Offset(center.x, center.y - radius)
-                drawCircle(Evo.colors.danger, radius = stroke * 1.1f, center = dotCenter)
+                drawCircle(dangerColor, radius = stroke * 1.1f, center = dotCenter)
             }
         }
     }

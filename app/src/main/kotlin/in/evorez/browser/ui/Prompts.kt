@@ -65,12 +65,13 @@ fun PromptHost() {
 @Composable
 private fun SavePasswordQuestion(prompt: Prompt.SavePassword) {
     val vm = app.vm
+    val activity = app.activity
     EvoDialog(
         title = "Save password?",
         onDismiss = { vm.answerSavePassword(prompt, save = false, neverForHost = false) },
         confirmText = "Save",
         onConfirm = {
-            authenticate(app.activity, "Unlock passwords") {
+            authenticate(activity, "Unlock passwords") {
                 vm.passwords.unlock()
                 vm.answerSavePassword(prompt, save = true, neverForHost = false)
             }

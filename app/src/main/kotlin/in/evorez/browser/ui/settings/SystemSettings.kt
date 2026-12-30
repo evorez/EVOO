@@ -508,7 +508,7 @@ internal fun AdvancedSettings(settings: BrowserSettings, update: Update) {
     val offeredRates = remember(supportedRates) {
         val rates = DisplayModes.supported(supportedRates)
         val mapped = rates.mapNotNull { hz ->
-            RefreshRate.entries.firstOrNull { it.hertz != null && it.hertz < 1000 && kotlin.math.abs(it.hertz - hz) <= 2 }
+            RefreshRate.entries.firstOrNull { entry -> val h = entry.hertz; h != null && h < 1000 && kotlin.math.abs(h - hz) <= 2 }
         }
         buildList {
             add(RefreshRate.SYSTEM)

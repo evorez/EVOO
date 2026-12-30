@@ -59,7 +59,6 @@ import `in`.evorez.browser.model.UserAgentProfile
 import `in`.evorez.browser.model.hostOf
 import `in`.evorez.browser.passwords.PasswordScripts
 import `in`.evorez.browser.passwords.PasswordVault
-import org.json.JSONObject
 import `in`.evorez.browser.navigation.ExternalSchemes
 import `in`.evorez.browser.navigation.NEW_TAB_URL
 import `in`.evorez.browser.navigation.Omnibox
@@ -1510,7 +1509,7 @@ class BrowserViewModel @Inject constructor(
      */
     private fun installPasswords(session: EngineSession, tab: Tab) {
         if (tab.isPrivate) return
-        session.setScriptBridge("EVO_PASSWORDS") { raw -> onPasswordBridge(session, raw) }
+        session.setScriptBridge("EVO_PASSWORDS") { raw -> onPasswordBridge(session, raw); "" }
         session.setDocumentStartScript(
             "passwords",
             if (engine.capabilities.documentStartScripts && settings.passwordManagerEnabled) PasswordScripts.capture else null,

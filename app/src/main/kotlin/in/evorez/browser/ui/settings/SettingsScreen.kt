@@ -1,5 +1,7 @@
 package `in`.evorez.browser.ui.settings
 
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.background
 import `in`.evorez.browser.design.rememberBackdrop
 import `in`.evorez.browser.design.backdropSource
 import `in`.evorez.browser.design.LocalCardColor

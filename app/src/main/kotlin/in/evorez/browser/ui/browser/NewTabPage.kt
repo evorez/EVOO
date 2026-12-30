@@ -1,5 +1,6 @@
 package `in`.evorez.browser.ui.browser
 
+import `in`.evorez.browser.design.EvoIconButton
 import android.graphics.BitmapFactory
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
