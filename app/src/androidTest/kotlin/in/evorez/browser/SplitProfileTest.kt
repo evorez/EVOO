@@ -8,10 +8,12 @@ import org.junit.Assume.assumeTrue
 import org.junit.Test
 
 /**
- * Profile switching inside the split browser. Regression coverage for the
- * crash where switching a pane's profile tore the split down (the pane change
- * selected a tab that belonged to no pane, the selection backstop ended the
- * split, and suspension could destroy a pane session still on screen).
+ * Profiles inside the split browser. Regression coverage for the crash where
+ * switching a pane's profile tore the split down (the pane change selected a
+ * tab that belonged to no pane, the selection backstop ended the split, and
+ * suspension could destroy a pane session still on screen). FIX-05 removed
+ * per-pane profile switching entirely: panes keep their own tabs and the
+ * global switch applies to the active pane only.
  */
 class SplitProfileTest : BrowserTest() {
 
@@ -59,26 +61,21 @@ class SplitProfileTest : BrowserTest() {
         return Fixture(workId!!, personalPaneTab, workPaneTab, workLatestTab, personalLatestTab)
     }
 
+    // FIX-05: split panes no longer carry per-pane profile controls. Each
+    // pane stays on the tab it was opened with; profiles switch globally
+    // (covered below), never per pane.
     @Test
-    fun paneProfileSwitchKeepsSplitAndChangesThePane() {
+    fun splitPanesKeepTheirOwnTabs() {
         val fixture = setUpProfiles()
         try {
-            // Personal tab first, Work tab second; the picked tab becomes active.
             ui { vm.enterSplit(fixture.workPaneTab, preferSideBySide = false) }
             waitForSplitShowing()
             waitForTitle("Card A")
-
-            // Switch the active (second) pane to Personal: it should show
-            // Personal's latest tab and the split must survive.
-            ui { vm.setSplitProfile(SplitPaneId.SECOND, "") }
-
-            waitFor("the split to survive the pane switch") { vm.splitState != null }
             val split = vm.splitState!!
             assertEquals(fixture.personalPaneTab, split.firstTabId)
-            assertEquals(fixture.personalLatestTab, split.secondTabId)
-            assertEquals("", vm.tabs.value.tab(split.secondTabId)?.profileId)
-            assertEquals(split.secondTabId, vm.tabs.value.selectedId)
-            waitForTitle("Second page")
+            assertEquals(fixture.workPaneTab, split.secondTabId)
+            assertTrue(vm.tabs.value.tab(split.firstTabId)?.profileId.isNullOrEmpty())
+            assertEquals(fixture.workId, vm.tabs.value.tab(split.secondTabId)?.profileId)
         } finally {
             ui { vm.exitSplit() }
         }

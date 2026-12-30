@@ -112,49 +112,41 @@ class PrivacyTest : BrowserTest() {
         load("/whoami", "cookie: none")
     }
 
+    // FIX-08: ad blocking was removed entirely; tracker protection remains.
+    // The ads page's trackers are still blocked, its ads load freely.
     @Test
-    fun adsAndTrackersAreBlocked() {
+    fun trackersAreBlockedAdsAreNot() {
         waitFor("the built-in filters") { container.blocker.engine.value.networkRuleCount > 0 }
         load("/ads", "Ads page")
         try {
-            waitFor("blocked requests") { vm.adsOnPage() >= 1 && vm.trackersOnPage() >= 1 }
+            waitFor("blocked trackers") { vm.trackersOnPage() >= 1 }
         } catch (e: ComposeTimeoutException) {
             throw AssertionError("Blocked: ${vm.adsOnPage()} ads, ${vm.trackersOnPage()} trackers", e)
         }
+        assertEquals(0, vm.adsOnPage())
         tapIcon("Toolbar")
         screenshot("06-menu")
     }
 
+    // FIX-08: custom user rules and cosmetic hiding were removed with ad
+    // blocking. The fixtures that used to be blocked now load in the open,
+    // and no user-rules source exists in the compiled engine.
     @Test
-    fun blockedRequestsNeverLeaveAndElementsAreHidden() {
-        val rules = "/fixtures/evo-banner.png\n||localhost^*/evo-spy.js\$third-party\n127.0.0.1##.evo-sponsored"
-        ui { container.updateSettings { it.copy(userRules = rules) } }
-        try {
-            waitFor("the rules to compile") {
-                container.blocker.engine.value.statsBySource[BlockerManager.USER_RULES]?.network == 2
-            }
-            load("/fixtures", "Blocking fixtures")
-            waitFor("the allowed scripts") { evaluate("window.firstParty === true && window.partner === true") == "true" }
-            waitFor("the sponsored box to be hidden") { display("sponsored") == "\"none\"" }
-            assertEquals("\"block\"", display("content"))
-            assertTrue(server.requests.toString(), "/fixtures/evo-banner.png" !in server.requests)
-            assertTrue(server.requests.toString(), "/fixtures/evo-spy.js" !in server.requests)
-            assertEquals("false", evaluate("window.spy === true"))
-            waitFor("the banner and script to be counted") { vm.adsOnPage() >= 2 }
-
-            // With blocking off for this site, the page reloads with everything.
-            server.requests.clear()
-            ui { vm.setSiteBlocking("127.0.0.1", false) }
-            waitFor("everything to load: ${server.requests}") {
-                "/fixtures/evo-banner.png" in server.requests && "/fixtures/evo-spy.js" in server.requests
-            }
-            waitFor("the sponsored box to be shown") { display("sponsored") == "\"block\"" }
-        } finally {
-            ui {
-                vm.setSiteBlocking("127.0.0.1", true)
-                container.updateSettings { it.copy(userRules = "") }
-            }
-        }
+    fun customRulesAreGoneAndAdsLoadFreely() {
+        waitFor("the built-in filters") { container.blocker.engine.value.networkRuleCount > 0 }
+        assertTrue(
+            "user rules must not compile: ${container.blocker.engine.value.statsBySource.keys}",
+            container.blocker.engine.value.statsBySource.keys.none { it.contains("user", ignoreCase = true) },
+        )
+        load("/fixtures", "Blocking fixtures")
+        waitFor("the allowed scripts") { evaluate("window.firstParty === true && window.partner === true") == "true" }
+        // Nothing is hidden or blocked any more: the sponsored box shows,
+        // the banner is fetched, and the spy script runs.
+        assertEquals("\"block\"", display("sponsored"))
+        assertEquals("\"block\"", display("content"))
+        waitFor("the banner to be fetched") { "/fixtures/evo-banner.png" in server.requests.toString() }
+        assertEquals("true", evaluate("window.spy === true"))
+        assertEquals(0, vm.adsOnPage())
     }
 
     private fun display(id: String) =
