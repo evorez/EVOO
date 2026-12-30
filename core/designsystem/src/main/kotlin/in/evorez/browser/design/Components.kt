@@ -527,7 +527,6 @@ fun EvoSlider(value: Float, onValueChange: (Float) -> Unit, range: ClosedFloatin
             .height(36.dp)
             .semantics {
                 contentDescription = label
-                role = Role.Slider
                 customActions = listOf(
                     CustomAccessibilityAction("Increase") {
                         val step = if (steps > 0) (max - min) / (steps + 1) else (max - min) / 20f
