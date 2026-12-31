@@ -138,10 +138,6 @@ data class AddressBarState(
     val progressOnAddress: Boolean = false,
     /** A custom accent picked from the rainbow swatch: progress is drawn as a rainbow. */
     val rainbowProgress: Boolean = false,
-    /** EVO2-16 Evo Orbit: frontmost download fraction for the logo ring; null = idle, -1 = unknown size. */
-    val downloadFraction: Float? = null,
-    /** EVO2-16: a failed download with nothing active shows a subtle error token. */
-    val downloadFailed: Boolean = false,
     /** EVO2-13: eligible video (width to height) for the quick PiP button, or null. */
     val pipVideo: Pair<Int, Int>? = null,
     /** EVO2-18: the page has a password field the manager may fill. */

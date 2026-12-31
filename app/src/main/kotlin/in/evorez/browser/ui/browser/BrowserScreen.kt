@@ -213,19 +213,8 @@ fun BrowserScreen() {
         value = null
         if (look.showBookmarkStar && url.startsWith("http")) scope.container.bookmarks.isBookmarked(url).collect { value = it }
     }
-    // EVO2-16: the logo ring follows the frontmost active download; a failed
-    // one with nothing active leaves only a subtle error token.
-    val downloadRecords by scope.container.downloads.records.collectAsStateWithLifecycle(emptyList())
-    val downloadProgress by scope.container.downloads.progress.collectAsStateWithLifecycle()
-    val orbitRecord = downloadRecords.firstOrNull {
-        it.status == DownloadStatus.RUNNING || it.status == DownloadStatus.PAUSED || it.status == DownloadStatus.QUEUED
-    }
-    val orbitFraction: Float? = orbitRecord?.let { record ->
-        val transfer = downloadProgress[record.id]
-        val total = transfer?.total?.takeIf { it > 0 } ?: record.totalBytes.takeIf { it > 0 }
-        if (total == null) -1f else ((transfer?.bytes ?: record.receivedBytes).toFloat() / total).coerceIn(0f, 1f)
-    }
-    val orbitFailed = orbitRecord == null && downloadRecords.any { it.status == DownloadStatus.FAILED }
+    // EVO4-16: download progress is shown only by the Dynamic Island;
+    // the address bar (and its logo) carry no download state anymore.
     val state = AddressBarState(
         label = UrlDisplay.hostLabel(url),
         security = page.security,
@@ -251,8 +240,6 @@ fun BrowserScreen() {
         progress = { pageState.value.progress / 100f },
         progressOnAddress = !tabBar.enabled,
         rainbowProgress = settings.customAccent != null,
-        downloadFraction = orbitFraction,
-        downloadFailed = orbitFailed,
         // Show the button for any video: some portrait players report 0x0
         // until fullscreen, which used to hide it exactly where it is needed.
         // While a video IS fullscreen the media controls carry their own PiP

@@ -64,6 +64,7 @@ import `in`.evorez.browser.downloads.Transfer
 import `in`.evorez.browser.model.DownloadRecord
 import `in`.evorez.browser.model.DownloadStatus
 import kotlin.math.abs
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
@@ -103,6 +104,16 @@ internal fun DownloadIsland(active: Boolean, modifier: Modifier = Modifier, hidd
         it.status == DownloadStatus.COMPLETED || it.status == DownloadStatus.FAILED
     }
     val shown = if (active) candidate else null
+
+    // EVO4-16: a completed download's island dismisses itself after the
+    // check has had a moment to register; failures stay until swiped up.
+    // (Swiping up at any point dismisses without cancelling, per record.)
+    LaunchedEffect(shown?.id, shown?.status) {
+        if (shown?.status == DownloadStatus.COMPLETED) {
+            delay(3_500)
+            shown?.let { dismissed.add(it.id) }
+        }
+    }
 
     val motion = Evo.motion
     val currentMotion by rememberUpdatedState(motion)
@@ -180,7 +191,12 @@ internal fun DownloadIsland(active: Boolean, modifier: Modifier = Modifier, hidd
         } else {
             null
         }
-        val subtitle = downloadSubtitle(record, received, total, transfer)
+        val othersActive = fresh.count {
+            it.id != record.id &&
+                (it.status == DownloadStatus.QUEUED || it.status == DownloadStatus.RUNNING || it.status == DownloadStatus.PAUSED)
+        }
+        val subtitle = downloadSubtitle(record, received, total, transfer) +
+            if (othersActive > 0 && record.status != DownloadStatus.FAILED) " \u00b7 +$othersActive more" else ""
         GlassSurface(
             modifier = Modifier
                 .widthIn(max = 372.dp)
@@ -294,9 +310,10 @@ private fun downloadSubtitle(
     else -> {
         val amountText = amount(received, total)
         val speed = transfer?.bytesPerSecond?.takeIf { it > 0 }
+        // EVO4-16: the percentage is shown ONCE, inside the badge circle;
+        // the subtitle carries amounts and speed only.
         if (total != null && total > 0) {
-            val percent = (received * 100 / total).coerceIn(0, 100)
-            "$percent% \u00b7 $amountText" + (speed?.let { " \u00b7 ${formatBytes(it)}/s" } ?: "")
+            amountText + (speed?.let { " \u00b7 ${formatBytes(it)}/s" } ?: "")
         } else {
             "$amountText downloaded" + (speed?.let { " \u00b7 ${formatBytes(it)}/s" } ?: "")
         }
