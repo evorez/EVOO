@@ -255,7 +255,11 @@ fun BrowserScreen() {
         downloadFailed = orbitFailed,
         // Show the button for any video: some portrait players report 0x0
         // until fullscreen, which used to hide it exactly where it is needed.
-        pipVideo = page.media.takeIf { it.isVideo }?.let { it.width to it.height },
+        // While a video IS fullscreen the media controls carry their own PiP
+        // button — the address-bar one stands down so there is exactly one.
+        pipVideo = if (vm.fullscreen == null) {
+            page.media.takeIf { it.isVideo }?.let { it.width to it.height }
+        } else null,
         // EVO2-18: offer filling only on a probed login page outside private tabs.
         passwordField = settings.passwordManagerEnabled && !tabs.privateMode &&
             session != null && vm.passwordOffer === session,
