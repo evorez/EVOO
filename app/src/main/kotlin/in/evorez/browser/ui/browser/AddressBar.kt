@@ -316,6 +316,21 @@ private fun AddressRow(state: AddressBarState, actions: AddressBarActions, fille
                 iconSize = 17.dp,
             )
         }
+        // EVO4-37: the bookmark star lives on the left of the bar, beside
+        // the site/security button (it used to sit in the right-hand
+        // cluster after the address text). Row order keeps this correct
+        // in RTL too (it follows the start side).
+        val star = state.bookmarked
+        if (star != null && !state.loading) {
+            EvoIconButton(
+                if (star) Glyphs.StarFilled else Glyphs.Star,
+                if (star) "Delete bookmark" else "Add bookmark",
+                actions.bookmark,
+                tint = if (star) colors.accent else colors.textMuted,
+                size = button,
+                iconSize = 17.dp,
+            )
+        }
         if (state.pipVideo != null && !state.onNewTabPage) {
             EvoIconButton(
                 Glyphs.PictureInPicture, "Picture in picture", actions.pip,
@@ -361,17 +376,6 @@ private fun AddressRow(state: AddressBarState, actions: AddressBarActions, fille
                     )
                 }
             }
-        }
-        val star = state.bookmarked
-        if (star != null && !state.loading) {
-            EvoIconButton(
-                if (star) Glyphs.StarFilled else Glyphs.Star,
-                if (star) "Delete bookmark" else "Add bookmark",
-                actions.bookmark,
-                tint = if (star) colors.accent else colors.textMuted,
-                size = button,
-                iconSize = 17.dp,
-            )
         }
         when {
             // Nothing to balance the search button with: the placeholder needs the room.
