@@ -2,7 +2,12 @@ package `in`.evorez.browser.design
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.ui.graphics.Brush
@@ -390,7 +395,10 @@ fun OptionItem(text: String, onClick: () -> Unit, checked: Boolean? = null, glyp
  * The shared liquid switch (EVO2-07): the thumb stretches as it travels,
  * squashes under the finger, and settles with a slight overshoot. It can be
  * dragged 1:1 across the track and commits at the midpoint; a tap toggles.
- * Reduced motion snaps without stretch. Used by every switch in EVO.
+ * One Animatable drives the thumb (EVO4-07), so programmatic toggles, drag
+ * releases and rapid re-toggles all continue from the current value and
+ * velocity — no backward snap when a drag lets go. Reduced motion snaps
+ * without stretch. Used by every switch in EVO.
  */
 @Composable
 fun EvoSwitch(checked: Boolean, onCheckedChange: ((Boolean) -> Unit)?, enabled: Boolean = true, label: String? = null) {
@@ -400,12 +408,17 @@ fun EvoSwitch(checked: Boolean, onCheckedChange: ((Boolean) -> Unit)?, enabled: 
     val haptics = LocalHapticFeedback.current
     var dragging by remember { mutableStateOf(false) }
     var dragPlace by remember { mutableFloatStateOf(if (checked) 1f else 0f) }
-    val animatedPlace by animateFloatAsState(
-        if (checked) 1f else 0f,
-        if (motion.enabled) spring(dampingRatio = 0.55f, stiffness = 420f, visibilityThreshold = 0.001f) else snap(),
-        label = "switch",
-    )
-    val place = if (dragging) dragPlace else animatedPlace
+    val placeAnim = remember { Animatable(if (checked) 1f else 0f) }
+    val animScope = rememberCoroutineScope()
+    val switchSpec = if (motion.enabled) {
+        spring<Float>(dampingRatio = 0.55f, stiffness = 420f, visibilityThreshold = 0.001f)
+    } else {
+        snap<Float>()
+    }
+    LaunchedEffect(checked) {
+        if (!dragging) placeAnim.animateTo(if (checked) 1f else 0f, switchSpec)
+    }
+    val place = if (dragging) dragPlace else placeAnim.value
     val track by animateColorAsState(if (checked) EvoPalette.SWITCH_ON else Evo.colors.fill.copy(alpha = 0.3f), motion.effects(), label = "track")
     // Liquid deformation: stretch peaks mid-travel; a press squashes slightly.
     val travelling = motion.enabled && (dragging || place > 0.02f && place < 0.98f)
@@ -429,28 +442,49 @@ fun EvoSwitch(checked: Boolean, onCheckedChange: ((Boolean) -> Unit)?, enabled: 
             .then(
                 if (onCheckedChange != null && enabled) {
                     Modifier.pointerInput(checked) {
+                        val velocityTracker = VelocityTracker()
                         detectHorizontalDragGestures(
                             onDragStart = {
                                 dragging = true
-                                dragPlace = if (checked) 1f else 0f
+                                // Grab the thumb where it actually is — even
+                                // mid-flight from a rapid toggle.
+                                dragPlace = placeAnim.value.coerceIn(0f, 1f)
+                                velocityTracker.resetTracking()
                             },
                             onHorizontalDrag = { change, amount ->
                                 change.consume()
+                                velocityTracker.addPosition(change.uptimeMillis, change.position)
                                 val trackPx = size.width.toFloat().coerceAtLeast(1f)
                                 val next = (dragPlace + amount / trackPx * 1.6f).coerceIn(0f, 1f)
                                 dragPlace = next
                             },
                             onDragEnd = {
                                 val target = dragPlace > 0.5f
+                                val releaseVelocity = velocityTracker.calculateVelocity().x /
+                                    size.width.toFloat().coerceAtLeast(1f) * 1.6f
                                 dragging = false
-                                dragPlace = if (target) 1f else 0f
                                 if (target != checked) {
                                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     onCheckedChange(target)
                                 }
+                                // Continue from the released position with the
+                                // finger's velocity — the thumb never jumps
+                                // backwards to where its own clock was.
+                                animScope.launch {
+                                    placeAnim.snapTo(dragPlace)
+                                    placeAnim.animateTo(
+                                        if (target) 1f else 0f, switchSpec,
+                                        initialVelocity = releaseVelocity,
+                                    )
+                                }
+                                dragPlace = if (target) 1f else 0f
                             },
                             onDragCancel = {
                                 dragging = false
+                                animScope.launch {
+                                    placeAnim.snapTo(dragPlace)
+                                    placeAnim.animateTo(if (checked) 1f else 0f, switchSpec)
+                                }
                                 dragPlace = if (checked) 1f else 0f
                             },
                         )
