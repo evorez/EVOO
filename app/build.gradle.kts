@@ -168,7 +168,7 @@ val bundleFilterLists by tasks.registering {
 android {
     sourceSets {
         getByName("main") {
-            assets.srcDir(layout.buildDirectory.dir("generated/filterlists/assets"))
+            assets.srcDir(layout.buildDirectory.dir("generated/filterlists/assets").get().asFile)
         }
     }
 }
