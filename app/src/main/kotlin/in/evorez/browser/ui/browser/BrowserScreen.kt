@@ -307,7 +307,7 @@ fun BrowserScreen() {
             area.width, area.height, 0f,
         )
         if (moved.position != currentLook.position) {
-            scope.container.updateSettings { it.copy(addressBar = moved) }
+            scope.container.updateSettings { it.copy(savedAddressBar = moved) }
         }
         moved.position != currentLook.position
     }
