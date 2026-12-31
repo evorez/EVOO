@@ -79,7 +79,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import `in`.evorez.browser.design.Backdrop
-import `in`.evorez.browser.design.Chevron
 import `in`.evorez.browser.design.EmptyState
 import `in`.evorez.browser.design.Evo
 import `in`.evorez.browser.design.EvoDialog
@@ -705,8 +704,6 @@ private fun PrivacySummary(blocked: Long, upgrades: Long, onClick: () -> Unit) {
                 },
                 style = Evo.type.label.copy(fontWeight = FontWeight.Normal), color = Evo.colors.text, modifier = Modifier.weight(1f),
             )
-            Spacer(Modifier.width(8.dp))
-            Chevron()
         }
     }
 }

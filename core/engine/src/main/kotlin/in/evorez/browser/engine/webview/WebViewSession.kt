@@ -176,6 +176,19 @@ internal class WebViewSession(
         }
         // No edge glow: pull-to-refresh and the collapsing bar do the talking.
         webView.overScrollMode = View.OVER_SCROLL_NEVER
+        // Passkeys (EVO2-18): let pages run WebAuthn ceremonies through
+        // Credential Manager where the platform WebView exposes the feature.
+        // FOR_BROWSER covers arbitrary sites (a full browser, not a
+        // first-party app); where the platform refuses it for a
+        // non-privileged app the setting simply stays off, exactly as today.
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_AUTHENTICATION)) {
+            runCatching {
+                WebSettingsCompat.setWebAuthenticationSupport(
+                    webView.settings,
+                    WebSettingsCompat.WEB_AUTHENTICATION_SUPPORT_FOR_BROWSER,
+                )
+            }
+        }
         if (WebViewFeature.isFeatureSupported(WebViewFeature.REQUESTED_WITH_HEADER_ALLOW_LIST)) {
             // An empty allow list: send X-Requested-With to no origin.
             WebSettingsCompat.setRequestedWithHeaderOriginAllowList(webView.settings, emptySet())
