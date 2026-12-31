@@ -157,6 +157,20 @@ class TestServer : Closeable {
                 "<p><button id=\"play\" style=\"font-size:32px;padding:16px\" onclick=\"var v=document.getElementById('clip');v.play();" +
                 "(v.requestFullscreen||v.webkitRequestFullscreen).call(v)\">Play video</button></p>",
         )
+        // EVO4-10 end-to-end fixtures: real EasyList rules that match localhost
+        // paths (/ads/cbr.js$script, /ads/spacer.$image, /ads/rectangle_$subdocument),
+        // so the production WebViewClient path can be proven against the request log.
+        "/adtest" -> page(
+            "Ad test",
+            "<script src=\"/ads/cbr.js\"></script>" +
+                "<img src=\"/ads/spacer.gif\" width=\"1\" height=\"1\">" +
+                "<iframe src=\"/ads/rectangle_300x250\"></iframe>" +
+                "<script src=\"/keep.js\"></script>",
+        )
+        "/ads/cbr.js" -> Reply("window.adScript = true", type = "text/javascript")
+        "/ads/spacer.gif" -> Reply(GIF_1X1, type = "image/gif")
+        "/ads/rectangle_300x250" -> page("Ad frame", "<p>advert</p>")
+        "/keep.js" -> Reply("window.keepScript = true", type = "text/javascript")
         "/counter" -> page(
             "Counter",
             "<div id=\"n\">0</div>" +
@@ -204,6 +218,9 @@ class TestServer : Closeable {
 
     private companion object {
         /** Five seconds of a quiet 440 Hz tone, as 8 kHz 16-bit mono PCM. */
+        /** Smallest valid transparent GIF (1x1). */
+        val GIF_1X1: ByteArray = java.util.Base64.getDecoder().decode("R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==")
+
         val TONE: ByteArray = run {
             val samples = 8_000 * 5
             val wav = ByteBuffer.allocate(44 + samples * 2).order(ByteOrder.LITTLE_ENDIAN)
