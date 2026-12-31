@@ -421,16 +421,17 @@ internal class WebViewSession(
     /**
      * Batch 3: per-window frame-rate requests need Android 15
      * (requestedFrameRate); on API 26-34 the rate setting silently did
-     * nothing. The window-level preferred display mode covers the gap:
-     * Window#setPreferredDisplayModeId on API 30+, and
-     * WindowManager.LayoutParams.preferredDisplayModeId (API 23+) below
-     * that. The closest supported mode at or below the requested rate is
-     * chosen among the current display's modes at its current resolution;
-     * below the panel's top rate that is an exact match, above it the
-     * platform keeps the panel as-is. The previous mode is remembered and
-     * restored when the session destroys. (Display has no
-     * requestPreferredDisplayModeId in the public API — verified against
-     * the current reference; an earlier draft of this fix assumed one.)
+     * nothing. WindowManager.LayoutParams.preferredDisplayModeId
+     * (API 23+) covers the whole gap through the same preferred-mode
+     * mechanism the Window convenience setter used. The closest supported
+     * mode at or below the requested rate is chosen among the current
+     * display's modes at its current resolution; below the panel's top
+     * rate that is an exact match, above it the platform keeps the panel
+     * as-is. The previous mode id is remembered and restored when the
+     * session destroys. (Neither Display.requestPreferredDisplayModeId
+     * nor Window.setPreferredDisplayModeId is in the compileSdk 37 stubs
+     * — verified against the current references and the compiler; two
+     * earlier drafts assumed one or the other.)
      */
     private fun applyPreferredDisplayMode(targetFps: Float?) {
         if (targetFps == null) {
@@ -444,28 +445,19 @@ internal class WebViewSession(
             ?: return
         if (best.modeId == display.mode.modeId) return
         val window = activityWindow() ?: return
-        if (Build.VERSION.SDK_INT >= 30) {
-            if (preferredModeBaseline == null) preferredModeBaseline = window.preferredDisplayModeId
-            runCatching { window.setPreferredDisplayModeId(best.modeId) }
-        } else {
-            val attrs = window.attributes
-            if (preferredModeBaseline == null) preferredModeBaseline = attrs.preferredDisplayModeId
-            attrs.preferredDisplayModeId = best.modeId
-            runCatching { window.attributes = attrs }
-        }
+        val attrs = window.attributes
+        if (preferredModeBaseline == null) preferredModeBaseline = attrs.preferredDisplayModeId
+        attrs.preferredDisplayModeId = best.modeId
+        runCatching { window.attributes = attrs }
     }
 
     private fun restorePreferredDisplayMode() {
         val baseline = preferredModeBaseline ?: return
         preferredModeBaseline = null
         val window = activityWindow() ?: return
-        if (Build.VERSION.SDK_INT >= 30) {
-            runCatching { window.setPreferredDisplayModeId(baseline) }
-        } else {
-            val attrs = window.attributes
-            attrs.preferredDisplayModeId = baseline
-            runCatching { window.attributes = attrs }
-        }
+        val attrs = window.attributes
+        attrs.preferredDisplayModeId = baseline
+        runCatching { window.attributes = attrs }
     }
 
     /** The host activity's window, unwrapping themed/context-wrapper chains. */
