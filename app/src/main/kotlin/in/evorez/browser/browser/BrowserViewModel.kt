@@ -714,14 +714,20 @@ class BrowserViewModel @Inject constructor(
 
     /** Enters split with the current tab in the first pane and [secondTabId] in the second. */
     fun enterSplit(secondTabId: String, preferSideBySide: Boolean) {
-        if (!profilesSupported) {
-            message = UiMessage("Split view needs a newer Android System WebView")
-            return
-        }
         val state = mutableTabs.value
         val first = state.selected ?: return
         val second = state.tab(secondTabId) ?: return
         if (second.id == first.id) return
+        // EVO4-14: split itself does not need separate WebView profiles —
+        // two default-profile WebViews run side by side perfectly well
+        // (shared cookies/storage between panes, as in every two-pane
+        // browser on an older WebView). The blanket profilesSupported
+        // refusal made split fail completely on such devices. Only panes
+        // that would NEED a private or named-profile session are refused.
+        if (!profilesSupported && (first.isPrivate || second.isPrivate || first.profileId.isNotEmpty() || second.profileId.isNotEmpty())) {
+            message = UiMessage("Split view with profiles needs a newer Android System WebView")
+            return
+        }
         mutableTabs.update {
             it.copy(
                 split = SplitState(

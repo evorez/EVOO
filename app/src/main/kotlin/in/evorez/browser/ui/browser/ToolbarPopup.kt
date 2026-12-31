@@ -431,7 +431,7 @@ fun ToolbarPopup(
                         if (ToolbarShortcut.BOOKMARKS in shownShortcuts) row("Bookmarks", Glyphs.Bookmark) { if (popupOn) panel = "bookmarks" else open(Screen.Bookmarks) }
                         if (ToolbarShortcut.HISTORY in shownShortcuts) row("History", Glyphs.Clock) { if (popupOn) panel = "history" else open(Screen.History) }
                         if (ToolbarShortcut.DOWNLOADS in shownShortcuts) row("Downloads", Glyphs.Download) { if (popupOn) panel = "downloads" else open(Screen.Downloads) }
-                        if (vm.profilesSupported && ToolbarShortcut.SPLIT_VIEW in shownShortcuts) {
+                        if (ToolbarShortcut.SPLIT_VIEW in shownShortcuts) {
                             val splitNow = vm.splitState
                             row(
                                 if (splitNow != null) "Exit split view" else "Split view",

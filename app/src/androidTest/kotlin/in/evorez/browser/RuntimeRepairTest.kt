@@ -139,7 +139,8 @@ class RuntimeRepairTest : BrowserTest() {
      */
     @Test
     fun bothSplitPanesKeepRunningSimultaneously() {
-        assumeTrue("This WebView has no separate profiles", container.engine.capabilities.privateProfiles)
+        // EVO4-14: split must work on WebViews without profile support too
+        // (shared-profile panes), so no capability assumption here.
         load("/counter", "Counter")
         val firstTab = vm.tabs.value.selectedId!!
         openNewTab()
@@ -183,6 +184,53 @@ class RuntimeRepairTest : BrowserTest() {
         poll("lite mode to turn on") { container.settings.liteMode }
         assertTrue(container.settings.liteMode)
         assertTrue("Lite Mode changed High Contrast", !container.settings.highContrast)
+    }
+
+    /**
+     * EVO4-14 beyond counters: two REAL videos, one per pane, must both keep
+     * advancing (element clocks) after a focus switch — JS timers alone
+     * would not prove rendering/playback, and a user-reported failure here
+     * is exactly what counters can miss.
+     */
+    @Test
+    fun bothSplitPanesPlayVideoSimultaneously() {
+        load("/video", "Video")
+        val firstTab = vm.tabs.value.selectedId!!
+        openNewTab()
+        load("/video", "Video")
+        val secondTab = vm.tabs.value.selectedId!!
+        ui { vm.select(firstTab) }
+        ui { vm.enterSplit(secondTab, preferSideBySide = false) }
+        waitForSplitShowing()
+        poll("both pane sessions to exist") {
+            val pair = vm.splitSessions.value
+            pair.first != null && pair.second != null
+        }
+        val first = vm.splitSessions.value.first!!
+        val second = vm.splitSessions.value.second!!
+        ui {
+            first.evaluate("var v=document.getElementById('clip');v.muted=true;v.play();")
+            second.evaluate("var v=document.getElementById('clip');v.muted=true;v.play();")
+        }
+        fun paused(session: EngineSession) = readJs(session, "document.getElementById('clip').paused") == "true"
+        fun time(session: EngineSession) = readJs(session, "document.getElementById('clip').currentTime").toDoubleOrNull() ?: -1.0
+        poll("both videos playing") { !paused(first) && !paused(second) }
+        // Focus the other pane, then re-zero both clocks so any freeze in
+        // either pane shows up as a non-advancing clock afterwards.
+        ui { vm.setActivePane(`in`.evorez.browser.tabs.SplitPaneId.SECOND) }
+        ui {
+            first.evaluate("document.getElementById('clip').currentTime = 0.5")
+            second.evaluate("document.getElementById('clip').currentTime = 0.5")
+        }
+        Thread.sleep(400)
+        val firstBefore = time(first)
+        val secondBefore = time(second)
+        Thread.sleep(1_500)
+        val firstAfter = time(first)
+        val secondAfter = time(second)
+        assertTrue("first pane video froze: $firstBefore -> $firstAfter", firstAfter > firstBefore + 0.5)
+        assertTrue("second pane video froze: $secondBefore -> $secondAfter", secondAfter > secondBefore + 0.5)
+        ui { vm.exitSplit() }
     }
 
     /** The blocker summary the UI would show is a live engine, not an empty shell. */
