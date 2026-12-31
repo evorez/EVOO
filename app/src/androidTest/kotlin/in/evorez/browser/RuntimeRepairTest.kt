@@ -76,6 +76,10 @@ class RuntimeRepairTest : BrowserTest() {
             "No picture-in-picture here",
             activity.packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE),
         )
+        // The address-bar button is powered by bridge-reported media state;
+        // WebViews without the media bridge cannot surface it (same guard
+        // FeaturesTest.playingMediaGetsSystemControls uses).
+        assumeTrue("This WebView can't report playback", container.engine.capabilities.mediaBridge)
         load("/video", "Video")
         ui { vm.session.value?.evaluate("var v=document.getElementById('clip');v.muted=true;v.play();") }
         val session = vm.session.value!!
