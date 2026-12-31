@@ -101,11 +101,54 @@ private fun in.evorez.browser.ui.MessageHost(modifier: androidx.compose.ui.Modif
     - modifier: STABLE (marked @Stable or @Immutable)
 
 @Composable
+public fun in.evorez.browser.ui.PasswordUnlockPrompt(title: kotlin.String, onDismiss: kotlin.Function0<kotlin.Unit>, onUnlocked: kotlin.Function0<kotlin.Unit>): kotlin.Unit
+  skippable: true
+  restartable: true
+  params:
+    - title: STABLE (String is immutable)
+    - onDismiss: STABLE (function type)
+    - onUnlocked: STABLE (function type)
+
+@Composable
 private fun in.evorez.browser.ui.PermissionQuestion(prompt: in.evorez.browser.browser.Prompt.Permission): kotlin.Unit
   skippable: true
   restartable: true
   params:
     - prompt: UNSTABLE (has mutable properties or unstable members)
+
+@Composable
+public fun in.evorez.browser.ui.PinChangeDialog(onDismiss: kotlin.Function0<kotlin.Unit>, onDone: kotlin.Function0<kotlin.Unit>): kotlin.Unit
+  skippable: true
+  restartable: true
+  params:
+    - onDismiss: STABLE (function type)
+    - onDone: STABLE (function type)
+
+@Composable
+private fun in.evorez.browser.ui.PinField(placeholder: kotlin.String, value: kotlin.String, onValueChange: kotlin.Function1<kotlin.String, kotlin.Unit>): kotlin.Unit
+  skippable: true
+  restartable: true
+  params:
+    - placeholder: STABLE (String is immutable)
+    - value: STABLE (String is immutable)
+    - onValueChange: STABLE (function type)
+
+@Composable
+public fun in.evorez.browser.ui.PinSetupDialog(onDismiss: kotlin.Function0<kotlin.Unit>, onDone: kotlin.Function0<kotlin.Unit>): kotlin.Unit
+  skippable: true
+  restartable: true
+  params:
+    - onDismiss: STABLE (function type)
+    - onDone: STABLE (function type)
+
+@Composable
+private fun in.evorez.browser.ui.PinUnlockDialog(title: kotlin.String, onDismiss: kotlin.Function0<kotlin.Unit>, onUnlocked: kotlin.Function0<kotlin.Unit>): kotlin.Unit
+  skippable: true
+  restartable: true
+  params:
+    - title: STABLE (String is immutable)
+    - onDismiss: STABLE (function type)
+    - onUnlocked: STABLE (function type)
 
 @Composable
 public fun in.evorez.browser.ui.PromptHost(): kotlin.Unit
@@ -754,7 +797,7 @@ private fun in.evorez.browser.ui.browser.SplitBand(split: in.evorez.browser.tabs
     - onReloadLongPress: STABLE (function type)
 
 @Composable
-private fun in.evorez.browser.ui.browser.SplitContent(split: in.evorez.browser.tabs.SplitState, activeSession: in.evorez.browser.engine.EngineSession?, secondarySession: in.evorez.browser.engine.EngineSession?, onEdit: kotlin.Function0<kotlin.Unit>, onOpenTabs: kotlin.Function1<in.evorez.browser.tabs.SplitPaneId, kotlin.Unit>): kotlin.Unit
+private fun in.evorez.browser.ui.browser.SplitContent(split: in.evorez.browser.tabs.SplitState, activeSession: in.evorez.browser.engine.EngineSession?, secondarySession: in.evorez.browser.engine.EngineSession?, onEdit: kotlin.Function0<kotlin.Unit>, onOpenTabs: kotlin.Function1<in.evorez.browser.tabs.SplitPaneId, kotlin.Unit>, videoCrop: kotlin.Boolean): kotlin.Unit
   skippable: true
   restartable: true
   params:
@@ -763,6 +806,7 @@ private fun in.evorez.browser.ui.browser.SplitContent(split: in.evorez.browser.t
     - secondarySession: UNKNOWN (interface or non-final class; concrete implementation unknown)
     - onEdit: STABLE (function type)
     - onOpenTabs: STABLE (function type)
+    - videoCrop: STABLE (primitive type)
 
 @Composable
 public fun in.evorez.browser.ui.browser.SplitContent.pane(paneId: in.evorez.browser.tabs.SplitPaneId, modifier: androidx.compose.ui.Modifier): kotlin.Unit
@@ -781,13 +825,14 @@ private fun in.evorez.browser.ui.browser.SplitDivider(horizontal: kotlin.Boolean
     - containerPx: STABLE (primitive type)
 
 @Composable
-private fun in.evorez.browser.ui.browser.SplitPane(paneId: in.evorez.browser.tabs.SplitPaneId, tab: in.evorez.browser.tabs.Tab, session: in.evorez.browser.engine.EngineSession?, active: kotlin.Boolean, maximized: kotlin.Boolean, onActivate: kotlin.Function0<kotlin.Unit>, onEdit: kotlin.Function0<kotlin.Unit>, onOpenTabs: kotlin.Function0<kotlin.Unit>): kotlin.Unit
+private fun in.evorez.browser.ui.browser.SplitPane(paneId: in.evorez.browser.tabs.SplitPaneId, tab: in.evorez.browser.tabs.Tab, session: in.evorez.browser.engine.EngineSession?, videoCrop: kotlin.Boolean, active: kotlin.Boolean, maximized: kotlin.Boolean, onActivate: kotlin.Function0<kotlin.Unit>, onEdit: kotlin.Function0<kotlin.Unit>, onOpenTabs: kotlin.Function0<kotlin.Unit>): kotlin.Unit
   skippable: true
   restartable: true
   params:
     - paneId: STABLE (class with no mutable properties)
     - tab: UNSTABLE (cross-module type without @Stable/@Immutable)
     - session: UNKNOWN (interface or non-final class; concrete implementation unknown)
+    - videoCrop: STABLE (primitive type)
     - active: STABLE (primitive type)
     - maximized: STABLE (primitive type)
     - onActivate: STABLE (function type)
@@ -1029,7 +1074,7 @@ private fun in.evorez.browser.ui.browser.Warning(text: kotlin.String): kotlin.Un
     - text: STABLE (String is immutable)
 
 @Composable
-internal fun in.evorez.browser.ui.browser.WebContent(session: in.evorez.browser.engine.EngineSession?, vm: in.evorez.browser.browser.BrowserViewModel, edgeSwipe: kotlin.Boolean, modifier: androidx.compose.ui.Modifier): kotlin.Unit
+internal fun in.evorez.browser.ui.browser.WebContent(session: in.evorez.browser.engine.EngineSession?, vm: in.evorez.browser.browser.BrowserViewModel, edgeSwipe: kotlin.Boolean, modifier: androidx.compose.ui.Modifier, videoCrop: kotlin.Boolean): kotlin.Unit
   skippable: true
   restartable: true
   params:
@@ -1037,6 +1082,7 @@ internal fun in.evorez.browser.ui.browser.WebContent(session: in.evorez.browser.
     - vm: UNSTABLE (has mutable properties or unstable members)
     - edgeSwipe: STABLE (primitive type)
     - modifier: STABLE (marked @Stable or @Immutable)
+    - videoCrop: STABLE (primitive type)
 
 @Composable
 private fun in.evorez.browser.ui.browser.YoutubePill(backdrop: in.evorez.browser.design.Backdrop?): kotlin.Unit
@@ -1600,6 +1646,18 @@ private fun in.evorez.browser.ui.settings.OtherSections(settings: in.evorez.brow
   params:
     - settings: STABLE (marked @Stable or @Immutable)
     - update: STABLE (function type)
+
+@Composable
+private fun in.evorez.browser.ui.settings.PasswordEditDialog(title: kotlin.String, host: kotlin.String, username: kotlin.String, password: kotlin.String, onDismiss: kotlin.Function0<kotlin.Unit>, onSave: kotlin.Function3<@[ParameterName(name = \): kotlin.Unit
+  skippable: true
+  restartable: true
+  params:
+    - title: STABLE (String is immutable)
+    - host: STABLE (String is immutable)
+    - username: STABLE (String is immutable)
+    - password: STABLE (String is immutable)
+    - onDismiss: STABLE (function type)
+    - onSave: STABLE (function type)
 
 @Composable
 internal fun in.evorez.browser.ui.settings.PasswordSettings(settings: in.evorez.browser.model.BrowserSettings, update: kotlin.Function1<kotlin.Function1<in.evorez.browser.model.BrowserSettings, in.evorez.browser.model.BrowserSettings>, kotlin.Unit>): kotlin.Unit

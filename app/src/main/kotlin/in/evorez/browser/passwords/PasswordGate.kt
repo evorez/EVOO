@@ -6,6 +6,7 @@ import android.os.Build
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import androidx.core.content.edit
 import java.security.KeyStore
 import java.security.MessageDigest
 import java.security.SecureRandom
@@ -96,7 +97,7 @@ class PasswordGate(context: Context) {
      * authentication. The Keystore HMAC key is destroyed.
      */
     fun remove() {
-        prefs.edit().remove(KEY_GATE_BLOB).apply()
+        prefs.edit { remove(KEY_GATE_BLOB) }
         storedSalt = null
         storedKcv = null
         deleteHmacKey()
@@ -120,10 +121,10 @@ class PasswordGate(context: Context) {
         } else {
             failures += 1
             lockedUntilMs = now + backoffMs(failures)
-            prefs.edit()
-                .putInt(KEY_FAILURES, failures)
-                .putLong(KEY_LOCK_UNTIL, lockedUntilMs)
-                .apply()
+            prefs.edit {
+                putInt(KEY_FAILURES, failures)
+                putLong(KEY_LOCK_UNTIL, lockedUntilMs)
+            }
         }
         return ok
     }
@@ -131,7 +132,10 @@ class PasswordGate(context: Context) {
     private fun resetAttempts() {
         failures = 0
         lockedUntilMs = 0L
-        prefs.edit().putInt(KEY_FAILURES, 0).putLong(KEY_LOCK_UNTIL, 0L).apply()
+        prefs.edit {
+            putInt(KEY_FAILURES, 0)
+            putLong(KEY_LOCK_UNTIL, 0L)
+        }
     }
 
     // ---- Keystore HMAC key (get-or-create; never leaves secure storage) ----
@@ -175,7 +179,7 @@ class PasswordGate(context: Context) {
         val json = JSONObject()
             .put("s", Base64.encodeToString(salt, Base64.NO_WRAP))
             .put("k", Base64.encodeToString(kcv, Base64.NO_WRAP))
-        prefs.edit().putString(KEY_GATE_BLOB, json.toString()).apply()
+        prefs.edit { putString(KEY_GATE_BLOB, json.toString()) }
     }
 
     companion object {

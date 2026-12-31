@@ -1,7 +1,7 @@
 package `in`.evorez.browser
 
 import android.content.Context
-import android.security.KeyStore
+import java.security.KeyStore
 import androidx.test.core.app.ApplicationProvider
 import `in`.evorez.browser.passwords.PasswordGate
 import `in`.evorez.browser.passwords.PasswordVault
