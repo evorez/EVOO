@@ -9,6 +9,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performClick
 import `in`.evorez.browser.engine.EngineSession
+import `in`.evorez.browser.model.HomeSection
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
@@ -298,6 +299,45 @@ class RuntimeRepairTest : BrowserTest() {
         poll("browser back after tapping the card") {
             vm.tabs.value.selectedId == tabId && pageTitle() == "HoldTab"
         }
+    }
+
+    /**
+     * EVO4-01: with Favourites hidden, the home page renders no trace of
+     * the section — no heading, no placeholders, no leftover spacing —
+     * and showing it again brings the header back. The segmented tab is
+     * also labelled "Favourites", so the section header is the second
+     * node with that text (2 visible -> 1 hidden -> 2 shown).
+     */
+    @Test
+    fun hiddenFavouritesSectionIsFullyAbsentFromHome() {
+        load("/home", "EVO test home")
+        ui { vm.toggleBookmark() }
+        openNewTab()
+        poll("favourites section header visible") {
+            compose.onAllNodesWithText("Favourites").fetchSemanticsNodes().size == 2
+        }
+        ui {
+            container.updateSettings {
+                it.copy(hiddenHomeSections = it.hiddenHomeSections + HomeSection.FAVORITES)
+            }
+        }
+        poll("favourites section fully absent, shortcuts remain") {
+            compose.onAllNodesWithText("Favourites").fetchSemanticsNodes().size == 1 &&
+                compose.onAllNodesWithText("Shortcuts").fetchSemanticsNodes().isNotEmpty()
+        }
+        screenshot("home-favourites-hidden")
+        ui {
+            container.updateSettings {
+                it.copy(hiddenHomeSections = it.hiddenHomeSections - HomeSection.FAVORITES)
+            }
+        }
+        poll("favourites section returns when shown") {
+            compose.onAllNodesWithText("Favourites").fetchSemanticsNodes().size == 2
+        }
+        // Undo the bookmark (as ScreensTest does) for the other tests.
+        ui { vm.load(server.url("/home")) }
+        waitForTitle("EVO test home")
+        ui { vm.toggleBookmark() }
     }
 
     /** The blocker summary the UI would show is a live engine, not an empty shell. */
