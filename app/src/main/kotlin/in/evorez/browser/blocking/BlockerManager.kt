@@ -97,7 +97,7 @@ class BlockerManager(
                     ready.complete(Unit)
                     val settings = settingsStore.current()
                     // Fetch newly enabled lists immediately, and stale ones on start.
-                    val missing = targets(settings).any { !fileFor(it.id).isFile }
+                    val missing = targets(settings).any { !usableListFile(fileFor(it.id)) }
                     val failed = targets(settings).any { mutableStatus.value[it.id]?.error != null }
                     if (missing || failed || (first && settings.autoUpdateFilterLists)) scope.launch { update(force = false) }
                     first = false
@@ -138,6 +138,22 @@ class BlockerManager(
         return lines
     }
 
+    /**
+     * Whether [file] may stand in for its catalog list: present, list-sized,
+     * and not an HTML/error body. A present-but-unusable file (stub,
+     * truncation, captive-portal page) must never shadow the bundled list.
+     */
+    private fun usableListFile(file: File): Boolean {
+        if (!file.isFile) return false
+        if (countLines(file) < MIN_LIST_LINES) return false
+        val head = runCatching {
+            file.bufferedReader().use { reader ->
+                generateSequence { reader.readLine() }.firstOrNull { it.isNotBlank() }.orEmpty()
+            }
+        }.getOrDefault("")
+        return !head.trimStart().startsWith("<")
+    }
+
     private suspend fun compile(selection: Selection) = compileLock.withLock {
         withContext(Dispatchers.Default) {
             val sources = mutableListOf<FilterSource>()
@@ -145,7 +161,7 @@ class BlockerManager(
             FilterListCatalog.lists.filter { it.url != null && it.id in selection.enabled }.forEach { info ->
                 val file = fileFor(info.id)
                 when {
-                    file.isFile -> sources += FilterSource(info.id, info.category, lines(file))
+                    usableListFile(file) -> sources += FilterSource(info.id, info.category, lines(file))
                     // Batch 3: the publishers' lists ship in the APK, so a
                     // fresh install / upgrade is protected before the first
                     // download lands. A downloaded file replaces the bundle.
@@ -155,7 +171,7 @@ class BlockerManager(
             val built = FilterEngine.build(sources)
             mutableEngine.value = built
             mutableStatus.update { current ->
-                current + built.statsBySource.filterKeys { fileFor(it).isFile || bundledLines(it) != null }.mapValues { (id, stats) ->
+                current + built.statsBySource.filterKeys { usableListFile(fileFor(it)) || bundledLines(it) != null }.mapValues { (id, stats) ->
                     (current[id] ?: ListStatus()).copy(ruleCount = stats.network + stats.cosmetic, skippedCount = stats.unsupported)
                 }
             }
@@ -173,8 +189,10 @@ class BlockerManager(
                 val previous = mutableStatus.value[target.id]
                 val file = fileFor(target.id)
                 val fresh = previous != null && System.currentTimeMillis() - previous.updatedAt < MAX_AGE_MS
-                if (!force && fresh && file.isFile) continue
-                val result = downloadList(target, file, previous?.validator.takeIf { file.isFile })
+                if (!force && fresh && usableListFile(file)) continue
+                // A validator only earns a 304 when the file it describes is
+                // still usable; a poisoned file must re-download in full.
+                val result = downloadList(target, file, previous?.validator.takeIf { usableListFile(file) })
                 val now = System.currentTimeMillis()
                 mutableStatus.update { current ->
                     val entry = current[target.id] ?: ListStatus()
@@ -325,8 +343,16 @@ class BlockerManager(
     companion object {
         private const val TOO_LARGE_MESSAGE = "The list is too large"
 
-        /** A replaced file must look like a list, not a stub or a truncated fetch. */
-        internal const val MIN_LIST_LINES = 10
+        /**
+         * A replaced file must look like a list, not a stub or a truncated
+         * fetch. EVO4-10: this floor was 10, so a first download returning
+         * any short error body became "the list", shadowed the bundled
+         * EasyList (compile prefers a present file), and stayed fresh via
+         * its ETag — the ~5% real-world blocking users measured while
+         * synthetic probes (which feed the engine real lists) passed.
+         * Every catalog list is thousands of lines; below this is not a list.
+         */
+        internal const val MIN_LIST_LINES = 1_000
 
         /**
          * Whether a download may replace the known-good file: at least

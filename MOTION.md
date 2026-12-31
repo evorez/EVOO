@@ -98,9 +98,12 @@ modifier" is not evidence.
   touch targets, contrast pairing (applied inside EVO's glass identity,
   not as generic Material components).
 - rock3r/android-ux-skills: referenced URL returns 404 (verified
-  2026-12-31); its responsibilities are covered by the repo-internal
-  motion skills (`motion-principles`, `compose-motion`, `gestures`,
-  `animation-vocabulary`) routed by `.agents/skills/skills_run.py`.
+  2026-12-31, re-confirmed on recovery). Replaced locally by
+  `.agents/skills/android-ux-motion/SKILL.md`, grounded in the official
+  Android Compose animation documentation (spring velocity continuity,
+  Animatable, VelocityTracker/decay gesture patterns) and the verified
+  chrisbanes compose-animations skill above; integrated into the master
+  pipeline via `evorez-ui-motion`.
 - Internal: `.agents/skills/evorez-ui-motion/SKILL.md` (master skill),
   `auditing-compose-performance`, `debugging-recompositions`,
   `testing-compose-in-release-mode`.

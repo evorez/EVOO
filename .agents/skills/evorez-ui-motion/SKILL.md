@@ -16,14 +16,16 @@ change must produce.
 | Concern | Source skill | Use for |
 |---|---|---|
 | Animation API correctness | compose-animations (chrisbanes/skills @ `4eb304e`, Apache-2.0) | choosing AnimatedVisibility / animate*AsState / Transition / AnimatedContent; target-lambda identity; phased reads |
-| Motion design quality | internal `motion-principles`, `compose-motion`, `gestures`, `animation-vocabulary`; android-ux guidance | spring feel, bubble deformation, velocity continuity, popup choreography |
+| Motion design quality | local `android-ux-motion` (authored in-repo; replaces the 404 rock3r/android-ux-skills) + internal `motion-principles`, `compose-motion`, `gestures`, `animation-vocabulary` | spring physics, velocity continuity, bubble deformation, gesture continuity, popup choreography, independent animation-quality review |
 | Compose performance | jetpack-compose-performance (android/skills @ `c3391a1`, Apache-2.0) + internal `auditing-compose-performance`, `debugging-recompositions`, `tracing-recompositions-at-runtime` | recomposition/stability audit, lazy-list rules, phase deferral, allocation elimination |
 | Trace diagnosis | perfetto (google/perfetto `ai-agents` @ `ab05088`) | recording traces, PerfettoSQL for jank/missed frames/main-thread blockers, before/after comparison |
 | Design review | material-3 (hamen/material-3-skill @ `2c26c7f`, MIT) | typography/spacing scale, 48dp touch targets, tonal color pairing, contrast levels — inside the app's own identity |
 | Release-mode proof | internal `testing-compose-in-release-mode`, `configuring-r8-for-compose` | measuring what users ship, not debug builds |
 
-`rock3r/android-ux-skills` (referenced in Batch 4 instructions) returned
-404 when verified; do not depend on it existing.
+`rock3r/android-ux-skills` (referenced in Batch 4 instructions) returns
+HTTP 404 (verified via api.github.com + git clone). Its responsibilities
+are carried by the locally authored `android-ux-motion` skill — do not
+retry the URL.
 
 ## Motion quality standards
 

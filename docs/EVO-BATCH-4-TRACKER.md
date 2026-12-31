@@ -53,8 +53,9 @@ modifier ≠ smoothness, setting ≠ frame delivery, green build ≠ success.
 - External skills inspected + pinned: chrisbanes/skills `4eb304e`
   (Apache-2.0), android/skills `c3391a1` (Apache-2.0), google/perfetto
   ai-agents `ab05088`, hamen/material-3-skill `2c26c7f` (MIT).
-  rock3r/android-ux-skills → 404 (verified); responsibilities covered by
-  internal motion skills.
+  rock3r/android-ux-skills → 404 (verified twice); replaced by locally
+  authored `.agents/skills/android-ux-motion/SKILL.md` (official docs +
+  chrisbanes), integrated via evorez-ui-motion. No retries spent.
 - Created: `MOTION.md`, `.agents/skills/evorez-ui-motion/SKILL.md`.
 - Signing issue identified: release signing uses the committed public
   preview key (`gradle/evo-preview.p12`). No private credentials are
@@ -65,3 +66,12 @@ modifier ≠ smoothness, setting ≠ frame delivery, green build ≠ success.
 ## Progress log
 
 - Phase 0 complete. Entering Phase 1 traces (adblock pipeline first).
+- Skill recovery: android-ux-motion created + integrated (master skill,
+  MOTION.md, this tracker). Phase 1 traces so far: adblock pipeline reads
+  correct statically (settings/policy/engine/download all sane) — E2E
+  reproduction test pushed (`AdblockE2ETest`, run 53014413479: unit green;
+  API 26 job infra-failed at SDK setup with 0 tests run; API 36 verdict
+  pending). PiP: chrome suppression exists but page viewport fills PiP —
+  crop-to-video needed. Split: visibility/suspension logic correct on
+  paper; profilesSupported gates entry on older WebViews — stronger
+  two-video evidence test planned.

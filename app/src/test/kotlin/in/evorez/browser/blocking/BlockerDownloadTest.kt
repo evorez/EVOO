@@ -42,9 +42,14 @@ class BlockerDownloadTest {
     }
 
     @Test
-    fun firstDownloadHasNoPreviousToCompareAgainst() {
-        assertTrue(BlockerManager.acceptDownload(newLines = 500, previousLines = 0))
-        assertTrue(BlockerManager.acceptDownload(newLines = 12, previousLines = 90))
+    fun firstDownloadMustStillLookLikeAFullList() {
+        // EVO4-10: a first download used to be accepted at 10 lines, so a
+        // stub/error body became "the list" and shadowed the bundled
+        // EasyList indefinitely. No previous version to compare against
+        // does not lower the plausibility floor.
+        assertFalse(BlockerManager.acceptDownload(newLines = 500, previousLines = 0))
+        assertFalse(BlockerManager.acceptDownload(newLines = 12, previousLines = 90))
+        assertTrue(BlockerManager.acceptDownload(newLines = 5_000, previousLines = 0))
     }
 
     @Test
