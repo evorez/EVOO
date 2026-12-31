@@ -65,17 +65,24 @@ fun PromptHost() {
 @Composable
 private fun SavePasswordQuestion(prompt: Prompt.SavePassword) {
     val vm = app.vm
-    val activity = app.activity
+    var showUnlock by remember { mutableStateOf(false) }
+    // EVO4-18: saving goes through the shared unlock prompt (PIN or system
+    // authentication) — the vault must be unlocked before anything is kept.
+    if (showUnlock) {
+        PasswordUnlockPrompt(
+            title = "Unlock passwords",
+            onDismiss = { showUnlock = false },
+            onUnlocked = {
+                showUnlock = false
+                vm.answerSavePassword(prompt, save = true, neverForHost = false)
+            },
+        )
+    }
     EvoDialog(
         title = "Save password?",
         onDismiss = { vm.answerSavePassword(prompt, save = false, neverForHost = false) },
         confirmText = "Save",
-        onConfirm = {
-            authenticate(activity, "Unlock passwords") {
-                vm.passwords.unlock()
-                vm.answerSavePassword(prompt, save = true, neverForHost = false)
-            }
-        },
+        onConfirm = { showUnlock = true },
         dismissText = "Not now",
     ) {
         Text(

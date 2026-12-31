@@ -58,6 +58,7 @@ import `in`.evorez.browser.model.ThemeId
 import `in`.evorez.browser.model.UserAgentProfile
 import `in`.evorez.browser.model.hostOf
 import `in`.evorez.browser.passwords.PasswordScripts
+import `in`.evorez.browser.passwords.PasswordGate
 import `in`.evorez.browser.passwords.PasswordVault
 import `in`.evorez.browser.navigation.ExternalSchemes
 import `in`.evorez.browser.navigation.NEW_TAB_URL
@@ -142,6 +143,9 @@ class BrowserViewModel @Inject constructor(
 
     /** EVO2-18: saved logins, encrypted on-device; unlocked behind a system prompt. */
     val passwords: PasswordVault = PasswordVault(application)
+
+    /** EVO4-18: the 4-digit PIN gate over the vault (never holds credentials). */
+    val passwordGate: PasswordGate = PasswordGate(application)
 
     /** The session whose page showed a password field and may be offered a fill. */
     var passwordOffer by mutableStateOf<EngineSession?>(null)
@@ -1585,13 +1589,19 @@ class BrowserViewModel @Inject constructor(
         when {
             neverForHost -> passwords.neverAsk(prompt.host)
             save -> {
-                // The prompt's confirm authenticates before calling this; a
-                // still-locked vault means the prompt was dismissed, so skip.
-                if (!passwords.unlocked) return
-                if (!passwords.contains(prompt.host, prompt.username, prompt.password) &&
-                    passwords.add(prompt.host, prompt.username, prompt.password)
-                ) {
-                    message = UiMessage("Password saved for ${prompt.host}")
+                // The prompt's confirm authenticates before calling this.
+                // If the vault is somehow still locked (or the write fails),
+                // say so — a silent drop reads exactly like "EVO lost my
+                // password" (EVO4-18).
+                if (!passwords.unlocked) {
+                    message = UiMessage("Password not saved — passwords are locked")
+                    return
+                }
+                if (passwords.contains(prompt.host, prompt.username, prompt.password)) return
+                message = if (passwords.add(prompt.host, prompt.username, prompt.password)) {
+                    UiMessage("Password saved for ${prompt.host}")
+                } else {
+                    UiMessage("Couldn't save the password for ${prompt.host}")
                 }
             }
         }
@@ -1600,7 +1610,10 @@ class BrowserViewModel @Inject constructor(
 
     /** Fills one saved login into the session's password field. Vault must be unlocked. */
     fun fillPassword(session: EngineSession, entry: `in`.evorez.browser.passwords.PasswordEntry) {
-        if (!passwords.unlocked) return
+        if (!passwords.unlocked) {
+            message = UiMessage("Unlock passwords to fill this login")
+            return
+        }
         session.evaluate(PasswordScripts.fill(entry.username, entry.password))
     }
 

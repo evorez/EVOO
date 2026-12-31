@@ -1164,18 +1164,23 @@ private fun PasswordPickerDialog(
     onFill: (`in`.evorez.browser.passwords.PasswordEntry) -> Unit,
 ) {
     val vm = app.vm
-    val activity = app.activity
     val unlocked = vm.passwords.unlocked
+    var showUnlock by remember { mutableStateOf(false) }
     val entries = androidx.compose.runtime.remember(unlocked, host) {
         if (unlocked && host != null) vm.passwords.findForHost(host) else emptyList()
+    }
+    // EVO4-18: PIN or system authentication, same prompt as everywhere else.
+    if (showUnlock) {
+        `in`.evorez.browser.ui.PasswordUnlockPrompt(
+            onDismiss = { showUnlock = false },
+            onUnlocked = { showUnlock = false },
+        )
     }
     EvoDialog(
         title = "Fill password",
         onDismiss = onDismiss,
         confirmText = if (unlocked) null else "Unlock",
-        onConfirm = {
-            `in`.evorez.browser.ui.authenticate(activity, "Unlock passwords") { vm.passwords.unlock() }
-        },
+        onConfirm = { showUnlock = true },
         dismissText = "Close",
     ) {
         when {

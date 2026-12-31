@@ -361,7 +361,7 @@ private fun FullscreenView() {
 @Composable
 private fun LockScreen(title: String, action: String, onCancel: (() -> Unit)? = null, onUnlocked: () -> Unit) {
     val activity = app.activity
-    val unlock = { authenticate(activity, title, onUnlocked) }
+    val unlock = { authenticate(activity, title, onSuccess = onUnlocked) }
     LaunchedEffect(Unit) { unlock() }
     Column(
         Modifier.fillMaxSize().background(Evo.colors.background).padding(32.dp),

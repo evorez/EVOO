@@ -22,7 +22,12 @@ private val authenticators: Int
 fun canAuthenticate(activity: FragmentActivity): Boolean =
     activity.getSystemService(KeyguardManager::class.java)?.isDeviceSecure != false
 
-fun authenticate(activity: FragmentActivity, title: String, onSuccess: () -> Unit) {
+fun authenticate(
+    activity: FragmentActivity,
+    title: String,
+    onCancel: () -> Unit = {},
+    onSuccess: () -> Unit,
+) {
     if (!canAuthenticate(activity)) {
         // Without any screen lock there is nothing to check against; don't lock the user out.
         onSuccess()
@@ -33,6 +38,10 @@ fun authenticate(activity: FragmentActivity, title: String, onSuccess: () -> Uni
         ContextCompat.getMainExecutor(activity),
         object : BiometricPrompt.AuthenticationCallback() {
             override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) = onSuccess()
+
+            // Terminal states (user cancels, backs out, too many attempts):
+            // the prompt goes away, so callers must not spin waiting.
+            override fun onAuthenticationError(errorCode: Int, errString: CharSequence) = onCancel()
         },
     )
     val info = BiometricPrompt.PromptInfo.Builder()
