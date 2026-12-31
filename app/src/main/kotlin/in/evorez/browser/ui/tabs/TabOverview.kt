@@ -127,7 +127,6 @@ import kotlin.math.sign
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
-import androidx.compose.ui.input.pointer.changedToUpOrCanceledIgnoreConsumed
 import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.rememberUpdatedState
@@ -344,7 +343,7 @@ private fun Modifier.tabDragOrder(
                                 }
                                 finished = true
                             }
-                            change.changedToUpOrCanceledIgnoreConsumed() -> {
+                            !change.pressed -> { // canceled (clean up handled above)
                                 if (longPressed) {
                                     holder.draggedId = null
                                     holder.totalDrag = Offset.Zero
@@ -470,7 +469,7 @@ private fun Modifier.groupDragOrder(
                                 }
                                 finished = true
                             }
-                            change.changedToUpOrCanceledIgnoreConsumed() -> {
+                            !change.pressed -> { // canceled (clean up handled above)
                                 if (longPressed) {
                                     holder.draggedGroupId = null
                                     holder.groupTotalDrag = Offset.Zero

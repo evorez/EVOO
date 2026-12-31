@@ -209,6 +209,21 @@ internal fun PasswordSettings(settings: BrowserSettings, update: Update) {
         "Add password", glyph = Glyphs.Plus, tile = Tiles.Blue, opensPage = false,
         onClick = { showAdd = true },
     )
+    if (showAdd) {
+        PasswordEditDialog(
+            title = "Add password", host = "", username = "", password = "",
+            onDismiss = { showAdd = false },
+            onSave = { h, u, p ->
+                showAdd = false
+                if (vault.add(h, u, p)) {
+                    tick++
+                    vm.message = UiMessage("Password saved for $h")
+                } else {
+                    vm.message = UiMessage("Couldn't save — passwords locked")
+                }
+            },
+        )
+    }
     if (entries.isEmpty()) {
         Note("No saved passwords yet. When you sign in somewhere new, EVO will ask whether to save it.")
         return
@@ -254,21 +269,6 @@ internal fun PasswordSettings(settings: BrowserSettings, update: Update) {
                     { pendingDelete = entry },
                     tint = Evo.colors.danger,
                 )
-            },
-        )
-    }
-    if (showAdd) {
-        PasswordEditDialog(
-            title = "Add password", host = "", username = "", password = "",
-            onDismiss = { showAdd = false },
-            onSave = { h, u, p ->
-                showAdd = false
-                if (vault.add(h, u, p)) {
-                    tick++
-                    vm.message = UiMessage("Password saved for $h")
-                } else {
-                    vm.message = UiMessage("Couldn't save — passwords locked")
-                }
             },
         )
     }
