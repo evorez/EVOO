@@ -21,6 +21,7 @@ import android.view.Display
 import android.view.View
 import android.view.ViewGroup
 import android.view.Window
+import android.view.WindowManager
 import android.webkit.GeolocationPermissions
 import android.webkit.HttpAuthHandler
 import android.webkit.JsPromptResult
@@ -438,7 +439,14 @@ internal class WebViewSession(
             restorePreferredDisplayMode()
             return
         }
-        val display = webView.context.display ?: return
+        // Context.getDisplay() is API 30+; below that the default display
+        // comes from the WindowManager (deprecated there, still correct).
+        @Suppress("DEPRECATION")
+        val display = if (Build.VERSION.SDK_INT >= 30) {
+            webView.context.display
+        } else {
+            (webView.context.getSystemService(Context.WINDOW_SERVICE) as? WindowManager)?.defaultDisplay
+        } ?: return
         val best = display.supportedModes
             .filter { it.physicalWidth == display.mode.physicalWidth && it.physicalHeight == display.mode.physicalHeight }
             .maxByOrNull { it.refreshRate.takeIf { fps -> fps <= targetFps + 0.5f } ?: Float.MIN_VALUE }

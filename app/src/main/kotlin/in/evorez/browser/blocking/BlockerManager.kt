@@ -149,7 +149,7 @@ class BlockerManager(
                     // Batch 3: the publishers' lists ship in the APK, so a
                     // fresh install / upgrade is protected before the first
                     // download lands. A downloaded file replaces the bundle.
-                    else -> bundledLines(info.id)?.let { sources += FilterSource(info.id, info.category, it) }
+                    else -> bundledLines(info.id)?.let { sources += FilterSource(info.id, info.category, it.asSequence()) }
                 }
             }
             val built = FilterEngine.build(sources)
