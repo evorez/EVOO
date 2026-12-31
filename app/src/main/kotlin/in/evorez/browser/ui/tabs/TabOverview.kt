@@ -1432,27 +1432,25 @@ private fun TabActions(state: TabsState, id: String, onDismiss: () -> Unit) {
             ListRow("Add to new group", glyph = Glyphs.Grid, onClick = { naming = true })
             if (tab.groupId != null) ListRow("Remove from group", glyph = Glyphs.Close, onClick = { run { vm.setGroup(id, null) } })
         }
-        run {
-            // EVO4-14: split entries are not profile-gated (VM refuses only
-            // private/named panes on WebViews without profile support).
-            val split = vm.splitState
-            val inPane = split?.paneOf(id)
-            if (split == null && !tab.isPrivate) {
-                ListRow("Open in split view", glyph = Glyphs.SplitSide, onClick = {
-                    run {
-                        vm.enterSplit(id, vm.splitPrefersSideBySide())
-                        scope.nav.back()
-                    }
-                })
-            }
-            if (split != null && inPane != null) {
-                ListRow("Send to other pane", glyph = Glyphs.SwapPanes, onClick = {
-                    run {
-                        vm.swapPanes()
-                        scope.nav.back()
-                    }
-                })
-            }
+        // EVO4-14: split entries are not profile-gated (VM refuses only
+        // private/named panes on WebViews without profile support).
+        val split = vm.splitState
+        val inPane = split?.paneOf(id)
+        if (split == null && !tab.isPrivate) {
+            ListRow("Open in split view", glyph = Glyphs.SplitSide, onClick = {
+                run {
+                    vm.enterSplit(id, vm.splitPrefersSideBySide())
+                    scope.nav.back()
+                }
+            })
+        }
+        if (split != null && inPane != null) {
+            ListRow("Send to other pane", glyph = Glyphs.SwapPanes, onClick = {
+                run {
+                    vm.swapPanes()
+                    scope.nav.back()
+                }
+            })
         }
         if (!tab.isPrivate && vm.profilesSupported) {
             // EVO2-30: one row per other profile, both directions. Duplicate
