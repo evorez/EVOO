@@ -167,7 +167,13 @@ class MainActivity : FragmentActivity(), ActivityBridge {
         val pipMedia = viewModel.fullscreen?.session?.state?.value?.media
             ?: viewModel.session.value?.state?.value?.media
         val pipEligible = container.settings.autoPictureInPicture && pipMedia != null && pipMedia.isVideo && pipMedia.playing
-        val background = playing && !isFinishing && (isInPictureInPictureMode || container.settings.backgroundPlayback || pipEligible)
+        // Repair (Batch 2 device testing): pipEligible must not be gated on
+        // MediaCenter's `current`, which can lag or miss the playing video
+        // (muted/unpublished states) — when it missed, onStop(false) sent
+        // pause + WebView.onPause to the very video sliding into PiP, which
+        // is the mobile-UA YouTube auto-pause.
+        val background = !isFinishing && pipEligible ||
+            playing && !isFinishing && (isInPictureInPictureMode || container.settings.backgroundPlayback)
         // EVO2-18: saved passwords re-lock whenever EVO goes to the background.
         viewModel.lockPasswords()
         viewModel.onStop(background)

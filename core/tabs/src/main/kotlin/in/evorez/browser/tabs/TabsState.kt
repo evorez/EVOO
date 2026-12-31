@@ -16,6 +16,13 @@ data class Tab(
     val desktopMode: Boolean = false,
     /** Owning profile's id; empty for the built-in profile. Private tabs ignore it. */
     val profileId: String = "",
+    /**
+     * Opened by another app (link or Custom Tab): Back at the root of this
+     * tab's history closes it and returns to the caller in one step.
+     * Persisted with the tab (repair: as a session-only map it was lost on
+     * process recreation, and Back wandered into EVO's own tabs instead).
+     */
+    val fromOutside: Boolean = false,
 )
 
 @Serializable

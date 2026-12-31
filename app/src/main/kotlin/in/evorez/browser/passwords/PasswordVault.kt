@@ -120,6 +120,30 @@ class PasswordVault(context: Context) {
         return save(cache)
     }
 
+    /** The unlocked entries as a plain-text CSV file (Chrome's shape). Null while locked. */
+    @Synchronized
+    fun exportCsv(): String? {
+        if (autoLocked()) lock()
+        val cache = entriesCache?.toList() ?: return null
+        return PasswordCsv.toCsv(cache)
+    }
+
+    /**
+     * Adds the logins found in a passwords CSV file (see [PasswordCsv]).
+     * Returns how many were saved; duplicates replace by host + username.
+     * Only works while unlocked; the UI unlocks first.
+     */
+    @Synchronized
+    fun importCsv(text: String): Int {
+        if (autoLocked()) lock()
+        if (entriesCache == null) return 0
+        var saved = 0
+        for (entry in PasswordCsv.parse(text)) {
+            if (add(entry.host, entry.username, entry.password)) saved++
+        }
+        return saved
+    }
+
     @Synchronized
     fun delete(host: String, username: String): Boolean {
         if (autoLocked()) lock()

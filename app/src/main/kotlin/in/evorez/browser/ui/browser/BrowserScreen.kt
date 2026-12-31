@@ -253,7 +253,9 @@ fun BrowserScreen() {
         rainbowProgress = settings.customAccent != null,
         downloadFraction = orbitFraction,
         downloadFailed = orbitFailed,
-        pipVideo = page.media.takeIf { it.isVideo && it.width > 0 && it.height > 0 }?.let { it.width to it.height },
+        // Show the button for any video: some portrait players report 0x0
+        // until fullscreen, which used to hide it exactly where it is needed.
+        pipVideo = page.media.takeIf { it.isVideo }?.let { it.width to it.height },
         // EVO2-18: offer filling only on a probed login page outside private tabs.
         passwordField = settings.passwordManagerEnabled && !tabs.privateMode &&
             session != null && vm.passwordOffer === session,
@@ -333,7 +335,8 @@ fun BrowserScreen() {
         closeTab = { vm.closeTab(it) },
         pip = {
             val media = vm.fullscreen?.session?.state?.value?.media ?: vm.session.value?.state?.value?.media
-            if (media != null && media.width > 0 && media.height > 0) {
+            if (media != null) {
+                // 0x0 falls back to a 16:9 PiP window inside enterPip's params.
                 scope.activity.enterPip(media.width, media.height)
             }
         },
@@ -344,7 +347,7 @@ fun BrowserScreen() {
     // Back walks the tab's history, then returns to the opener; at the root it leaves the app.
     // In split view, once the active pane has no history left, Back ends the split.
     val handlesBack = vm.canGoBackInTab || error != null || inSplit ||
-        (tab != null && (vm.fromOutside[tab.id] == true || tab.openerId != null))
+        (tab != null && (tab.fromOutside || tab.openerId != null))
     BackHandler(handlesBack) {
         when {
             vm.canGoBackInTab || error != null -> if (!vm.goBack()) scope.activity.moveTaskToBack(true)

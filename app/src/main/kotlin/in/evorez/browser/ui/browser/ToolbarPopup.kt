@@ -40,6 +40,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -49,6 +50,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -124,6 +126,14 @@ fun ToolbarPopup(
     val popupOn = settings.evoPopup
     var shown by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { shown = true }
+    // Repair (EVO2 popup growth): the panel grows from the row that was
+    // tapped, not a fixed corner. Row centres are recorded as fractions of
+    // the panel height (plain holders — no recomposition from layout), and
+    // a tap copies its row's fraction into the transform origin / size
+    // alignment before the sub-panel swaps in.
+    var anchorFraction by remember { mutableFloatStateOf(if (fromTop) 0f else 1f) }
+    val panelBounds = remember { floatArrayOf(0f, 1f) } // top, height (window coords)
+    val rowAnchors = remember { HashMap<String, Float>() }
 
     BackHandler { if (panel != null) panel = null else onDismiss() }
     fun open(screen: Screen) {
@@ -162,7 +172,18 @@ fun ToolbarPopup(
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .clickable(enabled = enabled, role = Role.Button, onClickLabel = label) { onClick() }
+                    .onGloballyPositioned { coords ->
+                        val bounds = coords.boundsInWindow()
+                        val height = panelBounds[1]
+                        if (height > 0f) {
+                            rowAnchors[label] = (((bounds.top + bounds.bottom) / 2f - panelBounds[0]) / height)
+                                .coerceIn(0f, 1f)
+                        }
+                    }
+                    .clickable(enabled = enabled, role = Role.Button, onClickLabel = label) {
+                        anchorFraction = rowAnchors[label] ?: anchorFraction
+                        onClick()
+                    }
                     // Merged into the clickable node (which merges its descendants'
                     // text already); only the spoken name needs saying out loud here.
                     .semantics(mergeDescendants = true) { contentDescription = description }
@@ -209,7 +230,7 @@ fun ToolbarPopup(
     val dnsName = chosenDns?.name ?: "System default"
 
     val motion = Evo.motion
-    val origin = if (fromTop) TransformOrigin(1f, 0f) else TransformOrigin(1f, 1f)
+    val origin = TransformOrigin(1f, anchorFraction)
     Box(Modifier.fillMaxSize()) {
         Box(
             Modifier
@@ -222,6 +243,11 @@ fun ToolbarPopup(
             enter = scaleIn(motion.spatial(0.001f), transformOrigin = origin) + fadeIn(motion.effects()),
             exit = scaleOut(motion.spatial(0.001f), transformOrigin = origin) + fadeOut(motion.effects()),
             modifier = Modifier
+                .onGloballyPositioned { coords ->
+                    val bounds = coords.boundsInWindow()
+                    panelBounds[0] = bounds.top
+                    panelBounds[1] = bounds.height
+                }
                 .then(if (fromTop) Modifier.align(Alignment.TopEnd) else Modifier.align(Alignment.BottomEnd))
                 .padding(end = 12.dp, top = if (fromTop) topOffset else 0.dp, bottom = if (fromTop) 0.dp else bottomOffset),
         ) {
@@ -234,7 +260,10 @@ fun ToolbarPopup(
                 Column(
                     Modifier
                         .heightIn(max = 600.dp)
-                        .animateContentSize(motion.size())
+                        .animateContentSize(
+                            motion.size(),
+                            alignment = if (anchorFraction < 0.5f) Alignment.TopEnd else Alignment.BottomEnd,
+                        )
                         .verticalScroll(rememberScrollState())
                         .padding(vertical = 6.dp),
                 ) {

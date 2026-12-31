@@ -290,6 +290,9 @@ object TabReducer {
     fun setDesktopMode(state: TabsState, id: String, desktop: Boolean): TabsState =
         state.copy(tabs = state.tabs.map { if (it.id == id) it.copy(desktopMode = desktop) else it })
 
+    fun setFromOutside(state: TabsState, id: String, fromOutside: Boolean): TabsState =
+        state.copy(tabs = state.tabs.map { if (it.id == id) it.copy(fromOutside = fromOutside) else it })
+
     /**
      * Enforces the configured tab limit by closing the least recently used unpinned,
      * unselected tabs of the same mode. Closed tabs remain in "recently closed".

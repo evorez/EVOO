@@ -323,9 +323,6 @@ class BrowserViewModel @Inject constructor(
     /** Tabs whose first page was entered from the new-tab page, so Back returns there. */
     val fromHome = mutableStateMapOf<String, Boolean>()
 
-    /** Tabs opened by another app; Back on their first page returns to that app. */
-    val fromOutside = mutableStateMapOf<String, Boolean>()
-
     private val httpsFallbacks = HashMap<String, String>()
     private val httpAllowedHosts = HashSet<String>()
     private val popupOpeners = HashMap<EngineSession, String>()
@@ -537,7 +534,7 @@ class BrowserViewModel @Inject constructor(
         } else {
             newTab(url, private = false)
         }
-        if (id != null) fromOutside[id] = true
+        if (id != null) mutableTabs.update { TabReducer.setFromOutside(it, id, true) }
     }
 
     /** Saves the tab list once it has been restored, unless tabs aren't to be kept. */
@@ -1351,7 +1348,14 @@ class BrowserViewModel @Inject constructor(
             // A state save that fails loses only the saved scroll/form state,
             // never the tab operations (close, move) driving through here.
             if (tab != null) runCatching { session.saveState() }
-                .getOrNull()?.let { savedStates[tabId] = tab.url to it }
+                .getOrNull()?.let { saved ->
+                    savedStates[tabId] = tab.url to saved
+                    // Repair (Batch 2 device testing): the in-memory copy died
+                    // with the process, so suspended tabs reopened with a
+                    // full reload. Persist like onStop does — never for
+                    // private tabs, whose state must not touch disk.
+                    if (!tab.isPrivate) files.saveState(tabId, tab.url, saved)
+                }
         }
         invalidateWalletSession(session)
         forget(session)
@@ -1697,7 +1701,7 @@ class BrowserViewModel @Inject constructor(
             sessionCanGoBack = current?.state?.value?.canGoBack == true,
             fromHome = fromHome[tab.id] == true,
             currentIsNewTab = UrlDisplay.isNewTab(tab.url),
-            fromOutside = fromOutside[tab.id] == true,
+            fromOutside = tab.fromOutside,
             hasOpener = opener != null,
         )) {
             BackAction.RevealPrevious -> true
