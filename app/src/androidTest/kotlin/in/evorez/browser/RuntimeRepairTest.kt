@@ -4,7 +4,10 @@ import android.content.pm.PackageManager
 import android.os.SystemClock
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onNode
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performClick
 import `in`.evorez.browser.engine.EngineSession
 import java.util.concurrent.CountDownLatch
@@ -72,7 +75,7 @@ class RuntimeRepairTest : BrowserTest() {
             activity.packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE),
         )
         load("/video", "Video")
-        ui { vm.session.value?.evaluate("document.getElementById('clip').play()") }
+        ui { vm.session.value?.evaluate("var v=document.getElementById('clip');v.muted=true;v.play();") }
         poll("the inline video to report playing") { vm.session.value?.state?.value?.media?.playing == true }
         assertTrue("must be portrait/non-fullscreen for this test", vm.fullscreen == null)
         poll("the address-bar PiP button") {
@@ -98,6 +101,7 @@ class RuntimeRepairTest : BrowserTest() {
         openNewTab()
         load("/counter", "Counter")
         val secondTab = vm.tabs.value.selectedId!!
+        ui { vm.select(firstTab) }
         ui { vm.enterSplit(secondTab, preferSideBySide = false) }
         waitForSplitShowing()
         poll("both pane sessions to exist") {
@@ -131,7 +135,7 @@ class RuntimeRepairTest : BrowserTest() {
         }
         load("/home", "EVO test home")
         openMenu()
-        compose.onNodeWithText("Lite Mode").performClick()
+        compose.onNode(hasText("Lite Mode") and hasClickAction()).performScrollTo().performClick()
         poll("lite mode to turn on") { container.settings.liteMode }
         assertTrue(container.settings.liteMode)
         assertTrue("Lite Mode changed High Contrast", !container.settings.highContrast)
