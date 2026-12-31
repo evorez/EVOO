@@ -72,12 +72,26 @@ fun rememberBackdrop(): Backdrop {
     return remember(layer) { Backdrop(layer.apply { compositingStrategy = CompositingStrategy.Offscreen }) }
 }
 
+/**
+ * Set by the theme each frame: true only while the resolved glass actually
+ * processes backdrops (blur/saturation/refraction active). Lite Mode turns
+ * it false, and [backdropSource] then records nothing at all.
+ */
+object GlassBackdropRuntime {
+    @Volatile
+    var needed: Boolean = true
+}
+
 fun Modifier.backdropSource(backdrop: Backdrop): Modifier = this
     .onGloballyPositioned { backdrop.origin = it.positionInRoot() }
     .drawWithContent {
         // Keep the normal display path for platform views such as WebView. Drawing the
         // captured layer as the page itself can flicker on hardware-composited surfaces.
-        backdrop.layer.record { this@drawWithContent.drawContent() }
+        // Recording is a second full draw of the content: skipped entirely
+        // when no glass surface will sample it (Lite Mode included).
+        if (GlassBackdropRuntime.needed) {
+            backdrop.layer.record { this@drawWithContent.drawContent() }
+        }
         drawContent()
     }
 

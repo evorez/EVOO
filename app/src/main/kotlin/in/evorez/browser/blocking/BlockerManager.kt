@@ -55,7 +55,7 @@ data class ListStatus(
  * lists from their publishers.
  */
 class BlockerManager(
-    context: Context,
+    private val context: Context,
     private val settingsStore: SettingsStore,
     private val scope: CoroutineScope,
     private val open: (URL) -> HttpURLConnection,
@@ -125,18 +125,37 @@ class BlockerManager(
 
     private fun lines(file: File): Sequence<String> = sequence { file.bufferedReader().use { reader -> yieldAll(reader.lineSequence()) } }
 
+    /** Bundled publisher lists, read once (compile runs under [compileLock]). */
+    private val bundledCache = HashMap<String, List<String>?>()
+
+    /** The bundled publisher list shipped in the APK, or null when this build has none. */
+    private fun bundledLines(id: String): List<String>? {
+        if (bundledCache.containsKey(id)) return bundledCache[id]
+        val lines = runCatching {
+            context.assets.open("filters/$id.txt").bufferedReader().use { it.readLines() }
+        }.getOrNull()?.takeIf { it.isNotEmpty() }
+        bundledCache[id] = lines
+        return lines
+    }
+
     private suspend fun compile(selection: Selection) = compileLock.withLock {
         withContext(Dispatchers.Default) {
             val sources = mutableListOf<FilterSource>()
             if (FilterListCatalog.BASELINE in selection.enabled) sources += FilterListCatalog.bundledSources()
             FilterListCatalog.lists.filter { it.url != null && it.id in selection.enabled }.forEach { info ->
                 val file = fileFor(info.id)
-                if (file.isFile) sources += FilterSource(info.id, info.category, lines(file))
+                when {
+                    file.isFile -> sources += FilterSource(info.id, info.category, lines(file))
+                    // Batch 3: the publishers' lists ship in the APK, so a
+                    // fresh install / upgrade is protected before the first
+                    // download lands. A downloaded file replaces the bundle.
+                    else -> bundledLines(info.id)?.let { sources += FilterSource(info.id, info.category, it) }
+                }
             }
             val built = FilterEngine.build(sources)
             mutableEngine.value = built
             mutableStatus.update { current ->
-                current + built.statsBySource.filterKeys { fileFor(it).isFile }.mapValues { (id, stats) ->
+                current + built.statsBySource.filterKeys { fileFor(it).isFile || bundledLines(it) != null }.mapValues { (id, stats) ->
                     (current[id] ?: ListStatus()).copy(ruleCount = stats.network + stats.cosmetic, skippedCount = stats.unsupported)
                 }
             }

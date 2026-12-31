@@ -14,6 +14,7 @@ in the app under **Settings › About EVO**.
 | Kotlin standard library, kotlinx.coroutines, kotlinx.serialization | see catalog | Apache License 2.0 | Gradle dependencies |
 | ZXing core (QR codes) | see catalog | Apache License 2.0 | Gradle dependency |
 | Inter typeface | 4.1.1 (`InterVariable`, from npm `inter-ui`) | SIL Open Font License 1.1, © 2016-2018 The Inter Project Authors | `core/designsystem/src/main/res/font/inter_variable.ttf` (converted to TTF and subset to Latin, Greek, Cyrillic and symbols; no Reserved Font Name is declared) |
+| EasyList & EasyPrivacy filter lists | current publisher releases, bundled at build time from easylist.to / easylist-downloads.adblockplus.org, refreshed by download at runtime | CC BY-SA 3.0 | fetched by the `bundleFilterLists` Gradle task into generated assets `filters/easylist.txt`, `filters/easyprivacy.txt` |
 | Lucide icons | 1.95.0 (from npm `lucide-static`) | ISC, © Lucide Icons and Contributors; Feather-derived icons MIT, © 2013-present Cole Bemis | path data in `core/designsystem/.../EvoIcons.kt` |
 
 The full Apache License 2.0 text, ZXing's notice for the Barcode4J code it

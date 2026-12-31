@@ -292,7 +292,7 @@ private fun ThemeSection(settings: BrowserSettings, update: Update) {
     SwitchRow("High contrast", settings.highContrast, { on -> update { it.copy(highContrast = on) } })
     SwitchRow(
         "Lite Mode", settings.liteMode, { on -> update { it.copy(liteMode = on) } },
-        subtitle = "Solid surfaces with no blur or shadows \u2014 easier to read and lighter to run",
+        subtitle = "Opaque surfaces, no blur or processing \u2014 independent of High contrast",
     )
     // How web pages themselves are darkened belongs with the theme, not with page sizing.
     val darkening = app.container.engine.capabilities.algorithmicDarkening
@@ -523,6 +523,7 @@ internal fun AddressBarPreview(settings: BrowserSettings) {
         dark = colors.isDark,
         canBlur = Build.VERSION.SDK_INT >= 31,
         highContrast = settings.highContrast,
+        liteMode = settings.liteMode,
         batterySaver = settings.performance == PerformancePreset.BATTERY_SAVER,
         adaptiveTint = settings.adaptiveTint,
     )

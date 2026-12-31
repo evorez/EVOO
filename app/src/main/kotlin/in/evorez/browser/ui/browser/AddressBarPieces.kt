@@ -155,7 +155,11 @@ internal fun SiteSettingsButton(state: AddressBarState, actions: AddressBarActio
         contentAlignment = Alignment.Center,
     ) {
         if (fraction != null || state.downloadFailed) {
-            EvoOrbitRing(fraction = fraction, failed = state.downloadFailed, private = state.private)
+            // Batch 3: the progress ring hugs the logo's own circular boundary
+            // (just outside the emblem), not the whole button's outer edge.
+            Box(Modifier.size(metrics.button * 0.62f)) {
+                EvoOrbitRing(fraction = fraction, failed = state.downloadFailed, private = state.private)
+            }
         }
         Image(
             painterResource(R.drawable.evo_logo),

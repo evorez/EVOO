@@ -157,6 +157,11 @@ class TestServer : Closeable {
                 "<p><button id=\"play\" style=\"font-size:32px;padding:16px\" onclick=\"var v=document.getElementById('clip');v.play();" +
                 "(v.requestFullscreen||v.webkitRequestFullscreen).call(v)\">Play video</button></p>",
         )
+        "/counter" -> page(
+            "Counter",
+            "<div id=\"n\">0</div>" +
+                "<script>var n=0;setInterval(function(){n++;document.getElementById('n').textContent=n;},200);</script>",
+        )
         "/tone.wav" -> Reply(TONE, type = "audio/wav")
         "/favicon.ico" -> null
         else -> null

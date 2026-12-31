@@ -52,8 +52,15 @@ fun glassTintColor(tint: GlassTint, accent: Color, dark: Boolean): Color = when 
 
 /**
  * Resolves the settings for this theme and device. [canBlur] is false before Android 12,
- * where nothing behind the glass can be processed; battery saver and high contrast turn
- * processing off too.
+ * where nothing behind the glass can be processed.
+ *
+ * High Contrast and Lite Mode are independent (Batch 3): High Contrast is an
+ * accessibility look (solid body, stronger border, contrast-boosted palette
+ * handled by the caller); Lite Mode is a performance mode (no processing at
+ * all — no blur, refraction, saturation, specular, highlight lighting or
+ * shadows — and a fully opaque body). Either may be on without the other;
+ * both together simply combine. Turning Lite Mode off recomputes from the
+ * untouched saved glass settings, so customization is restored as-is.
  */
 fun glassStyle(
     glass: GlassSettings,
@@ -62,30 +69,34 @@ fun glassStyle(
     canBlur: Boolean,
     highContrast: Boolean = false,
     batterySaver: Boolean = false,
+    liteMode: Boolean = false,
     adaptiveTint: Boolean = true,
 ): GlassStyle {
-    val processes = canBlur && !highContrast && !batterySaver
+    val processes = canBlur && !highContrast && !liteMode && !batterySaver
     val blurs = glass.blur && processes
+    val solid = highContrast || liteMode
     var transparency = glass.transparency / 100f
     // Blur wanted but unavailable: keep sharp content behind from competing with text,
-    // while every step of the slider still shows.
-    if (glass.blur && !blurs) transparency *= 0.6f
-    if (highContrast) transparency = 0f
+    // while every step of the slider still shows. Solid modes skip the math entirely.
+    if (!solid && glass.blur && !blurs) transparency *= 0.6f
+    if (solid) transparency = 0f
     val border = if (highContrast) maxOf(glass.borderWidth, 10) else glass.borderWidth
     val shadow = glass.shadowStrength / 100f * if (dark) 1.2f else 0.45f
     return GlassStyle(
         fill = 1f - transparency,
         blur = if (blurs) glass.blurRadius.dp else 0.dp,
         tint = glassTintColor(glass.tint, accent, dark),
-        tintAlpha = if (highContrast) 0f else glass.tintStrength / 100f * 0.55f,
-        brightness = if (highContrast) 0f else glass.brightness / 100f,
+        tintAlpha = if (solid) 0f else glass.tintStrength / 100f * 0.55f,
+        brightness = if (solid) 0f else glass.brightness / 100f,
         saturation = if (processes) glass.saturation / 100f else 1f,
         refraction = if (processes) glass.refraction / 100f else 0f,
-        highlight = glass.edgeHighlight / 100f,
+        // Edge lighting is decorative: Lite Mode switches it off with the rest
+        // of the expensive rendering; High Contrast keeps its lit edge.
+        highlight = if (liteMode) 0f else glass.edgeHighlight / 100f,
         borderWidth = (border / 10f).dp,
         borderAlpha = if (highContrast) maxOf(glass.borderOpacity / 100f, 0.5f) else glass.borderOpacity / 100f,
-        specular = if (highContrast || batterySaver) 0f else glass.specular / 100f,
-        shadowAlpha = if (highContrast) 0f else shadow.coerceAtMost(0.95f),
+        specular = if (solid || batterySaver) 0f else glass.specular / 100f,
+        shadowAlpha = if (solid) 0f else shadow.coerceAtMost(0.95f),
         shadowRadius = glass.shadowSize.dp,
         shadowOffset = glass.shadowOffset.dp,
         rounding = glass.rounding / 100f,

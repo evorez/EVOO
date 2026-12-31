@@ -18,7 +18,8 @@ class GlassStyleTest {
         canBlur: Boolean = true,
         highContrast: Boolean = false,
         batterySaver: Boolean = false,
-    ) = glassStyle(glass, Color.Blue, dark, canBlur, highContrast, batterySaver)
+        liteMode: Boolean = false,
+    ) = glassStyle(glass, Color.Blue, dark, canBlur, highContrast, batterySaver, liteMode)
 
     @Test
     fun transparencyUsesItsWholeRange() {
@@ -85,6 +86,48 @@ class GlassStyleTest {
         assertEquals(0.dp, saver.blur)
         assertEquals(0f, saver.refraction, 1e-6f)
         assertEquals(0f, saver.specular, 1e-6f)
+    }
+
+    @Test
+    fun liteModeProcessesNothingAndHighContrastStaysIndependent() {
+        // Batch 3: all four combinations, from a maximally glassy preset.
+        val glassy = GlassSettings(
+            transparency = 70, blur = true, blurRadius = 40, saturation = 180,
+            refraction = 80, brightness = 30, tintStrength = 80,
+            edgeHighlight = 90, specular = 100, shadowStrength = 90,
+        )
+        // Lite ON, HC OFF: opaque, zero processing, no decorative lighting.
+        val lite = style(glassy, liteMode = true)
+        assertEquals(1f, lite.fill, 1e-6f)
+        assertEquals(0.dp, lite.blur)
+        assertEquals(1f, lite.saturation, 1e-6f)
+        assertEquals(0f, lite.refraction, 1e-6f)
+        assertEquals(0f, lite.specular, 1e-6f)
+        assertEquals(0f, lite.highlight, 1e-6f)
+        assertEquals(0f, lite.shadowAlpha, 1e-6f)
+        assertEquals(0f, lite.tintAlpha, 1e-6f)
+        assertEquals(0f, lite.brightness, 1e-6f)
+        assertFalse(lite.samplesBackdrop)
+        // HC ON, Lite OFF: solid too, but its lit edge and strong border remain.
+        val contrast = style(glassy, highContrast = true)
+        assertEquals(1f, contrast.fill, 1e-6f)
+        assertEquals(0.dp, contrast.blur)
+        assertEquals(0f, contrast.specular, 1e-6f)
+        assertEquals(0.9f, contrast.highlight, 1e-6f)
+        assertTrue(contrast.borderAlpha >= 0.5f)
+        assertFalse(contrast.samplesBackdrop)
+        // Both ON: still solid and unprocessed (independence, not interaction).
+        val both = style(glassy, highContrast = true, liteMode = true)
+        assertEquals(1f, both.fill, 1e-6f)
+        assertEquals(0f, both.highlight, 1e-6f)
+        assertFalse(both.samplesBackdrop)
+        // Both OFF: the saved glass resolves exactly as chosen...
+        val plain = style(glassy)
+        assertEquals(0.3f, plain.fill, 1e-6f)
+        assertEquals(40.dp, plain.blur)
+        assertTrue(plain.samplesBackdrop)
+        // ...so turning Lite back off restores it bit-for-bit.
+        assertEquals(plain, style(glassy, liteMode = false))
     }
 
     @Test

@@ -469,6 +469,13 @@ fun ToolbarPopup(
                         ) {
                             scope.container.updateSettings { it.copy(highContrast = !settings.highContrast) }
                         }
+                        // Batch 3: Lite Mode lives in the menu too, independent
+                        // of High contrast — toggling it never touches that flag.
+                        if (ToolbarShortcut.LITE_MODE in shownShortcuts) row(
+                            "Lite Mode", Glyphs.Gauge, checked = settings.liteMode,
+                        ) {
+                            scope.container.updateSettings { it.copy(liteMode = !settings.liteMode) }
+                        }
                         if (ToolbarShortcut.PRIVATE_DNS in shownShortcuts) row("Private DNS", Glyphs.Server, value = dnsName, chevron = true) { panel = "dns" }
 
                         if (ToolbarShortcut.SETTINGS in shownShortcuts) row("Settings", Glyphs.Settings) { open(Screen.Settings()) }

@@ -1,0 +1,146 @@
+package `in`.evorez.browser
+
+import android.content.pm.PackageManager
+import android.os.SystemClock
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import `in`.evorez.browser.engine.EngineSession
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.Test
+
+/**
+ * Batch 3 runtime evidence: production paths exercised on a device-shape
+ * environment (not just JVM probes). Each test drives the real app UI/VM
+ * against the local TestServer.
+ */
+class RuntimeRepairTest : BrowserTest() {
+
+    private fun poll(what: String, timeoutMs: Long = 30_000, condition: () -> Boolean) {
+        val deadline = SystemClock.uptimeMillis() + timeoutMs
+        while (!condition()) {
+            check(SystemClock.uptimeMillis() < deadline) { "Timed out waiting for $what" }
+            Thread.sleep(200)
+        }
+    }
+
+    private fun readJs(session: EngineSession, script: String): String {
+        val latch = CountDownLatch(1)
+        val result = AtomicReference<String?>(null)
+        session.evaluate(script) { value ->
+            result.set(value)
+            latch.countDown()
+        }
+        check(latch.await(10, TimeUnit.SECONDS)) { "JS evaluate timed out: $script" }
+        return result.get().orEmpty().trim('"')
+    }
+
+    /**
+     * Fresh-install protection: with default list choices the compiled engine
+     * must already carry EasyList + EasyPrivacy scale (bundled in the APK),
+     * before any runtime download completes. Batch 2 shipped baseline-only
+     * until downloads landed, which read as ~5% on blocking test pages.
+     */
+    @Test
+    fun freshEngineCarriesBundledPublisherLists() {
+        ui {
+            container.updateSettings {
+                it.copy(enabledFilterLists = setOf("evo-baseline", "easylist", "easyprivacy"))
+            }
+        }
+        poll("the bundled publisher lists to compile into the engine", 120_000) {
+            val engine = container.blocker.engine.value
+            engine.activeRuleCount > 50_000 &&
+                engine.statsBySource.keys.containsAll(listOf("easylist", "easyprivacy"))
+        }
+    }
+
+    /**
+     * Portrait, non-fullscreen PiP: play an inline video, tap the address-bar
+     * PiP button, and the video must still be playing inside PiP.
+     */
+    @Test
+    fun portraitInlineVideoKeepsPlayingInPictureInPicture() {
+        assumeTrue(
+            "No picture-in-picture here",
+            activity.packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE),
+        )
+        load("/video", "Video")
+        ui { vm.session.value?.evaluate("document.getElementById('clip').play()") }
+        poll("the inline video to report playing") { vm.session.value?.state?.value?.media?.playing == true }
+        assertTrue("must be portrait/non-fullscreen for this test", vm.fullscreen == null)
+        poll("the address-bar PiP button") {
+            compose.onAllNodesWithContentDescription("Picture in picture").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithContentDescription("Picture in picture").performClick()
+        poll("picture-in-picture entry") { activity.inPictureInPicture }
+        Thread.sleep(2_000)
+        assertTrue(
+            "video paused after entering PiP",
+            vm.session.value?.state?.value?.media?.playing == true,
+        )
+    }
+
+    /**
+     * Both split panes run simultaneously: two independent counters keep
+     * advancing while both panes are on screen, unfocused pane included.
+     */
+    @Test
+    fun bothSplitPanesKeepRunningSimultaneously() {
+        load("/counter", "Counter")
+        val firstTab = vm.tabs.value.selectedId!!
+        openNewTab()
+        load("/counter", "Counter")
+        val secondTab = vm.tabs.value.selectedId!!
+        ui { vm.enterSplit(secondTab, preferSideBySide = false) }
+        waitForSplitShowing()
+        poll("both pane sessions to exist") {
+            val pair = vm.splitSessions.value
+            pair.first != null && pair.second != null
+        }
+        val first = vm.splitSessions.value.first!!
+        val second = vm.splitSessions.value.second!!
+        fun counter(session: EngineSession) = readJs(session, "document.getElementById('n').textContent").toInt()
+        poll("both counters to start counting") { counter(first) > 0 && counter(second) > 0 }
+        val firstBefore = counter(first)
+        val secondBefore = counter(second)
+        Thread.sleep(1_500)
+        val firstAfter = counter(first)
+        val secondAfter = counter(second)
+        assertTrue("first pane froze: $firstBefore -> $firstAfter", firstAfter > firstBefore)
+        assertTrue("second pane froze: $secondBefore -> $secondAfter", secondAfter > secondBefore)
+        ui { vm.exitSplit() }
+    }
+
+    /**
+     * Batch 3 Lite Mode: the toolbar menu toggle exists in popup mode, flips
+     * only liteMode, and never touches highContrast.
+     */
+    @Test
+    fun liteModeMenuToggleIsIndependentOfHighContrast() {
+        ui {
+            container.updateSettings {
+                it.copy(evoPopup = true, liteMode = false, highContrast = false)
+            }
+        }
+        load("/home", "EVO test home")
+        openMenu()
+        compose.onNodeWithText("Lite Mode").performClick()
+        poll("lite mode to turn on") { container.settings.liteMode }
+        assertTrue(container.settings.liteMode)
+        assertTrue("Lite Mode changed High Contrast", !container.settings.highContrast)
+    }
+
+    /** The blocker summary the UI would show is a live engine, not an empty shell. */
+    @Test
+    fun engineIsCompiledAndNonEmpty() {
+        assertNotNull(container.blocker.engine.value)
+        poll("a non-empty compiled engine", 120_000) { container.blocker.engine.value.activeRuleCount > 0 }
+    }
+}

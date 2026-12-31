@@ -15,6 +15,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.print.PrintDocumentAdapter
 import android.view.ContextThemeWrapper
+import android.view.Display
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.GeolocationPermissions
@@ -101,6 +102,7 @@ internal class WebViewSession(
     private var mediaReply: JavaScriptReplyProxy? = null
     private var desktopSite = false
     private var forceZoom = false
+    private var preferredModeBaseline: Int? = null
 
     private var doNotTrack = false
 
@@ -212,6 +214,8 @@ internal class WebViewSession(
         doNotTrack = config.doNotTrack
         if (Build.VERSION.SDK_INT >= 35) {
             webView.requestedFrameRate = config.frameRate ?: View.REQUESTED_FRAME_RATE_CATEGORY_DEFAULT
+        } else {
+            applyPreferredDisplayMode(config.frameRate)
         }
     }
 
@@ -411,9 +415,42 @@ internal class WebViewSession(
         contextWrapper.baseContext = context
     }
 
+    /**
+     * Batch 3: the per-window frame-rate APIs (requestedFrameRate /
+     * preferredDisplayModeId) need Android 11/15; on API 26-34 the rate
+     * setting silently did nothing. Preferred display mode is device-global
+     * on those versions, so pick the closest supported mode at or below the
+     * requested rate among the current display's modes and ask the platform
+     * for it; below the panel's top rate this is an exact match, above it the
+     * platform keeps the panel as-is. The previous mode is restored when the
+     * session destroys.
+     */
+    private fun applyPreferredDisplayMode(targetFps: Float?) {
+        if (targetFps == null) {
+            restorePreferredDisplayMode()
+            return
+        }
+        val display = webView.context.display ?: return
+        val best = display.supportedModes
+            .filter { it.physicalWidth == display.mode.physicalWidth && it.physicalHeight == display.mode.physicalHeight }
+            .maxByOrNull { it.refreshRate.takeIf { fps -> fps <= targetFps + 0.5f } ?: Float.MIN_VALUE }
+            ?: return
+        if (best.modeId == display.mode.modeId) return
+        if (preferredModeBaseline == null) preferredModeBaseline = display.mode.modeId
+        runCatching { display.requestPreferredDisplayModeId(best.modeId) }
+    }
+
+    private fun restorePreferredDisplayMode() {
+        val baseline = preferredModeBaseline ?: return
+        preferredModeBaseline = null
+        val display = webView.context.display ?: return
+        runCatching { display.requestPreferredDisplayModeId(baseline) }
+    }
+
     override fun destroy() {
         if (destroyed) return
         destroyed = true
+        if (Build.VERSION.SDK_INT < 35) restorePreferredDisplayMode()
         handler.removeCallbacksAndMessages(null)
         (webView.parent as? ViewGroup)?.removeView(webView)
         webView.scrollListener = null

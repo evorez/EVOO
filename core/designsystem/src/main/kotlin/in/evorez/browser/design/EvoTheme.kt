@@ -23,6 +23,7 @@ import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
@@ -180,9 +181,11 @@ fun EvoTheme(settings: BrowserSettings, content: @Composable () -> Unit) {
     val context = LocalContext.current
     val systemDark = isSystemInDarkTheme()
     val reducedMotion = rememberReducedMotion()
-    // EVO2-21: High Contrast and Lite Mode are one unified solid, readable look.
-    val solidLook = settings.highContrast || settings.liteMode
-    var colors = EvoPalette.colors(settings.theme, settings.accent, systemDark, solidLook)
+    // Batch 3: High Contrast and Lite Mode are independent. The contrast-
+    // boosted palette follows High Contrast ONLY — Lite Mode must never
+    // silently apply (or imply) High Contrast, and vice versa. Lite makes
+    // surfaces opaque through the glass style below instead.
+    var colors = EvoPalette.colors(settings.theme, settings.accent, systemDark, settings.highContrast)
     val custom = settings.customAccent?.let { Color(it) }
     if (custom != null) colors = with(EvoPalette) { colors.withAccent(custom) }
     // EVO2-23: wallpaper (Material You) colours are never imported, in System
@@ -203,7 +206,10 @@ fun EvoTheme(settings: BrowserSettings, content: @Composable () -> Unit) {
     val motion = EvoMotion(
         intensity = when {
             reducedMotion -> AnimationIntensity.NONE
-            battery && settings.animationIntensity == AnimationIntensity.FULL -> AnimationIntensity.SUBTLE
+            // Lite Mode simplifies expensive animation (Batch 3): Full motion
+            // is capped to Subtle; the user's own Subtle/None is respected.
+            (battery || settings.liteMode) && settings.animationIntensity == AnimationIntensity.FULL ->
+                AnimationIntensity.SUBTLE
             else -> settings.animationIntensity
         },
         stiffness = look.stiffness.toFloat(),
@@ -215,10 +221,16 @@ fun EvoTheme(settings: BrowserSettings, content: @Composable () -> Unit) {
         accent = colors.accent,
         dark = colors.isDark,
         canBlur = Build.VERSION.SDK_INT >= 31,
-        highContrast = solidLook,
+        highContrast = settings.highContrast,
+        liteMode = settings.liteMode,
         batterySaver = battery,
         adaptiveTint = settings.adaptiveTint,
     )
+    // Backdrop recording (a second draw of the page every frame) only pays
+    // when some surface will actually sample it. In Lite Mode — and whenever
+    // the resolved glass processes nothing — Glass.kt skips recording too,
+    // so the expensive code does not run behind solid backgrounds.
+    SideEffect { GlassBackdropRuntime.needed = glass.samplesBackdrop }
     val type = remember(settings.typography) { typography(settings.typography) }
     val stroke = when (settings.iconStyle) {
         IconStyle.FINE -> 1.35f

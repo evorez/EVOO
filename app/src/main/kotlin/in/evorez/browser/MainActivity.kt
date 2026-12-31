@@ -242,7 +242,15 @@ class MainActivity : FragmentActivity(), ActivityBridge {
                 }
                 .combine(enabled) { media, on ->
                     val video = media?.takeIf { it.isVideo }
-                    PipVideo(video?.width ?: 0, video?.height ?: 0, video?.playing == true, on && video?.playing == true)
+                    // Batch 3: key auto-enter on the video's PRESENCE, not its
+                    // playing flag. The flag can flicker during the PiP
+                    // transition itself (a resize/pause event from the page),
+                    // and flipping auto-enter off mid-transition cancels the
+                    // entry — the activity then stops and the video pauses,
+                    // which reads as "PiP auto-pauses" on mobile-UA pages.
+                    // Android only auto-enters from fullscreen video, so a
+                    // paused inline video never surprises anyone.
+                    PipVideo(video?.width ?: 0, video?.height ?: 0, video?.playing == true, on && video != null)
                 }
                 .distinctUntilChanged()
                 .collect { video ->

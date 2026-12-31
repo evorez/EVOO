@@ -1,0 +1,13 @@
+EasyList and EasyPrivacy filter lists
+=====================================
+
+The full EasyList (advertising) and EasyPrivacy (tracking) filter lists are
+bundled with EVO from their publishers (easylist.to / easylist-downloads.
+adblockplus.org) so protection works offline and from the first launch.
+EVO's own engine downloads fresher copies at runtime and prefers those.
+
+EasyList:    https://easylist.to/     — license: CC BY-SA 3.0
+EasyPrivacy: https://easylist.to/     — license: CC BY-SA 3.0
+
+The lists are data under their publishers' license; EVO's filter engine
+code is original work (see NOTICE.txt).

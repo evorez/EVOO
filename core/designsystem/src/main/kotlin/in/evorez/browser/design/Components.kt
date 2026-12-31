@@ -471,7 +471,10 @@ fun EvoSwitch(checked: Boolean, onCheckedChange: ((Boolean) -> Unit)?, enabled: 
                     IntOffset(((2f + place.coerceIn(0f, 1f) * travel).dp.toPx()).roundToInt(), 0)
                 }
                 .graphicsLayer {
-                    scaleY = if (travelling) 1f - 0.1f * abs(place - 0.5f) * 2f else 1f
+                    // Travelling thins the thumb; pressing fattens it (the
+                    // width squashes) — volume reads as liquid either way.
+                    val travellingScale = if (travelling) 1f - 0.1f * abs(place - 0.5f) * 2f else 1f
+                    scaleY = travellingScale * if (pressed && enabled) 1.08f else 1f
                 }
                 .shadow(2.dp, CircleShape)
                 .size(thumbW.dp, 24.dp)
@@ -481,11 +484,15 @@ fun EvoSwitch(checked: Boolean, onCheckedChange: ((Boolean) -> Unit)?, enabled: 
 }
 
 /**
- * A Liquid Glass slider (EVO2-04): frosted capsule track with an accent fill
- * and edge light, and a white glass thumb that stretches while it travels
- * and squashes under the finger, settling with a spring. Dragging tracks
- * the finger 1:1 (with optional steps); tapping jumps. Reduced motion
- * removes the deformation. Semantics expose value/range and +/- actions.
+ * A slider with the restored thin-track geometry (Batch 3): one 6dp track,
+ * accent only to the current fraction, and a compact 36x24 thumb. The thumb
+ * alone carries liquid glass (translucent bubble, specular highlight,
+ * tinted lower refraction) unless the material is solid (High Contrast /
+ * Lite Mode), where it falls back to a solid pill. It stretches along
+ * travel, squashes under the finger and springs back on release; reduced
+ * motion removes the deformation. Dragging tracks the finger 1:1 (with
+ * optional steps); tapping jumps. Semantics expose value/range and
+ * Increase/Decrease actions.
  */
 @Composable
 fun EvoSlider(value: Float, onValueChange: (Float) -> Unit, range: ClosedFloatingPointRange<Float>, label: String, steps: Int = 0, onFinished: (() -> Unit)? = null) {

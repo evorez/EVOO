@@ -1,3 +1,7 @@
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
@@ -22,8 +26,8 @@ android {
         applicationId = "in.evorez.evo"
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.targetSdk.get().toInt()
-        versionCode = 29
-        versionName = "0.6.0-legacy.2"
+        versionCode = 30
+        versionName = "0.6.0-legacy.3"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -111,6 +115,65 @@ android {
         }
     }
 }
+
+// Batch 3: bundle the publishers' EasyList/EasyPrivacy so protection is
+// complete on the first frame of a fresh install or an upgrade. Runtime
+// downloads still refresh them (BlockerManager prefers a downloaded file
+// when present). The build fails loudly if neither publisher URL answers —
+// shipping baseline-only silently is exactly the Batch-2 device failure.
+val bundleFilterLists by tasks.registering {
+    val outDir = layout.buildDirectory.dir("generated/filterlists/assets/filters")
+    outputs.dir(outDir)
+    doLast {
+        val targets = mapOf(
+            "easylist.txt" to listOf(
+                "https://easylist.to/easylist/easylist.txt",
+                "https://easylist-downloads.adblockplus.org/easylist.txt",
+            ),
+            "easyprivacy.txt" to listOf(
+                "https://easylist.to/easylist/easyprivacy.txt",
+                "https://easylist-downloads.adblockplus.org/easyprivacy.txt",
+            ),
+        )
+        val dir = outDir.get().asFile.apply { mkdirs() }
+        for ((name, urls) in targets) {
+            val dest = File(dir, name)
+            var done = false
+            for (urlText in urls) {
+                try {
+                    val conn = (URL(urlText).openConnection() as HttpURLConnection).apply {
+                        connectTimeout = 30_000
+                        readTimeout = 180_000
+                        instanceFollowRedirects = true
+                        setRequestProperty(
+                            "User-Agent",
+                            "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36",
+                        )
+                    }
+                    conn.inputStream.use { input -> dest.outputStream().use { input.copyTo(it) } }
+                    val lines = dest.readLines()
+                    val first = lines.firstOrNull { it.isNotBlank() }.orEmpty()
+                    check(lines.size > 10_000 && !first.startsWith("<")) { "not a filter list" }
+                    done = true
+                    break
+                } catch (e: Exception) {
+                    logger.warn("bundleFilterLists: $urlText failed (${e.message})")
+                }
+            }
+            check(done) { "bundleFilterLists: could not fetch $name from any publisher URL" }
+        }
+    }
+}
+
+android {
+    sourceSets {
+        getByName("main") {
+            assets.srcDir(layout.buildDirectory.dir("generated/filterlists/assets"))
+        }
+    }
+}
+
+tasks.named("preBuild") { dependsOn(bundleFilterLists) }
 
 composeCompiler {
     reportsDestination = layout.buildDirectory.dir("compose_compiler")

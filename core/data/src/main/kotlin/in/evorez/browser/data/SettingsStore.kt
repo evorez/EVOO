@@ -114,6 +114,12 @@ class SettingsStore(context: Context) {
             // so upgraded installs silently kept running without EasyList
             // (ads) after Evo Shield restored it. Add it once; the user can
             // turn it off again in Evo Shield settings.
+            if (!result.toolbarShortcutsV6) {
+                result = result.copy(
+                    toolbarShortcuts = result.toolbarShortcuts + ToolbarShortcut.LITE_MODE,
+                    toolbarShortcutsV6 = true,
+                )
+            }
             if (!result.filterListsV2) {
                 result = result.copy(
                     enabledFilterLists = result.enabledFilterLists + "easylist",

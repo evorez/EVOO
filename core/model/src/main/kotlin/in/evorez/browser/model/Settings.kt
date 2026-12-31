@@ -159,6 +159,7 @@ enum class ToolbarShortcut(val title: String) {
     DESKTOP_SITE("Desktop site"),
     DARK_MODE("Dark mode"),
     HIGH_CONTRAST("High contrast"),
+    LITE_MODE("Lite Mode"),
     PRIVATE_DNS("Private DNS"),
     ALL_TABS("All tabs"),
     READING_LIST("Reading list"),
@@ -319,9 +320,17 @@ data class BrowserSettings(
     val toolbarShortcutsV4: Boolean = false,
     /** True once the High contrast shortcut joined the Toolbar menu; see SettingsStore. */
     val toolbarShortcutsV5: Boolean = false,
+    /** True once the Lite Mode shortcut joined the Toolbar menu; see SettingsStore. */
+    val toolbarShortcutsV6: Boolean = false,
     /** EVO2-15: menu destinations open as compact popups instead of full pages. */
     val evoPopup: Boolean = true,
-    /** EVO2-21: Lite Mode — solid surfaces, no blur/refraction/shadows (with High contrast one switch). */
+    /**
+     * Lite Mode (Batch 3 rework): independent of High Contrast. When on, no
+     * backdrop processing, transparency, refraction, specular/highlight
+     * lighting or shadows run anywhere; surfaces are opaque. Toggling it
+     * never reads or writes [highContrast], and off restores the saved
+     * glass configuration unchanged.
+     */
     val liteMode: Boolean = false,
     /** EVO2-26: reuse the user's glass configuration on Settings surfaces. */
     val applyGlassToSettings: Boolean = false,
