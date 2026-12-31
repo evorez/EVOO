@@ -32,12 +32,15 @@ class RuntimeRepairTest : BrowserTest() {
         }
     }
 
+    /** WebView calls must happen on the main thread; dispatch then await. */
     private fun readJs(session: EngineSession, script: String): String {
         val latch = CountDownLatch(1)
         val result = AtomicReference<String?>(null)
-        session.evaluate(script) { value ->
-            result.set(value)
-            latch.countDown()
+        ui {
+            session.evaluate(script) { value ->
+                result.set(value)
+                latch.countDown()
+            }
         }
         check(latch.await(10, TimeUnit.SECONDS)) { "JS evaluate timed out: $script" }
         return result.get().orEmpty().trim('"')
@@ -75,7 +78,9 @@ class RuntimeRepairTest : BrowserTest() {
         )
         load("/video", "Video")
         ui { vm.session.value?.evaluate("var v=document.getElementById('clip');v.muted=true;v.play();") }
-        poll("the inline video to report playing") { vm.session.value?.state?.value?.media?.playing == true }
+        val session = vm.session.value!!
+        fun clipPaused() = readJs(session, "document.getElementById('clip').paused") == "true"
+        poll("the inline video to be playing") { !clipPaused() }
         assertTrue("must be portrait/non-fullscreen for this test", vm.fullscreen == null)
         poll("the address-bar PiP button") {
             compose.onAllNodesWithContentDescription("Picture in picture").fetchSemanticsNodes().isNotEmpty()
@@ -83,10 +88,7 @@ class RuntimeRepairTest : BrowserTest() {
         compose.onNodeWithContentDescription("Picture in picture").performClick()
         poll("picture-in-picture entry") { activity.inPictureInPicture }
         Thread.sleep(2_000)
-        assertTrue(
-            "video paused after entering PiP",
-            vm.session.value?.state?.value?.media?.playing == true,
-        )
+        assertTrue("video paused after entering PiP", !clipPaused())
     }
 
     /**
@@ -95,6 +97,7 @@ class RuntimeRepairTest : BrowserTest() {
      */
     @Test
     fun bothSplitPanesKeepRunningSimultaneously() {
+        assumeTrue("This WebView has no separate profiles", container.engine.capabilities.privateProfiles)
         load("/counter", "Counter")
         val firstTab = vm.tabs.value.selectedId!!
         openNewTab()
