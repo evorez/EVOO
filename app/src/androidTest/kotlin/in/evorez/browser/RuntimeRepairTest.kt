@@ -12,6 +12,11 @@ import `in`.evorez.browser.engine.EngineSession
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.UiDevice
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
@@ -246,6 +251,53 @@ class RuntimeRepairTest : BrowserTest() {
         assertTrue("first pane video froze: $firstBefore -> $firstAfter", firstAfter > firstBefore + 0.5)
         assertTrue("second pane video froze: $secondBefore -> $secondAfter", secondAfter > secondBefore + 0.5)
         ui { vm.exitSplit() }
+    }
+
+    /**
+     * EVO4-29: the three-way arbitration on a tab card.
+     * - tap opens the tab;
+     * - a STATIONARY long-press (finger down, no movement, released)
+     *   opens the tab actions — the exact case that used to do nothing
+     *   because detectDragGesturesAfterLongPress never fired its end
+     *   callback inside touch slop;
+     * - neither path navigates anywhere it shouldn't.
+     * The hold is injected with UiAutomator (real clock), because the
+     * detector's long-press window runs on wall time, not test time.
+     */
+    @Test
+    fun stationaryLongPressOnTabOpensActionsAndTapStillOpens() {
+        load("/counter", "HoldTab")
+        val tabId = vm.tabs.value.selectedId!!
+        openNewTab()
+        load("/counter", "OtherTab")
+        compose.onNodeWithContentDescription("Tabs:", substring = true).performClick()
+        poll("tab cards visible") {
+            compose.onAllNodesWithText("HoldTab").fetchSemanticsNodes().isNotEmpty()
+        }
+        // Stationary hold on the HoldTab card: same point, ~1s of steps.
+        val bounds = compose.onNodeWithText("HoldTab").fetchSemanticsNode().boundsInRoot
+        val cx = ((bounds.left + bounds.right) / 2).toInt()
+        val cy = ((bounds.top + bounds.bottom) / 2).toInt()
+        val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+        val selectedBeforeHold = vm.tabs.value.selectedId
+        device.swipe(cx, cy, cx, cy, 220)
+        poll("tab actions opened by the stationary hold") {
+            compose.onAllNodesWithText("Duplicate").fetchSemanticsNodes().isNotEmpty()
+        }
+        // The hold must not have navigated away or switched tabs.
+        assertEquals(selectedBeforeHold, vm.tabs.value.selectedId)
+        compose.waitForIdle()
+        screenshot("tab-longpress-actions")
+        // Dismiss the sheet, then a plain tap on the card opens that tab.
+        device.pressBack()
+        poll("actions dismissed, overview still showing") {
+            compose.onAllNodesWithText("Duplicate").fetchSemanticsNodes().isEmpty() &&
+                compose.onAllNodesWithText("HoldTab").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText("HoldTab").performClick()
+        poll("browser back after tapping the card") {
+            vm.tabs.value.selectedId == tabId && pageTitle() == "HoldTab"
+        }
     }
 
     /** The blocker summary the UI would show is a live engine, not an empty shell. */

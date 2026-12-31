@@ -124,7 +124,11 @@ import `in`.evorez.browser.ui.shareText
 import kotlin.math.abs
 import kotlin.math.min
 import kotlin.math.sign
-import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
+import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
+import androidx.compose.ui.input.pointer.changedToUpOrCanceledIgnoreConsumed
+import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.geometry.Offset
@@ -269,57 +273,115 @@ private fun Modifier.tabDragOrder(
     return this
         .onGloballyPositioned { itemRoot = it.positionInRoot() }
         .pointerInput(tabId) {
-            detectDragGesturesAfterLongPress(
-                onDragStart = { local ->
-                    holder.draggedId = tabId
-                    holder.totalDrag = Offset.Zero
-                    holder.startLocal = local
-                    holder.startRoot = itemRoot
-                    holder.startRect = draggedRectNow()
-                    holder.hoveredChip = null
-                    holder.hoveredGroupId = null
-                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                },
-                onDrag = { change, amount ->
-                    change.consume()
-                    holder.totalDrag += amount
-                    val pointerRoot = holder.startRoot + holder.startLocal + holder.totalDrag
-                    val chip = holder.chipBounds.entries.firstOrNull { (_, bounds) -> pointerRoot in bounds }?.key
-                    if (chip != holder.hoveredChip) {
-                        holder.hoveredChip = chip
-                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    }
-                    val group = holder.headerRects.entries.firstOrNull { (_, bounds) -> pointerRoot in bounds }?.key
-                    if (group != holder.hoveredGroupId) {
-                        holder.hoveredGroupId = group
-                        if (group != null) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    }
-                    autoScrollNow(pointerRoot)
-                },
-                onDragEnd = {
-                    val chip = holder.hoveredChip
-                    val total = holder.totalDrag
-                    val start = holder.startRect
-                    holder.draggedId = null
-                    holder.totalDrag = Offset.Zero
-                    holder.hoveredChip = null
-                    holder.hoveredGroupId = null
-                    when {
-                        chip != null -> dropNow(chip)
-                        total.getDistance() < viewConfiguration.touchSlop -> longPressNow()
-                        start != null -> {
-                            val center = start.center + total
-                            reorderNow(rectsNow().count { beforeNow(it, center) })
+            // EVO4-29: detectDragGesturesAfterLongPress never calls onDragEnd
+            // for a long-press released without crossing touch slop, so a
+            // stationary hold opened nothing at all. This detector owns the
+            // lifecycle: nothing is consumed (tap and scroll stay live)
+            // until the long-press timeout elapses with the finger still
+            // down inside touch slop; from there it is a drag, and
+            // releasing inside slop opens the actions.
+            awaitPointerEventScope {
+                while (true) {
+                    val down = awaitPointerEvent(PointerEventPass.Initial)
+                        .changes.firstOrNull { it.changedToDownIgnoreConsumed() } ?: continue
+                    val pointerId = down.id
+                    val deadline = down.uptimeMillis + viewConfiguration.longPressTimeoutMillis
+                    var lastUptime = down.uptimeMillis
+                    var previous = down.position
+                    var total = Offset.Zero
+                    var longPressed = false
+                    var finished = false
+                    while (!finished) {
+                        val event = if (longPressed) {
+                            awaitPointerEvent(PointerEventPass.Initial)
+                        } else {
+                            withTimeoutOrNull((deadline - lastUptime).coerceAtLeast(0L)) {
+                                awaitPointerEvent(PointerEventPass.Initial)
+                            }
+                        }
+                        if (event == null) {
+                            longPressed = true
+                            holder.draggedId = tabId
+                            holder.totalDrag = Offset.Zero
+                            holder.startLocal = down.position
+                            holder.startRoot = itemRoot
+                            holder.startRect = draggedRectNow()
+                            holder.hoveredChip = null
+                            holder.hoveredGroupId = null
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            continue
+                        }
+                        val tracked = event.changes.firstOrNull { it.id == pointerId }
+                        if (tracked != null) lastUptime = tracked.uptimeMillis
+                        if (event.changes.any { it.id != pointerId && it.changedToDownIgnoreConsumed() }) {
+                            if (longPressed) {
+                                holder.draggedId = null
+                                holder.totalDrag = Offset.Zero
+                                holder.hoveredChip = null
+                                holder.hoveredGroupId = null
+                            }
+                            finished = true
+                            break
+                        }
+                        val change = tracked ?: continue
+                        when {
+                            change.changedToUpIgnoreConsumed() -> {
+                                if (longPressed) {
+                                    val chip = holder.hoveredChip
+                                    val start = holder.startRect
+                                    holder.draggedId = null
+                                    holder.totalDrag = Offset.Zero
+                                    holder.hoveredChip = null
+                                    holder.hoveredGroupId = null
+                                    when {
+                                        chip != null -> dropNow(chip)
+                                        total.getDistance() < viewConfiguration.touchSlop -> longPressNow()
+                                        start != null -> {
+                                            val center = start.center + total
+                                            reorderNow(rectsNow().count { beforeNow(it, center) })
+                                        }
+                                    }
+                                }
+                                finished = true
+                            }
+                            change.changedToUpOrCanceledIgnoreConsumed() -> {
+                                if (longPressed) {
+                                    holder.draggedId = null
+                                    holder.totalDrag = Offset.Zero
+                                    holder.hoveredChip = null
+                                    holder.hoveredGroupId = null
+                                }
+                                finished = true
+                            }
+                            else -> {
+                                val delta = change.position - previous
+                                previous = change.position
+                                if (!longPressed) {
+                                    if ((change.position - down.position).getDistance() > viewConfiguration.touchSlop) {
+                                        finished = true
+                                    }
+                                } else {
+                                    change.consume()
+                                    total += delta
+                                    holder.totalDrag = total
+                                    val pointerRoot = holder.startRoot + holder.startLocal + total
+                                    val chip = holder.chipBounds.entries.firstOrNull { (_, bounds) -> pointerRoot in bounds }?.key
+                                    if (chip != holder.hoveredChip) {
+                                        holder.hoveredChip = chip
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    }
+                                    val group = holder.headerRects.entries.firstOrNull { (_, bounds) -> pointerRoot in bounds }?.key
+                                    if (group != holder.hoveredGroupId) {
+                                        holder.hoveredGroupId = group
+                                        if (group != null) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    }
+                                    autoScrollNow(pointerRoot)
+                                }
+                            }
                         }
                     }
-                },
-                onDragCancel = {
-                    holder.draggedId = null
-                    holder.totalDrag = Offset.Zero
-                    holder.hoveredChip = null
-                    holder.hoveredGroupId = null
-                },
-            )
+                }
+            }
         }
 }
 
@@ -353,35 +415,86 @@ private fun Modifier.groupDragOrder(
     return this
         .onGloballyPositioned { itemRoot = it.positionInRoot() }
         .pointerInput(groupId) {
-            detectDragGesturesAfterLongPress(
-                onDragStart = { local ->
-                    holder.draggedGroupId = groupId
-                    holder.groupTotalDrag = Offset.Zero
-                    holder.groupStartLocal = local
-                    holder.groupStartRoot = itemRoot
-                    holder.groupStartRect = draggedRectNow()
-                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                },
-                onDrag = { change, amount ->
-                    change.consume()
-                    holder.groupTotalDrag += amount
-                    autoScrollNow(holder.groupStartRoot + holder.groupStartLocal + holder.groupTotalDrag)
-                },
-                onDragEnd = {
-                    val total = holder.groupTotalDrag
-                    val start = holder.groupStartRect
-                    holder.draggedGroupId = null
-                    holder.groupTotalDrag = Offset.Zero
-                    when {
-                        total.getDistance() < viewConfiguration.touchSlop -> longPressNow()
-                        start != null -> moveNow(dropIndexNow(start.center + total))
+            // EVO4-29: same lifecycle as tabDragOrder (see there) — a
+            // stationary long-press opens the group editor on release.
+            awaitPointerEventScope {
+                while (true) {
+                    val down = awaitPointerEvent(PointerEventPass.Initial)
+                        .changes.firstOrNull { it.changedToDownIgnoreConsumed() } ?: continue
+                    val pointerId = down.id
+                    val deadline = down.uptimeMillis + viewConfiguration.longPressTimeoutMillis
+                    var lastUptime = down.uptimeMillis
+                    var previous = down.position
+                    var total = Offset.Zero
+                    var longPressed = false
+                    var finished = false
+                    while (!finished) {
+                        val event = if (longPressed) {
+                            awaitPointerEvent(PointerEventPass.Initial)
+                        } else {
+                            withTimeoutOrNull((deadline - lastUptime).coerceAtLeast(0L)) {
+                                awaitPointerEvent(PointerEventPass.Initial)
+                            }
+                        }
+                        if (event == null) {
+                            longPressed = true
+                            holder.draggedGroupId = groupId
+                            holder.groupTotalDrag = Offset.Zero
+                            holder.groupStartLocal = down.position
+                            holder.groupStartRoot = itemRoot
+                            holder.groupStartRect = draggedRectNow()
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            continue
+                        }
+                        val tracked = event.changes.firstOrNull { it.id == pointerId }
+                        if (tracked != null) lastUptime = tracked.uptimeMillis
+                        if (event.changes.any { it.id != pointerId && it.changedToDownIgnoreConsumed() }) {
+                            if (longPressed) {
+                                holder.draggedGroupId = null
+                                holder.groupTotalDrag = Offset.Zero
+                            }
+                            finished = true
+                            break
+                        }
+                        val change = tracked ?: continue
+                        when {
+                            change.changedToUpIgnoreConsumed() -> {
+                                if (longPressed) {
+                                    val start = holder.groupStartRect
+                                    holder.draggedGroupId = null
+                                    holder.groupTotalDrag = Offset.Zero
+                                    when {
+                                        total.getDistance() < viewConfiguration.touchSlop -> longPressNow()
+                                        start != null -> moveNow(dropIndexNow(start.center + total))
+                                    }
+                                }
+                                finished = true
+                            }
+                            change.changedToUpOrCanceledIgnoreConsumed() -> {
+                                if (longPressed) {
+                                    holder.draggedGroupId = null
+                                    holder.groupTotalDrag = Offset.Zero
+                                }
+                                finished = true
+                            }
+                            else -> {
+                                val delta = change.position - previous
+                                previous = change.position
+                                if (!longPressed) {
+                                    if ((change.position - down.position).getDistance() > viewConfiguration.touchSlop) {
+                                        finished = true
+                                    }
+                                } else {
+                                    change.consume()
+                                    total += delta
+                                    holder.groupTotalDrag = total
+                                    autoScrollNow(holder.groupStartRoot + holder.groupStartLocal + total)
+                                }
+                            }
+                        }
                     }
-                },
-                onDragCancel = {
-                    holder.draggedGroupId = null
-                    holder.groupTotalDrag = Offset.Zero
-                },
-            )
+                }
+            }
         }
 }
 
