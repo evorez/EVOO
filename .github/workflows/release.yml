@@ -145,6 +145,9 @@ jobs:
             echo
             echo "Signing certificate SHA-256: \`$fingerprint\`"
           } > notes.md
+          # Transport for sandboxes that cannot reach the release-asset host:
+          # the same APK as a git blob (fetch via api.github.com/git/blobs).
+          .github/scripts/publish-blob.sh dist/*.apk
           gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --title "EVO ${GITHUB_REF_NAME#v}" \
             --notes-file notes.md "${flags[@]}"
           echo "::notice title=published::$(cat dist/SHA256SUMS), certificate $fingerprint"
