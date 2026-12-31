@@ -544,11 +544,10 @@ private fun in.evorez.browser.ui.browser.NewTabCard(onClick: kotlin.Function0<ko
     - onClick: STABLE (function type)
 
 @Composable
-public fun in.evorez.browser.ui.browser.NewTabPage(onSearch: kotlin.Function0<kotlin.Unit>, topInset: androidx.compose.ui.unit.Dp, bottomInset: androidx.compose.ui.unit.Dp): kotlin.Unit
+public fun in.evorez.browser.ui.browser.NewTabPage(topInset: androidx.compose.ui.unit.Dp, bottomInset: androidx.compose.ui.unit.Dp): kotlin.Unit
   skippable: true
   restartable: true
   params:
-    - onSearch: STABLE (function type)
     - topInset: STABLE (marked @Stable or @Immutable)
     - bottomInset: STABLE (marked @Stable or @Immutable)
 
@@ -629,11 +628,10 @@ private fun in.evorez.browser.ui.browser.PrivacySummary(blocked: kotlin.Long, up
     - onClick: STABLE (function type)
 
 @Composable
-private fun in.evorez.browser.ui.browser.PrivateHome(onSearch: kotlin.Function0<kotlin.Unit>, topInset: androidx.compose.ui.unit.Dp, bottomInset: androidx.compose.ui.unit.Dp): kotlin.Unit
+private fun in.evorez.browser.ui.browser.PrivateHome(topInset: androidx.compose.ui.unit.Dp, bottomInset: androidx.compose.ui.unit.Dp): kotlin.Unit
   skippable: true
   restartable: true
   params:
-    - onSearch: STABLE (function type)
     - topInset: STABLE (marked @Stable or @Immutable)
     - bottomInset: STABLE (marked @Stable or @Immutable)
 
@@ -691,11 +689,10 @@ private fun in.evorez.browser.ui.browser.RowLine(label: kotlin.String, value: ko
     - value: STABLE (String is immutable)
 
 @Composable
-private fun in.evorez.browser.ui.browser.SearchPill(onSearch: kotlin.Function0<kotlin.Unit>, backdrop: in.evorez.browser.design.Backdrop?): kotlin.Unit
+private fun in.evorez.browser.ui.browser.SearchPill(backdrop: in.evorez.browser.design.Backdrop?): kotlin.Unit
   skippable: true
   restartable: true
   params:
-    - onSearch: STABLE (function type)
     - backdrop: STABLE (marked @Stable or @Immutable)
 
 @Composable
@@ -844,11 +841,10 @@ private fun in.evorez.browser.ui.browser.StartReadingList(): kotlin.Unit
   params:
 
 @Composable
-private fun in.evorez.browser.ui.browser.StartSections(onSearch: kotlin.Function0<kotlin.Unit>, backdrop: in.evorez.browser.design.Backdrop?, onAdd: kotlin.Function0<kotlin.Unit>, onEdit: kotlin.Function1<in.evorez.browser.model.QuickLink, kotlin.Unit>): kotlin.Unit
+private fun in.evorez.browser.ui.browser.StartSections(backdrop: in.evorez.browser.design.Backdrop?, onAdd: kotlin.Function0<kotlin.Unit>, onEdit: kotlin.Function1<in.evorez.browser.model.QuickLink, kotlin.Unit>): kotlin.Unit
   skippable: true
   restartable: true
   params:
-    - onSearch: STABLE (function type)
     - backdrop: STABLE (marked @Stable or @Immutable)
     - onAdd: STABLE (function type)
     - onEdit: STABLE (function type)
@@ -1702,13 +1698,11 @@ public fun in.evorez.browser.ui.settings.SettingsScreen(page: kotlin.String?): k
     - page: STABLE (class with no mutable properties)
 
 @Composable
-private fun in.evorez.browser.ui.settings.SettingsSearchContent(query: kotlin.String, onQueryChange: kotlin.Function1<kotlin.String, kotlin.Unit>, focusRequester: androidx.compose.ui.focus.FocusRequester, onOpen: kotlin.Function1<in.evorez.browser.ui.settings.SettingsEntry, kotlin.Unit>): kotlin.Unit
+private fun in.evorez.browser.ui.settings.SettingsSearchContent(query: kotlin.String, onOpen: kotlin.Function1<in.evorez.browser.ui.settings.SettingsEntry, kotlin.Unit>): kotlin.Unit
   skippable: true
   restartable: true
   params:
     - query: STABLE (String is immutable)
-    - onQueryChange: STABLE (function type)
-    - focusRequester: STABLE (marked @Stable or @Immutable)
     - onOpen: STABLE (function type)
 
 @Composable
