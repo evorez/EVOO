@@ -33,6 +33,25 @@ class SettingsStoreTest {
     }
 
     @Test
+    fun upgradedInstallsGainEasyListOnceAndKeepLaterRemovals() {
+        // Batch 2 device testing: installs saved before Evo Shield restored
+        // ads carried only {evo-baseline, easyprivacy} in the stored JSON.
+        // Serde defaults never apply to a field that is already stored, so
+        // the upgrade silently kept running without EasyList (6/130 on an
+        // adblock test site). The one-time migration adds it back — and a
+        // later explicit removal (flag now set) is respected.
+        val legacy = BrowserSettings(enabledFilterLists = setOf("evo-baseline", "easyprivacy"))
+        assertTrue(legacy.filterListsV2.not())
+        val legacyText = SettingsStore.json.encodeToString(BrowserSettings.serializer(), legacy)
+        val migrated = SettingsStore.decodeOrNull(legacyText)!!
+        assertEquals(setOf("evo-baseline", "easyprivacy", "easylist"), migrated.enabledFilterLists)
+        assertTrue(migrated.filterListsV2)
+        val removed = migrated.copy(enabledFilterLists = migrated.enabledFilterLists - "easylist")
+        val removedText = SettingsStore.json.encodeToString(BrowserSettings.serializer(), removed)
+        assertEquals(removed.enabledFilterLists, SettingsStore.decodeOrNull(removedText)!!.enabledFilterLists)
+    }
+
+    @Test
     fun validDocumentsDecodeAndMigrationsAreStable() {
         // EVO-11: a readable document decodes (with its one-time migrations)
         // and re-encoding that result is a fixed point.

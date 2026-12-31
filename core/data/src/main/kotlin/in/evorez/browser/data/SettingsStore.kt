@@ -108,6 +108,18 @@ class SettingsStore(context: Context) {
                     toolbarShortcutsV5 = true,
                 )
             }
+            // Repair (Batch 2 device testing): installs saved under FIX-08
+            // carried {evo-baseline, easyprivacy} in enabledFilterLists, and
+            // serde defaults never apply to a field that is already stored —
+            // so upgraded installs silently kept running without EasyList
+            // (ads) after Evo Shield restored it. Add it once; the user can
+            // turn it off again in Evo Shield settings.
+            if (!result.filterListsV2) {
+                result = result.copy(
+                    enabledFilterLists = result.enabledFilterLists + "easylist",
+                    filterListsV2 = true,
+                )
+            }
             return result
         }
     }

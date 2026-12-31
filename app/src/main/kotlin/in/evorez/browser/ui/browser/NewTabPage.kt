@@ -53,6 +53,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.withFrameMillis
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -120,11 +121,11 @@ private enum class StartTab(val title: String, val glyph: Glyph) {
 
 /** [topInset] and [bottomInset] are room for the status bar and a addressBar floating over the page. */
 @Composable
-fun NewTabPage(onSearch: () -> Unit, topInset: Dp = 0.dp, bottomInset: Dp = 0.dp) {
+fun NewTabPage(topInset: Dp = 0.dp, bottomInset: Dp = 0.dp) {
     val scope = app
     val tabs by scope.vm.tabs.collectAsStateWithLifecycle()
     if (tabs.privateMode) {
-        PrivateHome(onSearch, topInset, bottomInset)
+        PrivateHome(topInset, bottomInset)
         return
     }
     val settings = settingsState()
@@ -160,7 +161,7 @@ fun NewTabPage(onSearch: () -> Unit, topInset: Dp = 0.dp, bottomInset: Dp = 0.dp
                         )
                     }
                     when (showing) {
-                        StartTab.START -> StartSections(onSearch, backdrop, onAdd = { adding = true }, onEdit = { editing = it })
+                        StartTab.START -> StartSections(backdrop, onAdd = { adding = true }, onEdit = { editing = it })
                         StartTab.BOOKMARKS -> StartBookmarks()
                         StartTab.READING -> StartReadingList()
                         StartTab.HISTORY -> StartHistory()
@@ -226,7 +227,7 @@ private fun StartHeader(text: String, action: String? = null, onAction: () -> Un
 }
 
 @Composable
-private fun StartSections(onSearch: () -> Unit, backdrop: Backdrop?, onAdd: () -> Unit, onEdit: (QuickLink) -> Unit) {
+private fun StartSections(backdrop: Backdrop?, onAdd: () -> Unit, onEdit: (QuickLink) -> Unit) {
     val scope = app
     val settings = settingsState()
     val tabs by scope.vm.tabs.collectAsStateWithLifecycle()
@@ -237,7 +238,7 @@ private fun StartSections(onSearch: () -> Unit, backdrop: Backdrop?, onAdd: () -
     for (section in sections) {
         when (section) {
             HomeSection.GREETING -> Greeting(settings.greeting)
-            HomeSection.SEARCH -> SearchPill(onSearch, backdrop)
+            HomeSection.SEARCH -> SearchPill(backdrop)
             HomeSection.YOUTUBE_SEARCH -> YoutubePill(backdrop)
             HomeSection.SHORTCUTS -> {
                 StartHeader("Shortcuts")
@@ -480,7 +481,7 @@ private data class HomeSuggestion(val glyph: Glyph, val title: String, val subti
  * listed beneath it. No second field and no separate screen.
  */
 @Composable
-private fun SearchPill(onSearch: () -> Unit, backdrop: Backdrop?) {
+private fun SearchPill(backdrop: Backdrop?) {
     val scope = app
     val settings = settingsState()
     var active by remember { mutableStateOf(false) }
@@ -495,7 +496,14 @@ private fun SearchPill(onSearch: () -> Unit, backdrop: Backdrop?) {
             scope.vm.load(value)
         }
     }
-    LaunchedEffect(active) { if (active) runCatching { focus.requestFocus() } }
+    // The pill expands in place: keyboard focus stays in this field, its
+    // own suggestions and animation, never the bottom address island.
+    LaunchedEffect(active) {
+        if (active) {
+            focus.requestFocus()
+            withFrameMillis { runCatching { focus.requestFocus() } }
+        }
+    }
     BackHandler(enabled = active) { active = false }
 
     val suggestions by produceState(emptyList<HomeSuggestion>(), active, query) {
@@ -737,7 +745,7 @@ private fun ShortcutDialog(current: QuickLink?, onDismiss: () -> Unit, onRemove:
 }
 
 @Composable
-private fun PrivateHome(onSearch: () -> Unit, topInset: Dp, bottomInset: Dp) {
+private fun PrivateHome(topInset: Dp, bottomInset: Dp) {
     Box(Modifier.fillMaxSize().homeBackdrop(HomeBackdrop.PLAIN, Evo.colors)) {
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = topInset),
@@ -751,7 +759,7 @@ private fun PrivateHome(onSearch: () -> Unit, topInset: Dp, bottomInset: Dp) {
                 modifier = Modifier.semantics { heading() },
             )
             Spacer(Modifier.height(10.dp))
-            SearchPill(onSearch, backdrop = null)
+            SearchPill(backdrop = null)
             GroupedList(Modifier.widthIn(max = 560.dp)) {
                 ListRow("Nothing is kept", subtitle = "No history, search suggestions or saved session for private tabs.", glyph = Glyphs.Clock, glyphTint = Evo.colors.privateAccent)
                 ListRow(

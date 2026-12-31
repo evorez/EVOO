@@ -490,6 +490,11 @@ fun EvoSwitch(checked: Boolean, onCheckedChange: ((Boolean) -> Unit)?, enabled: 
 @Composable
 fun EvoSlider(value: Float, onValueChange: (Float) -> Unit, range: ClosedFloatingPointRange<Float>, label: String, steps: Int = 0, onFinished: (() -> Unit)? = null) {
     val accent = Evo.colors.accent
+    val restTrack = Evo.colors.fill
+    val glass = Evo.glass
+    // High Contrast / Lite (and a fully opaque glass style) force a solid
+    // thumb; translucent liquid glass only where the material is glassy.
+    val solidThumb = glass.fill >= 0.999f
     val motion = Evo.motion
     val haptics = LocalHapticFeedback.current
     val density = LocalDensity.current
@@ -565,24 +570,23 @@ fun EvoSlider(value: Float, onValueChange: (Float) -> Unit, range: ClosedFloatin
             },
         contentAlignment = Alignment.CenterStart,
     ) {
-        // Frosted track with the accent fill and a top edge light.
-        Box(
-            Modifier.fillMaxWidth().height(28.dp).clip(RoundedCornerShape(14.dp))
-                .background(Evo.colors.surfaceRaised.copy(alpha = 0.55f))
-                .border(1.dp, Evo.colors.separator.copy(alpha = 0.5f), RoundedCornerShape(14.dp)),
-        ) {
+        // Restored thin-track geometry (pre-Batch-2): one 6dp track line —
+        // rest colour full width, accent only to the current fraction.
+        // No capsule progress pill.
+        Canvas(Modifier.fillMaxWidth().height(6.dp).align(Alignment.Center)) {
+            val round = CornerRadius(size.height / 2)
+            drawRoundRect(restTrack, cornerRadius = round)
             if (shown > 0f) {
-                Box(
-                    Modifier.fillMaxHeight().fillMaxWidth(shown)
-                        .background(Brush.horizontalGradient(listOf(accent.copy(alpha = 0.7f), accent))),
-                )
+                val end = size.width * shown
+                val start = if (layoutDirection == LayoutDirection.Ltr) 0f else size.width - end
+                drawRoundRect(accent, Offset(start, 0f), Size(end, size.height), round)
             }
-            Box(
-                Modifier.fillMaxWidth().height(1.dp)
-                    .background(Color.White.copy(alpha = if (Evo.colors.isDark) 0.18f else 0.5f)),
-            )
         }
-        // The glass thumb: stretches along travel, squashes across it.
+        // Liquid-glass thumb (the track stays thin; only the thumb is
+        // glass): a translucent bubble with a top specular highlight and a
+        // faint tinted lower refraction, stretching along travel and
+        // squashing across it, springing back on release. In High
+        // Contrast / Lite it falls back to the old solid white pill.
         val thumbWidth = (36f * stretch).dp
         val thumbHeight = (24f * (1f - (stretch - 1f) * 0.55f).coerceIn(0.78f, 1f)).dp
         val travelPx = with(density) { (maxWidth - thumbWidth).toPx() }
@@ -592,9 +596,41 @@ fun EvoSlider(value: Float, onValueChange: (Float) -> Unit, range: ClosedFloatin
                 .shadow(3.dp, CircleShape)
                 .size(thumbWidth, thumbHeight)
                 .clip(CircleShape)
-                .background(Brush.linearGradient(listOf(Color.White.copy(alpha = 0.9f), Color.White.copy(alpha = 0.62f))))
-                .border(1.dp, Color.White.copy(alpha = 0.65f), CircleShape),
-        )
+                .background(
+                    Brush.linearGradient(
+                        if (solidThumb) listOf(Color.White, Color.White)
+                        else listOf(Color.White.copy(alpha = 0.78f), Color.White.copy(alpha = 0.42f)),
+                    ),
+                )
+                .border(
+                    1.dp,
+                    if (solidThumb) Evo.colors.separator.copy(alpha = 0.8f) else Color.White.copy(alpha = 0.65f),
+                    CircleShape,
+                ),
+        ) {
+            if (!solidThumb) {
+                // Specular highlight along the top of the bubble.
+                Box(
+                    Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                        .fillMaxWidth()
+                        .height(5.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.75f)),
+                )
+                // Faint tinted refraction gathering at the lower edge.
+                Box(
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(horizontal = 5.dp, vertical = 2.dp)
+                        .fillMaxWidth()
+                        .height(4.dp)
+                        .clip(CircleShape)
+                        .background(glass.tint.copy(alpha = 0.16f + glass.tintAlpha * 0.35f)),
+                )
+            }
+        }
     }
 }
 
@@ -793,6 +829,11 @@ fun ScreenScaffold(
     actions: @Composable (RowScope.() -> Unit)? = null,
     /** Extra buttons beside Back, at the start of the header (e.g. a search toggle). */
     leadingActions: @Composable (RowScope.() -> Unit)? = null,
+    /**
+     * Replaces the centred title while non-null (Settings search expands its
+     * field here, in the header itself, instead of opening a body field).
+     */
+    headerContent: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val state = remember { TitleState() }
@@ -809,23 +850,37 @@ fun ScreenScaffold(
         Box(
             Modifier
                 .fillMaxWidth()
-                .height((96.dp * (1f - fraction) + 52.dp * fraction))
+                .height((104.dp * (1f - fraction) + 56.dp * fraction))
+                .clipToBounds()
                 .drawBehind { drawRect(separator.copy(alpha = separator.alpha * fraction), Offset(0f, size.height - 0.7.dp.toPx()), Size(size.width, 0.7.dp.toPx())) },
         ) {
-            // The one title: centred, morphing size and staff position with scroll.
-            Text(
-                title,
-                style = Evo.type.display.copy(fontSize = titleFont),
-                color = Evo.colors.text,
-                textAlign = TextAlign.Center,
-                modifier = Modifier
-                    .align(Alignment.Center)
-                    .offset(y = (10.dp * (1f - fraction)))
-                    .padding(horizontal = 96.dp)
-                    .semantics { heading() },
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            if (headerContent != null) {
+                Box(Modifier.align(Alignment.Center).fillMaxWidth().padding(horizontal = 8.dp)) {
+                    headerContent()
+                }
+            } else {
+                // The one title: centred, morphing size and staff position with
+                // scroll. Expanded it may take two lines at a modest inset so
+                // long page names ("Gestures and navigation") are never cut to
+                // "Gestures and na…"; compact it returns to the single-line
+                // toolbar title between Back and the actions.
+                Text(
+                    title,
+                    style = Evo.type.display.copy(
+                        fontSize = titleFont,
+                        lineHeight = (titleFont.value * 1.08f).sp,
+                    ),
+                    color = Evo.colors.text,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .offset(y = (20.dp * (1f - fraction)))
+                        .padding(horizontal = 24.dp + (96.dp - 24.dp) * fraction)
+                        .semantics { heading() },
+                    maxLines = if (fraction < 0.5f) 2 else 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
             Row(Modifier.align(Alignment.TopStart).padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                 BarButton(Glyphs.Back, "Back", onBack)
                 if (leadingActions != null) leadingActions()

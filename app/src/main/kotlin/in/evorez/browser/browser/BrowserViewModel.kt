@@ -1476,7 +1476,12 @@ class BrowserViewModel @Inject constructor(
     private fun installCosmetics(session: EngineSession) {
         val disabled = container.siteMap.value.values.filter { it.blockingEnabled == false }.mapTo(HashSet()) { it.host }
         disabled += settings.allowlist
-        val enabled = ProtectionPolicy.toggles(settings.protection, settings.customProtection).cosmeticFiltering
+        // EVO2-10 repair: the document-start sheet follows the same master
+        // switch as network blocking (applyCosmetics already checked the
+        // resolved policy; installing it while the shield is off only
+        // flashed hidden content until commit removed it).
+        val enabled = settings.shieldEnabled &&
+            ProtectionPolicy.toggles(settings.protection, settings.customProtection).cosmeticFiltering
         val script = if (enabled) cosmetics.documentStartScript(container.blocker.engine.value, disabled) else null
         session.setDocumentStartScript("cosmetics", script)
     }

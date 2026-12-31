@@ -128,6 +128,21 @@ fun SettingsScreen(page: String?) {
     ScreenScaffold(
         current?.title ?: "Settings",
         onBack = { if (searching) closeSearch() else scope.nav.back() },
+        headerContent = if (searching && current == null) {
+            {
+                EvoTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    placeholder = "Search settings",
+                    modifier = Modifier.padding(horizontal = 52.dp),
+                    glyph = Glyphs.Search,
+                    focusRequester = focusRequester,
+                    trailing = if (query.isNotEmpty()) {
+                        { EvoIconButton(Glyphs.Close, "Clear search", onClick = { query = "" }) }
+                    } else null,
+                )
+            }
+        } else null,
         actions = if (current == null) {
             {
                 EvoIconButton(
@@ -161,8 +176,6 @@ fun SettingsScreen(page: String?) {
             when {
                 searching && current == null -> SettingsSearchContent(
                     query = query,
-                    onQueryChange = { query = it },
-                    focusRequester = focusRequester,
                     onOpen = { entry ->
                         closeSearch()
                         scope.nav.open(Screen.Settings(entry.page))
@@ -320,27 +333,17 @@ private fun searchSettingsIndex(query: String): List<SettingsEntry> {
     }
 }
 
+/**
+ * Live results under the in-header search field. The field itself lives in
+ * the scaffold header (see SettingsScreen) so opening search never swaps
+ * the screen body; this is only the results list.
+ */
 @Composable
 private fun SettingsSearchContent(
     query: String,
-    onQueryChange: (String) -> Unit,
-    focusRequester: FocusRequester,
     onOpen: (SettingsEntry) -> Unit,
 ) {
     GroupBreak(8.dp)
-    Column(Modifier.cell().fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
-        EvoTextField(
-            value = query,
-            onValueChange = onQueryChange,
-            placeholder = "Search settings",
-            glyph = Glyphs.Search,
-            focusRequester = focusRequester,
-            trailing = if (query.isNotEmpty()) {
-                { EvoIconButton(Glyphs.Close, "Clear search", onClick = { onQueryChange("") }) }
-            } else null,
-        )
-    }
-    GroupBreak()
     val results = remember(query) { searchSettingsIndex(query) }
     if (results.isEmpty()) {
         EmptyState(Glyphs.Search, "No results", "Nothing matches \u201C$query\u201D. Try another word.")

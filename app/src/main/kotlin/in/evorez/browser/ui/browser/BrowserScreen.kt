@@ -485,7 +485,7 @@ fun BrowserScreen() {
                 ) {
                     Box(Modifier.fillMaxSize().followSwipe(swipe).background(colors.background)) {
                         when {
-                            newTabPage -> NewTabPage(onSearch = { editing = true }, topInset = topInset, bottomInset = bottomInset)
+                            newTabPage -> NewTabPage(topInset = topInset, bottomInset = bottomInset)
                             error != null -> Box(Modifier.fillMaxSize().padding(top = topInset, bottom = bottomInset)) { ErrorPage(error) }
                             else -> {
                                 WebContent(session, vm, settings.edgeHistorySwipe, Modifier.fillMaxSize())

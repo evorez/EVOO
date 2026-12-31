@@ -279,6 +279,8 @@ data class BrowserSettings(
     val clearOnExit: Set<ClearableData> = emptySet(),
     // Content blocking
     val enabledFilterLists: Set<String> = setOf("evo-baseline", "easylist", "easyprivacy"),
+    /** One-shot: installs saved before Evo Shield restored ads get EasyList added once. */
+    val filterListsV2: Boolean = false,
     val customFilterLists: List<CustomFilterList> = emptyList(),
     val userRules: String = "",
     val allowlist: Set<String> = emptySet(),
