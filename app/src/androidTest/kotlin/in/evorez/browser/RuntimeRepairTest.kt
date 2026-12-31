@@ -6,7 +6,6 @@ import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.onNode
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performClick
 import `in`.evorez.browser.engine.EngineSession
