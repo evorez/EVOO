@@ -442,6 +442,7 @@ fun BrowserScreen() {
                     )
                 }
                 SplitContent(
+                    videoCrop = inPip,
                     // In the small window only the active pane's video shows;
                     // the other pane's session stays alive in the tab list
                     // and reattaches when PiP expands.
@@ -495,7 +496,7 @@ fun BrowserScreen() {
                             newTabPage -> NewTabPage(topInset = topInset, bottomInset = bottomInset)
                             error != null -> Box(Modifier.fillMaxSize().padding(top = topInset, bottom = bottomInset)) { ErrorPage(error) }
                             else -> {
-                                WebContent(session, vm, settings.edgeHistorySwipe, Modifier.fillMaxSize())
+                                WebContent(session, vm, settings.edgeHistorySwipe, Modifier.fillMaxSize(), videoCrop = inPip)
                                 PullIndicator(vm, topInset)
                             }
                         }
@@ -812,6 +813,7 @@ private fun SplitContent(
     secondarySession: EngineSession?,
     onEdit: () -> Unit,
     onOpenTabs: (SplitPaneId) -> Unit,
+    videoCrop: Boolean = false,
 ) {
     val vm = app.vm
     val tabs by vm.tabs.collectAsStateWithLifecycle()
@@ -828,6 +830,7 @@ private fun SplitContent(
                 paneId = paneId,
                 tab = tab,
                 session = if (isActive) activeSession else secondarySession,
+                videoCrop = videoCrop,
                 active = isActive,
                 maximized = maximized == paneId,
                 onActivate = { vm.setActivePane(paneId) },
@@ -896,6 +899,7 @@ private fun SplitPane(
     paneId: SplitPaneId,
     tab: Tab,
     session: EngineSession?,
+    videoCrop: Boolean = false,
     active: Boolean,
     maximized: Boolean,
     onActivate: () -> Unit,
@@ -922,7 +926,7 @@ private fun SplitPane(
                 private = tab.isPrivate,
                 onSearch = { onActivate(); onEdit() },
             )
-            else -> WebContent(session, vm, settings.edgeHistorySwipe, Modifier.fillMaxSize())
+            else -> WebContent(session, vm, settings.edgeHistorySwipe, Modifier.fillMaxSize(), videoCrop = videoCrop)
         }
 
         if (!active) {

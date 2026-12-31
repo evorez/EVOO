@@ -67,6 +67,15 @@ data class MediaState(
     val height: Int = 0,
     val muted: Boolean = false,
     val title: String = "",
+    // EVO4-12: the media element's own rect in CSS layout coordinates
+    // (getBoundingClientRect + scroll offsets), and the layout viewport
+    // width it was measured against. Zero when unknown — picture-in-picture
+    // then shows the whole page surface instead of a video crop.
+    val rectLeft: Float = 0f,
+    val rectTop: Float = 0f,
+    val rectWidth: Float = 0f,
+    val rectHeight: Float = 0f,
+    val viewportWidth: Int = 0,
 )
 
 data class PageState(

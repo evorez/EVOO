@@ -212,7 +212,13 @@ class MainActivity : FragmentActivity(), ActivityBridge {
     fun enterPip(width: Int, height: Int) {
         val playing = viewModel.fullscreen?.session?.state?.value?.media?.playing
             ?: viewModel.session.value?.state?.value?.media?.playing == true
-        runCatching { enterPictureInPictureMode(pipParams(width, height, playing).build()) }
+        // EVO4-12: stand our own media session down BEFORE the transition,
+        // not after it (onPictureInPictureModeChanged is too late): two
+        // active sessions race for focus and mobile players pause when
+        // they lose it. Restored if the entry does not happen.
+        container.media.suppressPublish = true
+        val entered = runCatching { enterPictureInPictureMode(pipParams(width, height, playing).build()) }.getOrDefault(false)
+        if (!entered) container.media.suppressPublish = false
     }
 
     private fun pipParams(width: Int, height: Int, playing: Boolean): PictureInPictureParams.Builder {
@@ -250,7 +256,15 @@ class MainActivity : FragmentActivity(), ActivityBridge {
                     // which reads as "PiP auto-pauses" on mobile-UA pages.
                     // Android only auto-enters from fullscreen video, so a
                     // paused inline video never surprises anyone.
-                    PipVideo(video?.width ?: 0, video?.height ?: 0, video?.playing == true, on && video != null)
+                    // EVO4-12: prefer the element rect's aspect — the picture
+                    // the user sees — over the stream's intrinsic size.
+                    val rectAspect = video?.takeIf { it.rectWidth > 0f && it.rectHeight > 0f }
+                    PipVideo(
+                        rectAspect?.rectWidth?.toInt() ?: video?.width ?: 0,
+                        rectAspect?.rectHeight?.toInt() ?: video?.height ?: 0,
+                        video?.playing == true,
+                        on && video != null,
+                    )
                 }
                 .distinctUntilChanged()
                 .collect { video ->

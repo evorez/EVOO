@@ -582,6 +582,9 @@ internal class WebViewSession(
             val data = message.data ?: return@addWebMessageListener
             if (data.length > 2_000) return@addWebMessageListener
             val json = runCatching { JSONObject(data) }.getOrNull() ?: return@addWebMessageListener
+            val rect = json.optJSONArray("rect")
+            fun rectPart(index: Int): Float =
+                rect?.optDouble(index)?.toFloat()?.takeIf { it.isFinite() }?.coerceIn(-100_000f, 100_000f) ?: 0f
             val media = MediaState(
                 playing = json.optBoolean("playing"),
                 isVideo = json.optBoolean("video"),
@@ -589,6 +592,11 @@ internal class WebViewSession(
                 height = json.optInt("height").coerceIn(0, 16_384),
                 muted = json.optBoolean("muted"),
                 title = json.optString("title").take(200).ifEmpty { mutableState.value.title },
+                rectLeft = rectPart(0),
+                rectTop = rectPart(1),
+                rectWidth = rectPart(2).coerceAtLeast(0f),
+                rectHeight = rectPart(3).coerceAtLeast(0f),
+                viewportWidth = json.optInt("vw").coerceIn(0, 16_384),
             )
             mediaReply = replyProxy
             update { copy(media = media) }

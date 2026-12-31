@@ -96,6 +96,44 @@ class RuntimeRepairTest : BrowserTest() {
     }
 
     /**
+     * EVO4-12 visual evidence: in PiP the window must show the VIDEO ONLY
+     * (no browser chrome around it, no surrounding page) and the video
+     * must keep advancing. A screenshot is saved for inspection; frame
+     * advance is measured on the element's own clock, not its flags.
+     */
+    @Test
+    fun pipShowsVideoOnlyAndKeepsAdvancing() {
+        assumeTrue(
+            "No picture-in-picture here",
+            activity.packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE),
+        )
+        assumeTrue("This WebView can't report playback", container.engine.capabilities.mediaBridge)
+        load("/video", "Video")
+        val session = vm.session.value!!
+        ui { session.evaluate("var v=document.getElementById('clip');v.muted=true;v.currentTime=0;v.play();") }
+        fun paused() = readJs(session, "document.getElementById('clip').paused") == "true"
+        fun currentTime() = readJs(session, "document.getElementById('clip').currentTime").toDoubleOrNull() ?: -1.0
+        poll("the inline video to be playing") { !paused() }
+        poll("the address-bar PiP button") {
+            compose.onAllNodesWithContentDescription("Picture in picture").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithContentDescription("Picture in picture").performClick()
+        poll("picture-in-picture entry") { activity.inPictureInPicture }
+        Thread.sleep(800)
+        screenshot("pip-video-only")
+        val before = currentTime()
+        Thread.sleep(1_500)
+        val after = currentTime()
+        assertTrue("video stopped advancing in PiP: $before -> $after", after > before)
+        assertTrue("video paused in PiP", !paused())
+        // No browser chrome may survive into the small window.
+        assertTrue(
+            "address chrome visible in PiP",
+            compose.onAllNodesWithContentDescription("Toolbar").fetchSemanticsNodes().isEmpty(),
+        )
+    }
+
+    /**
      * Both split panes run simultaneously: two independent counters keep
      * advancing while both panes are on screen, unfocused pane included.
      */

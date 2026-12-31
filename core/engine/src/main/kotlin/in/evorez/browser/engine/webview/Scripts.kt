@@ -19,18 +19,26 @@ internal object Scripts {
             if (e.type === 'play' || e.type === 'playing') current = m;
             if (current !== m && !m.paused) current = m;
             if (current !== m) return;
+            var rect = null;
+            try {
+              var b = m.getBoundingClientRect();
+              if (b.width > 0 && b.height > 0) rect = [b.left + window.scrollX, b.top + window.scrollY, b.width, b.height];
+            } catch (_) {}
             try {
               $MEDIA_BRIDGE.postMessage(JSON.stringify({
                 playing: !m.paused && !m.ended,
                 video: m.tagName === 'VIDEO',
                 width: m.videoWidth || 0, height: m.videoHeight || 0,
                 muted: !!(m.muted || m.volume === 0),
+                rect: rect,
+                vw: document.documentElement.clientWidth || 0,
                 title: (window === window.top ? document.title : '').slice(0, 200)
               }));
             } catch (_) {}
           }
           ['play','playing','pause','ended','emptied','volumechange','resize','loadedmetadata']
             .forEach(function(n){ document.addEventListener(n, report, true); });
+          window.addEventListener('resize', function(){ if (current) report({ type: 'resize', target: current }); });
           $MEDIA_BRIDGE.onmessage = function(event) {
             var m = current || document.querySelector('video,audio');
             if (!m) return;
