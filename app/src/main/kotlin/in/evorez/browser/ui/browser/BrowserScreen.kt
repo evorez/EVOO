@@ -64,6 +64,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.Canvas
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
@@ -289,6 +291,26 @@ fun BrowserScreen() {
         }
         moved != currentTabBar
     }
+    // EVO4-36: long-press the pill (holdGesture on the address text) to
+    // pick it up and carry it; dropping it past the midline docks it at
+    // the other edge and persists, dropping it home springs it back.
+    // BAR/SPLIT keep settings-based placement: their hosts carry no
+    // carriedBy translation, so their hold stays the page-actions menu.
+    val addressBarMover = rememberAddressBarMover(listOf(look.position, look.style))
+    addressBarMover.enabled = look.style != AddressBarStyle.BAR && look.style != AddressBarStyle.SPLIT
+    val currentLook by rememberUpdatedState(look)
+    addressBarMover.onDrop = { dropped, area ->
+        val moved = AddressBarPlacement.drop(
+            currentLook,
+            (dropped.left + dropped.right) / 2,
+            (dropped.top + dropped.bottom) / 2,
+            area.width, area.height, 0f,
+        )
+        if (moved.position != currentLook.position) {
+            scope.container.updateSettings { it.copy(addressBar = moved) }
+        }
+        moved.position != currentLook.position
+    }
     val panel = rememberPanelState()
     val swipe = rememberTabSwipe(
         SwipeConfig(
@@ -320,6 +342,7 @@ fun BrowserScreen() {
         toolbar = { toolbarOpen = true },
         doubleTap = doubleTap,
         swipe = swipe,
+        mover = addressBarMover,
         hold = { addressMenu = true },
         bookmark = vm::toggleBookmark,
         selectTab = vm::select,
@@ -414,7 +437,7 @@ fun BrowserScreen() {
         if (collapse.value == 0f || it.height > pillExtent) pillExtent = it.height
     }
 
-    Box(Modifier.fillMaxSize()) {
+    Box(Modifier.fillMaxSize().onGloballyPositioned { addressBarMover.area = it.boundsInRoot() }) {
         Column(Modifier.fillMaxSize().background(colors.background).imePadding()) {
             val band = if (newTabPage) colors.background else chrome
             val activeSplit = split
