@@ -23,7 +23,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.ScrollState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -110,6 +111,11 @@ fun SettingsScreen(page: String?) {
     // opens it; typing filters every setting, and a result opens its page.
     var searching by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
+    // EVO4-34: every destination (root list, each page, search results)
+    // keeps its own scroll position across navigation — gesture Back and
+    // toolbar Back alike — instead of every return landing at the top.
+    val hostScrollKey = if (searching) "search" else page ?: "root"
+    val hostScroll = rememberSaveable(hostScrollKey, saver = ScrollState.Saver) { ScrollState(0) }
     val focusRequester = remember { FocusRequester() }
     val context = LocalContext.current
     val rootView = LocalView.current
@@ -171,7 +177,7 @@ fun SettingsScreen(page: String?) {
         if (settingsGlass) SettingsGlassBackdrop()
         CompositionLocalProvider(LocalCardColor provides settingsCardColor) {
         GroupedList(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding().imePadding(),
+            Modifier.fillMaxSize().verticalScroll(hostScroll).navigationBarsPadding().imePadding(),
         ) {
             when {
                 searching && current == null -> SettingsSearchContent(

@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LinearProgressIndicator
@@ -143,7 +145,7 @@ fun DownloadsScreen() {
         },
     ) {
         if (records.isEmpty()) EmptyState(Glyphs.Download, "No downloads", "Files you download appear here.")
-        LazyColumn(Modifier.fillMaxWidth().weight(1f), contentPadding = listPadding()) {
+        LazyColumn(Modifier.fillMaxWidth().weight(1f), state = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }, contentPadding = listPadding()) {
             itemsIndexed(records, key = { _, record -> record.id }) { index, record ->
                 val transfer = progress[record.id]
                 val checked = record.id in selectedIds

@@ -6,12 +6,13 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -111,7 +112,7 @@ fun HistoryScreen() {
         )
         if (mostVisited) {
             val sites = frequent.filter { query.isBlank() || it.title.contains(query.trim(), true) || it.url.contains(query.trim(), true) }
-            LazyColumn(Modifier.fillMaxWidth().weight(1f), contentPadding = listPadding()) {
+            LazyColumn(Modifier.fillMaxWidth().weight(1f), state = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }, contentPadding = listPadding()) {
                 items(sites.size, key = { sites[it].url }) { index ->
                     val site = sites[index]
                     GroupedItem(index, sites.size, separatorInset = LEADING_INSET) {
@@ -136,7 +137,7 @@ fun HistoryScreen() {
                 if (query.isBlank()) "Pages you visit in normal tabs appear here." else "Try another search.",
             )
         }
-        LazyColumn(Modifier.fillMaxWidth().weight(1f), contentPadding = listPadding(0.dp)) {
+        LazyColumn(Modifier.fillMaxWidth().weight(1f), state = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }, contentPadding = listPadding(0.dp)) {
             days.forEach { (day, list) ->
                 item(key = "day:$day") { SectionHeader(day) }
                 items(list.size, key = { list[it].id }) { index ->

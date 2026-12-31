@@ -35,7 +35,9 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
@@ -149,7 +151,7 @@ internal fun AppearancePage(settings: BrowserSettings, update: Update) {
         AddressBarPreview(draft ?: settings)
         Box(Modifier.weight(1f).settingsElasticScroll()) {
         GroupedList(
-            Modifier.fillMaxSize().animateContentSize(Evo.motion.size()).verticalScroll(rememberScrollState()).navigationBarsPadding(),
+            Modifier.fillMaxSize().animateContentSize(Evo.motion.size()).verticalScroll(rememberSaveable(saver = ScrollState.Saver) { ScrollState(0) }).navigationBarsPadding(),
         ) {
             val preview: Preview = { change -> draft = change(settings) }
             ThemeSection(settings, update)
@@ -331,7 +333,7 @@ internal fun CollapsibleHeader(title: String, open: Boolean, onToggle: () -> Uni
 
 @Composable
 private fun GlassSection(settings: BrowserSettings, update: Update, preview: Preview) {
-    var open by remember { mutableStateOf(false) }
+    var open by rememberSaveable { mutableStateOf(false) }
     val glass = settings.glass
     fun glassOf(change: GlassSettings.(Int) -> GlassSettings): BrowserSettings.(Int) -> BrowserSettings =
         { value -> withGlass { it.change(value) } }
@@ -412,7 +414,7 @@ private fun BarsSubhead(title: String) {
  */
 @Composable
 private fun BarsSection(settings: BrowserSettings, update: Update, preview: Preview) {
-    var open by remember { mutableStateOf(false) }
+    var open by rememberSaveable { mutableStateOf(false) }
     CollapsibleHeader("Address bar & tabs", open) { open = !open }
     if (open) {
         BarsSubhead("Address bar")
@@ -473,7 +475,7 @@ private fun AddressBarControls(settings: BrowserSettings, update: Update, previe
 
 @Composable
 private fun MotionSection(settings: BrowserSettings, update: Update, preview: Preview) {
-    var open by remember { mutableStateOf(false) }
+    var open by rememberSaveable { mutableStateOf(false) }
     val motion = settings.motion
     fun motionOf(change: MotionSettings.(Int) -> MotionSettings): BrowserSettings.(Int) -> BrowserSettings =
         { value -> withMotion { it.change(value) } }

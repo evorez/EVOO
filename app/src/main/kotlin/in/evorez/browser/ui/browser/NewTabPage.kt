@@ -75,6 +75,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -441,19 +442,31 @@ private fun RollingClock() {
     }
 }
 
+/**
+ * EVO4-03: one clock voice, sized against the 32sp greeting (display at
+ * ~0.72x) instead of the 15sp label, which read as a footnote under the
+ * greeting and could clip inside its tiny box at large font scales.
+ */
+@Composable
+private fun clockStyle() = Evo.type.display.copy(
+    fontSize = (Evo.type.display.fontSize.value * 0.72f).sp,
+    lineHeight = (Evo.type.display.fontSize.value * 0.84f).sp,
+)
+
 @Composable
 private fun ClockColon() {
-    Text(":", style = Evo.type.label, color = Evo.colors.textMuted, maxLines = 1)
+    Text(":", style = clockStyle(), color = Evo.colors.textMuted, maxLines = 1)
 }
 
 @Composable
 private fun ClockDigit(digit: Int, reduced: Boolean) {
+    val style = clockStyle()
     Box(
-        Modifier.width(11.dp).height(18.dp).clipToBounds(),
+        Modifier.width((style.fontSize.value * 0.74f).dp).height(style.lineHeight.value.dp).clipToBounds(),
         contentAlignment = Alignment.Center,
     ) {
         if (reduced) {
-            Text("$digit", style = Evo.type.label, color = Evo.colors.text, maxLines = 1)
+            Text("$digit", style = style, color = Evo.colors.text, maxLines = 1)
         } else {
             AnimatedContent(
                 targetState = digit,
@@ -465,7 +478,7 @@ private fun ClockDigit(digit: Int, reduced: Boolean) {
                 },
                 label = "clockDigit",
             ) { value ->
-                Text("$value", style = Evo.type.label, color = Evo.colors.text, maxLines = 1)
+                Text("$value", style = style, color = Evo.colors.text, maxLines = 1)
             }
         }
     }

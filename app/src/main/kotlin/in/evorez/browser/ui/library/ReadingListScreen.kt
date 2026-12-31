@@ -5,6 +5,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
@@ -48,7 +50,7 @@ fun ReadingListScreen() {
         if (articles.isEmpty()) {
             EmptyState(Glyphs.Reader, "Nothing saved", "Save an article from reader view to read it offline.")
         }
-        LazyColumn(Modifier.fillMaxWidth().weight(1f), contentPadding = listPadding()) {
+        LazyColumn(Modifier.fillMaxWidth().weight(1f), state = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }, contentPadding = listPadding()) {
             items(articles.size, key = { articles[it].id }) { index ->
                 val article = articles[index]
                 GroupedItem(index, articles.size, separatorInset = LEADING_INSET) {
