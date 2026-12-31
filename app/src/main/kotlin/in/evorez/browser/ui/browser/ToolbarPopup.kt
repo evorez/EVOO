@@ -41,6 +41,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -136,6 +137,14 @@ fun ToolbarPopup(
     val panelBounds = remember { floatArrayOf(0f, 1f) } // top, height (window coords)
     val rowAnchors = remember { HashMap<String, Float>() }
 
+    // EVO4-15: the panel owns its scroll position; every sub-panel entry
+    // saves the parent menu's offset and returning (Back or the panel's
+    // own back row) restores it, so the menu resumes where it was left.
+    val scrollState = rememberScrollState()
+    var savedScroll by remember { mutableIntStateOf(0) }
+    LaunchedEffect(panel) {
+        if (panel == null) scrollState.scrollTo(savedScroll)
+    }
     BackHandler { if (panel != null) panel = null else onDismiss() }
     fun open(screen: Screen) {
         onDismiss()
@@ -265,7 +274,7 @@ fun ToolbarPopup(
                             motion.size(),
                             alignment = if (anchorFraction < 0.5f) Alignment.TopEnd else Alignment.BottomEnd,
                         )
-                        .verticalScroll(rememberScrollState())
+                        .verticalScroll(scrollState)
                         .padding(vertical = 6.dp),
                 ) {
                     if (dnsOpen) {
@@ -428,9 +437,9 @@ fun ToolbarPopup(
                     } else {
                         if (ToolbarShortcut.NEW_TAB in shownShortcuts) row("New tab", Glyphs.Plus) { act { vm.newTab(private = false) } }
                         if (ToolbarShortcut.NEW_INCOGNITO_TAB in shownShortcuts) row("New incognito tab", Glyphs.Private) { act { vm.newTab(private = true) } }
-                        if (ToolbarShortcut.BOOKMARKS in shownShortcuts) row("Bookmarks", Glyphs.Bookmark) { if (popupOn) panel = "bookmarks" else open(Screen.Bookmarks) }
-                        if (ToolbarShortcut.HISTORY in shownShortcuts) row("History", Glyphs.Clock) { if (popupOn) panel = "history" else open(Screen.History) }
-                        if (ToolbarShortcut.DOWNLOADS in shownShortcuts) row("Downloads", Glyphs.Download) { if (popupOn) panel = "downloads" else open(Screen.Downloads) }
+                        if (ToolbarShortcut.BOOKMARKS in shownShortcuts) row("Bookmarks", Glyphs.Bookmark) { if (popupOn) { savedScroll = scrollState.value; panel = "bookmarks" } else open(Screen.Bookmarks) }
+                        if (ToolbarShortcut.HISTORY in shownShortcuts) row("History", Glyphs.Clock) { if (popupOn) { savedScroll = scrollState.value; panel = "history" } else open(Screen.History) }
+                        if (ToolbarShortcut.DOWNLOADS in shownShortcuts) row("Downloads", Glyphs.Download) { if (popupOn) { savedScroll = scrollState.value; panel = "downloads" } else open(Screen.Downloads) }
                         if (ToolbarShortcut.SPLIT_VIEW in shownShortcuts) {
                             val splitNow = vm.splitState
                             row(
@@ -476,20 +485,20 @@ fun ToolbarPopup(
                         ) {
                             scope.container.updateSettings { it.copy(liteMode = !settings.liteMode) }
                         }
-                        if (ToolbarShortcut.PRIVATE_DNS in shownShortcuts) row("Private DNS", Glyphs.Server, value = dnsName, chevron = true) { panel = "dns" }
+                        if (ToolbarShortcut.PRIVATE_DNS in shownShortcuts) row("Private DNS", Glyphs.Server, value = dnsName, chevron = true) { savedScroll = scrollState.value; panel = "dns" }
 
                         if (ToolbarShortcut.SETTINGS in shownShortcuts) row("Settings", Glyphs.Settings) { open(Screen.Settings()) }
                         if (ToolbarShortcut.PROFILES in shownShortcuts && vm.splitState == null) row(
                             "Profiles", Glyphs.Layers,
                             value = settings.activeProfile.name, chevron = true,
                         ) {
-                            if (vm.profilesSupported) panel = "profiles" else open(Screen.Settings("profiles"))
+                            if (vm.profilesSupported) { savedScroll = scrollState.value; panel = "profiles" } else open(Screen.Settings("profiles"))
                         }
                         if (ToolbarShortcut.ALL_TABS in shownShortcuts) row("All tabs", Glyphs.Tabs, value = tabs.visibleTabs.size.toString()) {
                             vm.captureThumbnail()
                             open(Screen.Tabs())
                         }
-                        if (ToolbarShortcut.READING_LIST in shownShortcuts) row("Reading list", Glyphs.Reader) { if (popupOn) panel = "reading" else open(Screen.ReadingList) }
+                        if (ToolbarShortcut.READING_LIST in shownShortcuts) row("Reading list", Glyphs.Reader) { if (popupOn) { savedScroll = scrollState.value; panel = "reading" } else open(Screen.ReadingList) }
                         if (ToolbarShortcut.PIN_TAB in shownShortcuts) row("Pin tab", Glyphs.Pin, checked = tab?.pinned == true, enabled = tab != null) {
                             tab?.let { vm.setPinned(it.id, !it.pinned) }
                         }
@@ -553,7 +562,7 @@ fun ToolbarPopup(
                             }
                         }
                         row("Wallet", Glyphs.Wallet) { open(Screen.Settings("wallet")) }
-                        if (ToolbarShortcut.PRIVACY_DASHBOARD in shownShortcuts) row("Privacy dashboard", Glyphs.ShieldCheck) { if (popupOn) panel = "privacy" else open(Screen.Privacy) }
+                        if (ToolbarShortcut.PRIVACY_DASHBOARD in shownShortcuts) row("Privacy dashboard", Glyphs.ShieldCheck) { if (popupOn) { savedScroll = scrollState.value; panel = "privacy" } else open(Screen.Privacy) }
                         if (ToolbarShortcut.EXIT in shownShortcuts) row("Exit", Glyphs.External, showDivider = false) {
                             vm.closeAll(private = false)
                             vm.closeAll(private = true)
