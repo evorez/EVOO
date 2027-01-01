@@ -76,35 +76,65 @@ class PageContext(@Volatile var policy: EffectivePolicy) {
     }
 }
 
+/**
+ * Why a request was blocked or let through (Shield 2.0 shared decision
+ * model). [ShieldDecision.category] stays the counting authority in the
+ * ViewModel; the reason is for diagnostics and tests.
+ */
+enum class ShieldReason {
+    USER_DISABLED, ALLOWED_BY_TOGGLE, THIRD_PARTY_FRAME, THIRD_PARTY_SCRIPT,
+    BLOCKED_ADS, BLOCKED_TRACKERS, BLOCKED_CUSTOM,
+}
+
+data class ShieldDecision(val category: BlockCategory?, val reason: ShieldReason?)
+
 class RequestFilter(
     private val engine: () -> FilterEngine,
     private val suffixes: PublicSuffixList = PublicSuffixList.bundled,
 ) {
     /** The category to block [request] under, or null to let it through. */
-    fun decide(page: PageContext, request: ResourceRequest): BlockCategory? {
+    fun decide(page: PageContext, request: ResourceRequest): BlockCategory? = decideDetailed(page, request).category
+
+    /** Same decision with its [ShieldReason]. */
+    fun decideDetailed(page: PageContext, request: ResourceRequest): ShieldDecision {
         if (request.isMainFrame) {
             page.pending = request.url
             page.documentRequested()
-            return null
+            return ShieldDecision(null, null)
         }
         val policy = page.policy
-        if (!policy.blockingEnabled) return null
+        if (!policy.blockingEnabled) return ShieldDecision(null, ShieldReason.USER_DISABLED)
         val referrer = request.headers.entries.firstOrNull { it.key.equals("Referer", true) }?.value
-        val top = page.topFor(referrer) ?: return null
+        // Shield 2.0: an unknown page context must not skip the engine
+        // (the previous allow-by-default leaked early/restored-tab
+        // requests). Fall back to the referer, then to the request URL
+        // itself (first-party assumption): domain-scoped rules may miss,
+        // unscoped host/path rules still match.
+        val top = page.topFor(referrer) ?: referrer ?: request.url
         val types = RequestTypes.infer(request.url, request.headers, false)
-        val host = hostOf(request.url) ?: return null
+        val host = hostOf(request.url) ?: return ShieldDecision(null, null)
         val topHost = hostOf(top)
         // Sign-in endpoints are exempt from the blunt third-party toggles: blocking
         // accounts.google.com's script or frame is how strict mode breaks Google login.
         if (topHost != null && suffixes.isThirdParty(host, topHost) && !isGoogleSignInHost(host)) {
-            if (policy.toggles.blockThirdPartyFrames && types == ResourceTypes.SUBDOCUMENT) return BlockCategory.ADS
-            if (policy.toggles.blockThirdPartyScripts && looksLikeScript(request, types)) return BlockCategory.ADS
+            if (policy.toggles.blockThirdPartyFrames && types == ResourceTypes.SUBDOCUMENT) {
+                return ShieldDecision(BlockCategory.ADS, ShieldReason.THIRD_PARTY_FRAME)
+            }
+            if (policy.toggles.blockThirdPartyScripts && looksLikeScript(request, types)) {
+                return ShieldDecision(BlockCategory.ADS, ShieldReason.THIRD_PARTY_SCRIPT)
+            }
         }
-        val match = engine().match(request.url, referrer ?: top, types) ?: return null
+        val match = engine().match(request.url, referrer ?: top, types) ?: return ShieldDecision(null, null)
         return when (match.category) {
-            BlockCategory.ADS -> match.category.takeIf { policy.toggles.blockAds }
-            BlockCategory.TRACKERS -> match.category.takeIf { policy.toggles.blockTrackers }
-            BlockCategory.CUSTOM -> match.category
+            BlockCategory.ADS -> ShieldDecision(
+                match.category.takeIf { policy.toggles.blockAds },
+                if (policy.toggles.blockAds) ShieldReason.BLOCKED_ADS else ShieldReason.ALLOWED_BY_TOGGLE,
+            )
+            BlockCategory.TRACKERS -> ShieldDecision(
+                match.category.takeIf { policy.toggles.blockTrackers },
+                if (policy.toggles.blockTrackers) ShieldReason.BLOCKED_TRACKERS else ShieldReason.ALLOWED_BY_TOGGLE,
+            )
+            BlockCategory.CUSTOM -> ShieldDecision(match.category, ShieldReason.BLOCKED_CUSTOM)
         }
     }
 

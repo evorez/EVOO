@@ -65,6 +65,60 @@ class AdblockE2ETest : BrowserTest() {
         ui { container.updateSettings { it.copy(shieldEnabled = true) } }
     }
 
+    /**
+     * Shield 2.0 Phase 7 gate: every interception path (classic script,
+     * fetch, XHR, sendBeacon, dynamically inserted script, img, iframe)
+     * must fail JS-visibly AND never reach the destination server — the
+     * exact property the old HTTP 200 empty responses violated (fetch
+     * resolved, onload fired: benchmarks counted ads "reachable").
+     * Shield OFF control proves the fixture itself is fetchable.
+     */
+    @Test
+    fun shieldRejectsEveryPathWithoutReachingNetwork() {
+        ui {
+            container.updateSettings {
+                it.copy(
+                    shieldEnabled = true,
+                    enabledFilterLists = setOf("evo-baseline", "easylist", "easyprivacy"),
+                )
+            }
+        }
+        poll("the production engine to carry easylist", 120_000) {
+            container.blocker.engine.value.statsBySource.containsKey("easylist")
+        }
+        fun flag(name: String) = evaluate("window.__shield && window.__shield.$name")
+
+        server.requests.clear()
+        load("/shieldcheck", "Shield check")
+        poll("script error event") { flag("scriptError").contains("true") }
+        poll("fetch rejected") { flag("fetch").contains("rejected") }
+        poll("xhr error event") { flag("xhr").contains("error") }
+        poll("img error event") { flag("imgError").contains("true") }
+        poll("dynamic script error") { flag("dynError").contains("true") }
+        poll("beacon attempted") { !flag("beacon").contains("null") && flag("beacon").isNotBlank() }
+        poll("control script loaded") { flag("keepLoaded").contains("true") }
+        poll("control fetch resolved") { flag("keepFetch").contains("resolved") }
+        poll("control xhr loaded") { flag("keepXhr").contains("load") }
+        poll("control img loaded") { flag("keepImg").contains("true") }
+        Thread.sleep(1_500)
+        assertTrue("ad script executed with shield ON", !evaluate("window.adScript").contains("true"))
+        for (path in listOf("/ads/cbr.js", "/ads/spacer.gif", "/ads/rectangle_", "/ads/fetchprobe", "/ads/xhrprobe", "/ads/beaconprobe")) {
+            assertTrue("$path reached the network with shield ON: ${server.requests}", !fetched(path))
+        }
+        assertTrue("control script not fetched: ${server.requests}", fetched("/keep.js"))
+        assertTrue("control fetch not fetched: ${server.requests}", fetched("/keep-fetch"))
+
+        // Shield OFF: the same probes must succeed end to end.
+        ui { container.updateSettings { it.copy(shieldEnabled = false) } }
+        server.requests.clear()
+        load("/shieldcheck", "Shield check")
+        poll("ad script executed with shield OFF") { evaluate("window.adScript").contains("true") }
+        poll("ad fetch resolved with shield OFF") { flag("fetch").contains("resolved") }
+        poll("ad xhr loaded with shield OFF") { flag("xhr").contains("load") }
+        poll("beacon reached server with shield OFF") { fetched("/ads/beaconprobe") }
+        ui { container.updateSettings { it.copy(shieldEnabled = true) } }
+    }
+
     @Test
     fun compactBaselineKeepsVideoAndContentRequests() {
         val engine = FilterEngine.build(FilterListCatalog.bundledSources())

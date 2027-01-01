@@ -171,6 +171,41 @@ class TestServer : Closeable {
         "/ads/spacer.gif" -> Reply(GIF_1X1, type = "image/gif")
         "/ads/rectangle_300x250" -> page("Ad frame", "<p>advert</p>")
         "/keep.js" -> Reply("window.keepScript = true", type = "text/javascript")
+        "/ads/fetchprobe" -> Reply("ad-fetch-probe", type = "text/plain")
+        "/ads/xhrprobe" -> Reply("ad-xhr-probe", type = "text/plain")
+        "/ads/beaconprobe" -> Reply("ok", type = "text/plain")
+        "/keep-fetch" -> Reply("keep-fetch", type = "text/plain")
+        "/keep.gif" -> Reply(GIF_1X1, type = "image/gif")
+        // Shield 2.0 fixture: one probe per interception path. Flags land
+        // on window.__shield; the test asserts both the JS-visible outcome
+        // and that blocked probes never reach this server.
+        "/shieldcheck" -> page(
+            "Shield check",
+            "<script>window.__shield = {};</script>" +
+                "<script src=\"/ads/cbr.js\" onerror=\"window.__shield.scriptError=true\"></script>" +
+                "<script src=\"/keep.js\" onload=\"window.__shield.keepLoaded=true\"></script>" +
+                "<img src=\"/ads/spacer.gif\" onerror=\"window.__shield.imgError=true\" onload=\"window.__shield.imgLoad=true\">" +
+                "<img src=\"/keep.gif\" onload=\"window.__shield.keepImg=true\" onerror=\"window.__shield.keepImgError=true\">" +
+                "<iframe src=\"/ads/rectangle_300x250\"></iframe>" +
+                "<script>" +
+                "(function(){" +
+                "fetch('/ads/fetchprobe').then(function(r){window.__shield.fetch='resolved:'+r.status}).catch(function(e){window.__shield.fetch='rejected'});" +
+                "fetch('/keep-fetch').then(function(r){window.__shield.keepFetch='resolved:'+r.status}).catch(function(e){window.__shield.keepFetch='rejected'});" +
+                "var x=new XMLHttpRequest(); x.open('GET','/ads/xhrprobe');" +
+                "x.onerror=function(){window.__shield.xhr='error'};" +
+                "x.onload=function(){window.__shield.xhr='load:'+x.status};" +
+                "x.send();" +
+                "var kx=new XMLHttpRequest(); kx.open('GET','/keep-fetch');" +
+                "kx.onerror=function(){window.__shield.keepXhr='error'};" +
+                "kx.onload=function(){window.__shield.keepXhr='load:'+kx.status};" +
+                "kx.send();" +
+                "try{window.__shield.beacon=navigator.sendBeacon('/ads/beaconprobe','x')?'queued':'refused'}catch(e){window.__shield.beacon='threw'}" +
+                "var d=document.createElement('script'); d.src='/ads/cbr.js';" +
+                "d.onerror=function(){window.__shield.dynError=true};" +
+                "(document.head||document.documentElement).appendChild(d);" +
+                "})();" +
+                "</script>",
+        )
         "/counter" -> page(
             counterTitle(query),
             "<div id=\"n\">0</div>" +

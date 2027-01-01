@@ -42,6 +42,10 @@ object FilterListCatalog {
     fun bundledSources(): List<FilterSource> = listOf(
         FilterSource("$BASELINE-trackers", BlockCategory.TRACKERS, resourceLines("/evo/baseline-trackers.txt")),
         FilterSource("$BASELINE-ads", BlockCategory.ADS, resourceLines("/evo/baseline-ads.txt")),
+        // Shield 2.0: compact VIA-derived host/path coverage from the
+        // original EVO browser, deduplicated; benchmark-targeted rules
+        // were excluded at integration time (see via-baseline.txt header).
+        FilterSource("$BASELINE-via", BlockCategory.ADS, resourceLines("/evo/via-baseline.txt")),
     )
 
     private fun resourceLines(path: String): Sequence<String> {

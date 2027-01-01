@@ -24,6 +24,7 @@ import `in`.evorez.browser.blocker.BlockCategory
 import `in`.evorez.browser.blocking.Cosmetics
 import `in`.evorez.browser.blocking.PageContext
 import `in`.evorez.browser.blocking.RequestFilter
+import `in`.evorez.browser.blocking.ShieldGuard
 import `in`.evorez.browser.privacy.PublicSuffixList
 import `in`.evorez.browser.dns.EncryptedDns
 import `in`.evorez.browser.downloads.DangerousFiles
@@ -416,7 +417,7 @@ class BrowserViewModel @Inject constructor(
             }
         }
         viewModelScope.launch { container.siteMap.drop(1).collect { reconfigureAll() } }
-        viewModelScope.launch { container.blocker.engine.drop(1).collect { sessions.values.forEach(::installCosmetics) } }
+        viewModelScope.launch { container.blocker.engine.drop(1).collect { sessions.values.forEach(::installCosmetics); sessions.values.forEach(::installShieldGuard) } }
         viewModelScope.launch { mutableTabs.debounce(700).collect(::saveSession) }
         // Turning tab restore off forgets the saved tabs straight away, not at the next start.
         viewModelScope.launch {
@@ -1340,7 +1341,7 @@ class BrowserViewModel @Inject constructor(
         sessions[tab.id] = created
         tabIds[created] = tab.id
         pages[created] = PageContext(policy).also { it.pending = tab.url }
-        installCosmetics(created)
+        installCosmetics(created); installShieldGuard(created)
         installWallet(created, tab)
         installPasswords(created, tab)
         val state = savedStates.remove(tab.id)?.takeIf { it.first == tab.url }?.second
@@ -1482,6 +1483,7 @@ class BrowserViewModel @Inject constructor(
             page.policy = policyFor(url)
             session.configure(configFor(tab, page.policy))
             installCosmetics(session)
+            installShieldGuard(session)
             if (session === mutableSession.value && before != page.policy && url.startsWith("http")) session.reload()
         }
         suspendExcess()
@@ -1498,6 +1500,25 @@ class BrowserViewModel @Inject constructor(
             ProtectionPolicy.toggles(settings.protection, settings.customProtection).cosmeticFiltering
         val script = if (enabled) cosmetics.documentStartScript(container.blocker.engine.value, disabled) else null
         session.setDocumentStartScript("cosmetics", script)
+    }
+
+    /**
+     * Shield 2.0: early JS-layer rejection (fetch/XHR/sendBeacon/WebSocket)
+     * from a document-start guard carrying the bundled host set. Mirrors
+     * [installCosmetics]' lifecycle: installed at session creation,
+     * refreshed on settings and engine changes, removed when the shield
+     * or the relevant toggles are off. The network layer stays the
+     * authoritative backstop (see ShieldGuard).
+     */
+    private fun installShieldGuard(session: EngineSession) {
+        val toggles = ProtectionPolicy.toggles(settings.protection, settings.customProtection)
+        val enabled = settings.shieldEnabled && (toggles.blockAds || toggles.blockTrackers)
+        val script = if (enabled && engine.capabilities.documentStartScripts) {
+            val disabled = container.siteMap.value.values.filter { it.blockingEnabled == false }.mapTo(HashSet()) { it.host }
+            disabled += settings.allowlist
+            ShieldGuard.build(disabled)
+        } else null
+        session.setDocumentStartScript("shield", script)
     }
 
     /**
@@ -2103,8 +2124,10 @@ class BrowserViewModel @Inject constructor(
 
     private fun interceptServiceWorker(request: ResourceRequest): InterceptDecision {
         val referrer = request.headers.entries.firstOrNull { it.key.equals("Referer", true) }?.value
-            ?: return InterceptDecision.Allow
-        val page = PageContext(policyFor(referrer)).apply { committed = referrer }
+        // Shield 2.0: a referer-less service-worker request still gets a
+        // policy decision (its own URL as pseudo-page) instead of a free pass.
+        val pageUrl = referrer ?: request.url
+        val page = PageContext(policyFor(pageUrl)).apply { committed = pageUrl }
         val swRequest = request.copy(isMainFrame = false)
         val category = filter.decide(page, swRequest)
         if (category == null) return InterceptDecision.Allow
@@ -2240,7 +2263,7 @@ class BrowserViewModel @Inject constructor(
         pages[created] = PageContext(policy)
         popupOpeners[created] = pages[session]?.committed ?: opener.url
         uncommittedPopups.add(created)
-        installCosmetics(created)
+        installCosmetics(created); installShieldGuard(created)
         installWallet(created, tab)
         installPasswords(created, tab)
         mutableTabs.update { TabReducer.open(it, tab, select) }

@@ -27,6 +27,8 @@ import `in`.evorez.browser.engine.ResourceRequest
 import `in`.evorez.browser.engine.SessionConfig
 import `in`.evorez.browser.engine.SessionDelegate
 import java.io.ByteArrayInputStream
+import java.io.IOException
+import java.io.InputStream
 
 /**
  * Android System WebView implementation. Private tabs use a separate androidx.webkit
@@ -263,34 +265,29 @@ class WebViewEngine(context: Context) : BrowserEngine {
 
         fun newPrivateName() = PRIVATE_PREFIX + System.currentTimeMillis() + "-" + (counter++)
 
-        fun blockedResponse(): WebResourceResponse = WebResourceResponse(
-            "text/plain", "utf-8", 200, "Blocked by EVO",
-            mapOf("Access-Control-Allow-Origin" to "*"), ByteArrayInputStream(ByteArray(0)),
-        )
-
-        private val IMAGE_EXTENSIONS = listOf(".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".avif", ".ico", ".bmp")
-
-        // 1x1 transparent GIF: blocked images show nothing instead of a broken-image glyph.
-        private val TRANSPARENT_GIF = byteArrayOf(
-            0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 0x01, 0x00, 0x01, 0x00, 0x80.toByte(), 0x00, 0x00,
-            0xff.toByte(), 0xff.toByte(), 0xff.toByte(), 0x00, 0x00, 0x00, 0x21, 0xf9.toByte(), 0x04,
-            0x01, 0x00, 0x00, 0x00, 0x00, 0x2c, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00,
-            0x02, 0x02, 0x44, 0x01, 0x00, 0x3b,
-        )
-
-        /** Blocked response tuned to the request: images get a transparent pixel, everything else empty text. */
-        fun blockedResponseFor(request: ResourceRequest): WebResourceResponse {
-            val path = request.url.substringBefore('?').substringBefore('#').lowercase()
-            val accept = request.headers.entries.firstOrNull { it.key.equals("Accept", true) }?.value.orEmpty()
-            val isImage = accept.contains("image/") || IMAGE_EXTENSIONS.any(path::endsWith)
-            return if (isImage) {
-                WebResourceResponse(
-                    "image/gif", "utf-8", 200, "Blocked by EVO",
-                    mapOf("Access-Control-Allow-Origin" to "*"), ByteArrayInputStream(TRANSPARENT_GIF),
-                )
-            } else {
-                blockedResponse()
-            }
+        /**
+         * Shield 2.0: a blocked response must look like a network failure,
+         * not a successful empty load. The stream throws on read, so WebView
+         * aborts the request (ERR_FAILED): fetch() rejects, XHR/script/img
+         * fire error events, and reachability probes correctly report the
+         * destination as blocked. The previous HTTP 200 empty/GIF responses
+         * made every probe "succeed" — the ~5% benchmark scores on device
+         * (the original EVO's 403 + IOException stream scored ~100%).
+         * shouldInterceptRequest runs before the network, so the blocked
+         * destination never sees the request either way.
+         */
+        private class BlockedInputStream : InputStream() {
+            override fun read(): Int = throw IOException("Blocked by Evo Shield")
+            override fun read(buffer: ByteArray, offset: Int, length: Int): Int =
+                throw IOException("Blocked by Evo Shield")
         }
+
+        fun blockedResponse(): WebResourceResponse = WebResourceResponse(
+            "text/plain", "utf-8", 403, "Blocked by Evo Shield",
+            mapOf("Cache-Control" to "no-store"), BlockedInputStream(),
+        )
+
+        /** Blocked response for any subresource type (see [blockedResponse]). */
+        fun blockedResponseFor(request: ResourceRequest): WebResourceResponse = blockedResponse()
     }
 }
