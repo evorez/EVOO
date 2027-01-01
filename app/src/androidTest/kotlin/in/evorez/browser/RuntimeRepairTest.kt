@@ -256,8 +256,15 @@ class RuntimeRepairTest : BrowserTest() {
                     play(first)
                     play(second)
                 }
-                together = !paused(first) && !paused(second)
-                if (!together) Thread.sleep(50)
+                // Bracketed sampling: the second pane is read before AND
+                // after the first, so a brief overlap missed by strict
+                // alternation (CI 53160174953: both playing at probe
+                // time after 75s of samples) still registers.
+                val secondBefore = paused(second)
+                val firstNow = paused(first)
+                val secondAfter = paused(second)
+                together = !firstNow && !secondBefore && !secondAfter
+                if (!together) Thread.sleep(25)
             }
             if (!together) {
                 screenshot("split-videos-stalled")
