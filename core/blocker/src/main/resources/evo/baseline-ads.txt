@@ -36,3 +36,8 @@
 ||adsterra.com^
 ||onclickads.net^
 ||tpclicks.com^
+! Narrow first-party advertising endpoints. Never block the media CDN or player API.
+||youtube.com/pagead/
+||youtube.com/api/stats/ads^
+||youtube.com/get_midroll_info^
+||youtube.com/youtubei/v1/player/ad_break^
