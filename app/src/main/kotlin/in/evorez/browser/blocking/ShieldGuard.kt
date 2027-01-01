@@ -54,7 +54,9 @@ object ShieldGuard {
                     line.startsWith("||") ->
                         anchoredHost.find(line.lowercase())?.let { hosts += it.groupValues[1] }
                     line.startsWith("/") && '$' !in line -> {
-                        val path = line.lowercase()
+                        // Bundled path rules carry a trailing '*' so the
+                        // filter parser does not read "/ads/" as a regex.
+                        val path = line.lowercase().removeSuffix("*").removePrefix("*")
                         if (path.length >= 4) paths += path
                     }
                     else -> bareHostRule.find(line.lowercase())?.let { hosts += it.groupValues[1] }
