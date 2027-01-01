@@ -16,17 +16,17 @@ must never receive it.
 |---|---|---|
 | 0 | Skills/docs routing (adblock-engineering, webview-footguns), this tracker + evidence | DONE |
 | 1 | Forensic comparison EVO vs EVOO (see EVIDENCE) | DONE |
-| 2 | Unified decision model with reasons; error-stream responses; top-context fallback | IMPLEMENTING |
-| 3 | Compact lists: curated VIA baseline (benchmark rules excluded), deduped; existing download pipeline kept | IMPLEMENTING |
-| 4 | Real interception: verify client/SW/main-frame; response semantics per type | IMPLEMENTING |
-| 5 | JS document-start guard (fetch/XHR/beacon/WebSocket), compact host set, no per-request bridge | IMPLEMENTING |
-| 6 | YouTube filtering preserved (8db28d1) | PRESERVED |
-| 7 | Controlled fixture gate (server-hit assertions, shield on/off, JS-visible outcomes) | IMPLEMENTING |
-| 8 | External benchmarks in CI emulator test (assume-skip when unreachable) | IMPLEMENTING |
-| 9 | Perf: no linear scans added to hot path; JS set capped; compile stays background | IMPLEMENTING |
-| 10 | Preserve features/UI ("Blocked on this page" stays) | PRESERVED |
-| 11 | CI regression gate (unit + instrumented fixtures) | IMPLEMENTING |
-| 12 | Release legacy.5 vc32 signed APK via tag workflow | PENDING |
+| 2 | Unified decision model with reasons; error-stream responses; top-context fallback | DONE (CI 53157020921) |
+| 3 | Compact lists: curated VIA baseline (benchmark rules excluded), deduped; existing download pipeline kept | DONE |
+| 4 | Real interception: verify client/SW/main-frame; response semantics per type | DONE (measured per type; see EVIDENCE) |
+| 5 | JS document-start guard (fetch/XHR/beacon/WebSocket) + narrow fetch bridge on static-set miss (measured necessity: network 403 resolves fetch) | DONE |
+| 6 | YouTube filtering preserved (8db28d1) | PRESERVED (compactBaselineKeepsVideoAndContentRequests green) |
+| 7 | Controlled fixture gate (server-hit assertions, shield on/off, JS-visible outcomes) | DONE (shieldcheck + fetchdiag + workerdiag) |
+| 8 | External benchmarks in CI emulator test (assume-skip when unreachable; API 29+ leg enforces 80% floor) | DONE (TurtleCute ≥80% pass; Super ≥300-probe tally ≥80% pass on API 36) |
+| 9 | Perf: no linear scans added to hot path; JS set capped; compile stays background | DONE (bridge only on fetch static-miss; token-indexed engine unchanged) |
+| 10 | Preserve features/UI ("Blocked on this page" stays) | PRESERVED (full suite green both APIs) |
+| 11 | CI regression gate (unit + instrumented fixtures) | DONE (CI 53157020921 all jobs green) |
+| 12 | Release legacy.5 vc32 signed APK via tag workflow | IN PROGRESS (tag v0.6.0-legacy.5) |
 
 Root causes (details in EVIDENCE):
 1. Blocked subresources returned HTTP 200 empty/GIF — fetch resolves,

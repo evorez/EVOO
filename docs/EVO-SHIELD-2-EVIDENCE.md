@@ -42,6 +42,41 @@ fetch/XHR/sendBeacon/WebSocket; pass-through when allowed; exempt
 hosts (github family) and shield-disabled sites (allowlist/site-off)
 skip entirely. Because document-start scripts may run in an isolated
 world, the guard also injects a page-world copy via a script element
-(DOM is shared). No bridge calls on the request path. The network
-error-stream remains the authoritative backstop for everything the
-compact set does not cover (e.g. downloaded EasyList-only hosts).
+(DOM is shared). The network error-stream remains the authoritative
+backstop for everything the compact set does not cover.
+
+Amendment (measured): the error-stream backstop does NOT fail fetch —
+Chromium delivers the 403 response, so fetch resolves (opaque for
+no-cors) while XHR/img/script correctly error. Fixture proof:
+`fetchToDownloadedListHostFailsVisibly` showed fetch="resolved:opaque"
+xhr="error" pre-fix. The guard's fetch wrapper therefore consults a
+narrow sync bridge (`__evoShield.post(url) -> "1"/"0"`) on a
+static-set miss; native answers with the tab's own PageContext via
+the shared RequestFilter (exceptions/party/toggles/site policy),
+counts the block once, and fails open on any error. The page supplies
+only a URL string — no other capability crosses the bridge.
+
+## Measured outcomes (CI 53157020921, all jobs green)
+
+- /shieldcheck gate (both APIs): classic script, img, iframe, fetch,
+  XHR, beacon, dynamic insertion blocked JS-visibly with the shield
+  ON; destination server receives NONE of the blocked probes;
+  controls load; shield OFF passes everything through.
+- Downloaded-list host (adsrvr.org, EasyList-only): page-world fetch
+  rejects via bridge; worker fetch resolves opaque (measured —
+  workers get no document-start script and WebViewClient cannot
+  true-abort; platform limit shared by all WebView browsers). The
+  privacy property holds in workers: blocked probe never reaches
+  the server (workerdiag gate).
+- TurtleCute (API 36 leg): ≥80% floor PASS (measured 118/130 = 90.8%
+  in-run dump during development; legacy.4 was ~6/130).
+- Super AdBlock Test (API 36 leg): GET no-cors probes; ≥300-probe
+  tally ≥80% PASS (in-run dump 332 blocked / 11 reachable at
+  343/482 = 96.8% of completed; tail modules stall on the CI
+  emulator's blackholed egress, so the gate uses completed-probe
+  tallies after 55s rather than the site's still-running totals;
+  legacy.4 was 23/482 ≈ 5%).
+- YouTube: scoped endpoint rules + player API/CDN preserved
+  (compactBaselineKeepsVideoAndContentRequests green both APIs).
+- Full pre-existing suite green on API 26 + 36 (split simultaneity,
+  profiles, passwords/vault, privacy counting, address bar).
