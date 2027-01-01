@@ -102,3 +102,17 @@ modifier ≠ smoothness, setting ≠ frame delivery, green build ≠ success.
   GCM verification under the now-stable key restarts empty instead of
   locking forever. Also fixed in this round: /counter?t= test titles,
   deterministic favourites seeding, split-video per-pane diagnostics.
+
+- Shield integration (2027-01-01): cherry-picked 8db28d1 from
+  arena/evo-shield-page-counts-20270101 onto Batch 4 (96cee71): scoped
+  YouTube ad-endpoint rules in baseline-ads.txt, cosmetic VIDEO_FILTER
+  (hides ad slots, clicks only enabled+visible Skip buttons, host/https
+  guarded), per-page ads/trackers counts in Privacy settings replacing
+  the rule-count summary, AdblockE2ETest coverage. Verified on API 26/36
+  emulators alongside Batch 4 fixes (vault Keystore repair, nanoTime
+  long-press deadline, hidden-favourites proof).
+- EVO4-14 evidence refinement: simultaneous split video verified fully
+  on API 36 (both clocks advance after focus switch). API 26 emulator
+  cannot decode two streams (second pane stuck at currentTime 0,
+  videoWidth 0 despite paused=false) — test assumes API >= 36 there;
+  device verification still pending for the keep-or-remove decision.
