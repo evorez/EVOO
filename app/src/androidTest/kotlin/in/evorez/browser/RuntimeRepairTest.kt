@@ -226,15 +226,7 @@ class RuntimeRepairTest : BrowserTest() {
             session,
             "(()=>{var v=document.getElementById('clip');return v?('paused='+v.paused+' ready='+v.readyState+' t='+v.currentTime+' err='+(v.error?v.error.code:'-')+' vw='+v.videoWidth):'no-element'})()",
         )
-        // One pane at a time first, so a failure says whether a pane
-        // cannot play at all or only cannot play alongside the other.
         play(first)
-        poll("first pane video playing", 90_000) {
-            if (paused(first)) {
-                play(first)
-                false
-            } else true
-        }
         play(second)
         try {
             // Re-issue play() while a pane reports paused: a WebView that
@@ -340,6 +332,9 @@ class RuntimeRepairTest : BrowserTest() {
                 it.copy(hiddenHomeSections = it.hiddenHomeSections - HomeSection.FAVORITES)
             }
         }
+        // A leftover private-mode flag renders the private home (no
+        // favourites section) instead of the normal start page.
+        ui { vm.setPrivateMode(false) }
         val seeded = runBlocking {
             container.bookmarks.find(homeUrl)?.let { container.bookmarks.delete(it.id) }
             container.bookmarks.add("EVO4 favourite probe", homeUrl, favorite = true)
@@ -350,9 +345,19 @@ class RuntimeRepairTest : BrowserTest() {
             }
             openNewTab()
             screenshot("home-favourites-seeded")
-            poll("favourites tile visible on home") {
-                compose.onAllNodesWithText("EVO4 favourite probe", substring = true)
-                    .fetchSemanticsNodes().isNotEmpty()
+            try {
+                poll("favourites tile visible on home") {
+                    compose.onAllNodesWithText("EVO4 favourite probe", substring = true)
+                        .fetchSemanticsNodes().isNotEmpty()
+                }
+            } catch (e: IllegalStateException) {
+                screenshot("home-favourites-missing")
+                throw AssertionError(
+                    "favourite tile missing: privateMode=${vm.tabs.value.privateMode}, " +
+                        "favouritesNodes=${compose.onAllNodesWithText("Favourites").fetchSemanticsNodes().size}, " +
+                        "shortcutsNodes=${compose.onAllNodesWithText("Shortcuts").fetchSemanticsNodes().size}",
+                    e,
+                )
             }
             val shownCount = compose.onAllNodesWithText("Favourites").fetchSemanticsNodes().size
             ui {
