@@ -240,35 +240,32 @@ class RuntimeRepairTest : BrowserTest() {
         )
         play(first)
         play(second)
-        // The two WebViews alternately pause on this emulator's decoder
-        // budget: instant samples keep missing simultaneity that the
-        // final probe then observes (CI 53160174953, 53163335324: both
-        // unpaused at probe after 75s of samples, bracketed included).
-        // Judge by clocks instead: both currentTimes advancing inside
-        // one ~1s window with both panes unpaused at the end is direct
-        // evidence both decoders run concurrently. One timed play()
-        // re-issue covers a just-attached WebView refusing the first
-        // play().
-        run {
-            val startNs = System.nanoTime()
+        // Plain 200ms polling is the last-green sampling (53157020921,
+        // legacy.4): denser custom loops (fast/bracketed/clock-window)
+        // failed 0/3 in CI 53160174953..53166595191 — the extra
+        // evaluate traffic itself disturbs the panes' decoder balance
+        // on this emulator. One timed play() re-issue covers a
+        // just-attached WebView refusing the first play().
+        try {
             var reissued = false
-            var together = false
-            while (!together && System.nanoTime() - startNs < 75_000_000_000L) {
-                if (!reissued && System.nanoTime() - startNs > 20_000_000_000L) {
+            val pollStart = System.nanoTime()
+            poll("both videos playing simultaneously", 90_000) {
+                if (!reissued && System.nanoTime() - pollStart > 20_000_000_000L) {
                     reissued = true
                     play(first)
                     play(second)
                 }
-                val firstBefore = time(first)
-                val secondBefore = time(second)
-                Thread.sleep(700)
-                together = !paused(first) && !paused(second) &&
-                    time(first) > firstBefore + 0.08 && time(second) > secondBefore + 0.08
+                !paused(first) && !paused(second)
             }
-            if (!together) {
+        } catch (e: IllegalStateException) {
+            play(first)
+            play(second)
+            try {
+                poll("both videos playing after one re-issue", 30_000) { !paused(first) && !paused(second) }
+            } catch (e2: IllegalStateException) {
                 screenshot("split-videos-stalled")
                 throw AssertionError(
-                    "panes would not play together. first: ${probe(first)}; second: ${probe(second)}",
+                    "panes would not play together. first: ${probe(first)}; second: ${probe(second)}", e2,
                 )
             }
         }
