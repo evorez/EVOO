@@ -68,7 +68,7 @@ class TestServer : Closeable {
             while (read < length) read += input.read(query, read, length - read).takeIf { it >= 0 } ?: return@use
             Reply(resolve(ByteArray(length) { query[it].code.toByte() }), type = "application/dns-message")
         } else {
-            reply(target.substringBefore('?'), cookie)
+            reply(target.substringBefore('?'), cookie, target.substringAfter('?', ""))
         }
         val body = reply?.body ?: "Not found".toByteArray()
         val head = buildString {
@@ -86,7 +86,7 @@ class TestServer : Closeable {
         }
     }
 
-    private fun reply(path: String, cookie: String): Reply? = when (path) {
+    private fun reply(path: String, cookie: String, query: String = ""): Reply? = when (path) {
         "/home" -> page("EVO test home", "<h1>Home</h1><p><a id=\"next\" href=\"/second\">Next page</a></p>")
         "/second" -> page("Second page", "<h1>Second page</h1><p>You followed a link.</p>")
         "/article" -> page("The quiet science of tides", ARTICLE)
@@ -172,7 +172,7 @@ class TestServer : Closeable {
         "/ads/rectangle_300x250" -> page("Ad frame", "<p>advert</p>")
         "/keep.js" -> Reply("window.keepScript = true", type = "text/javascript")
         "/counter" -> page(
-            "Counter",
+            counterTitle(query),
             "<div id=\"n\">0</div>" +
                 "<script>var n=0;setInterval(function(){n++;document.getElementById('n').textContent=n;},200);</script>",
         )
@@ -203,6 +203,11 @@ class TestServer : Closeable {
         response[7] = 1
         return response + byteArrayOf(0xC0.toByte(), 12, 0, 1, 0, 1, 0, 0, 0, 60, 0, 4, 127, 0, 0, 1)
     }
+
+    /** /counter?t=HoldTab serves the counter script under that title. */
+    private fun counterTitle(query: String): String =
+        query.split('&').firstOrNull { it.startsWith("t=") }?.substring(2)
+            ?.replace(Regex("[^A-Za-z0-9 _-]"), "")?.takeIf { it.isNotBlank() } ?: "Counter"
 
     private fun page(title: String, body: String) = Reply(html(title, body))
 

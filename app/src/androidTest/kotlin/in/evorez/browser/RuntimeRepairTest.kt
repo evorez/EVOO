@@ -13,6 +13,7 @@ import `in`.evorez.browser.model.HomeSection
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
+import kotlinx.coroutines.runBlocking
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.test.platform.app.InstrumentationRegistry
@@ -218,24 +219,38 @@ class RuntimeRepairTest : BrowserTest() {
         fun ready(session: EngineSession) =
             readJs(session, "!!document.getElementById('clip') && document.getElementById('clip').readyState >= 2") == "true"
         poll("both pane videos loaded") { ready(first) && ready(second) }
-        ui {
-            first.evaluate("var v=document.getElementById('clip');v.muted=true;v.play();")
-            second.evaluate("var v=document.getElementById('clip');v.muted=true;v.play();")
+        fun play(session: EngineSession) {
+            ui { session.evaluate("var v=document.getElementById('clip');if(v){v.muted=true;v.play();}") }
         }
-        // Re-issue play() while a pane reports paused: a WebView that was
-        // just attached (or is still laying out after the split) can refuse
-        // the first play() before the element is eligible to play.
-        poll("both videos playing") {
-            val firstPaused = paused(first)
-            val secondPaused = paused(second)
-            if (firstPaused || secondPaused) {
-                ui {
-                    if (firstPaused) first.evaluate("var v=document.getElementById('clip');if(v){v.muted=true;v.play();}")
-                    if (secondPaused) second.evaluate("var v=document.getElementById('clip');if(v){v.muted=true;v.play();}")
+        fun probe(session: EngineSession): String = readJs(
+            session,
+            "(()=>{var v=document.getElementById('clip');return v?('paused='+v.paused+' ready='+v.readyState+' t='+v.currentTime+' err='+(v.error?v.error.code:'-')+' vw='+v.videoWidth):'no-element'})()",
+        )
+        // One pane at a time first, so a failure says whether a pane
+        // cannot play at all or only cannot play alongside the other.
+        play(first)
+        poll("first pane video playing") { !paused(first) }
+        play(second)
+        try {
+            // Re-issue play() while a pane reports paused: a WebView that
+            // was just attached (or is still laying out after the split)
+            // can refuse the first play() before it is eligible to play.
+            poll("both videos playing simultaneously", 60_000) {
+                val firstPaused = paused(first)
+                val secondPaused = paused(second)
+                if (firstPaused || secondPaused) {
+                    if (firstPaused) play(first)
+                    if (secondPaused) play(second)
                 }
+                !firstPaused && !secondPaused
             }
-            !firstPaused && !secondPaused
+        } catch (e: IllegalStateException) {
+            screenshot("split-videos-stalled")
+            throw AssertionError(
+                "panes would not play together. first: ${probe(first)}; second: ${probe(second)}", e,
+            )
         }
+        screenshot("split-two-videos")
         // Focus the other pane, then re-zero both clocks so any freeze in
         // either pane shows up as a non-advancing clock afterwards.
         ui { vm.setActivePane(`in`.evorez.browser.tabs.SplitPaneId.SECOND) }
@@ -267,10 +282,10 @@ class RuntimeRepairTest : BrowserTest() {
      */
     @Test
     fun stationaryLongPressOnTabOpensActionsAndTapStillOpens() {
-        load("/counter", "HoldTab")
+        load("/counter?t=HoldTab", "HoldTab")
         val tabId = vm.tabs.value.selectedId!!
         openNewTab()
-        load("/counter", "OtherTab")
+        load("/counter?t=OtherTab", "OtherTab")
         compose.onNodeWithContentDescription("Tabs:", substring = true).performClick()
         poll("tab cards visible") {
             compose.onAllNodesWithText("HoldTab").fetchSemanticsNodes().isNotEmpty()
@@ -303,41 +318,55 @@ class RuntimeRepairTest : BrowserTest() {
 
     /**
      * EVO4-01: with Favourites hidden, the home page renders no trace of
-     * the section — no heading, no placeholders, no leftover spacing —
-     * and showing it again brings the header back. The segmented tab is
-     * also labelled "Favourites", so the section header is the second
-     * node with that text (2 visible -> 1 hidden -> 2 shown).
+     * the section — no heading, no tiles, no leftover spacing — and
+     * showing it again brings the section back. The favourite is seeded
+     * straight into the repository: toggleBookmark's add/remove symmetry
+     * makes the seeded state depend on whatever earlier tests left
+     * behind (a leftover bookmark would make the toggle DELETE instead).
      */
     @Test
     fun hiddenFavouritesSectionIsFullyAbsentFromHome() {
-        load("/home", "EVO test home")
-        ui { vm.toggleBookmark() }
-        openNewTab()
-        poll("favourites section header visible") {
-            compose.onAllNodesWithText("Favourites").fetchSemanticsNodes().size == 2
+        val homeUrl = server.url("/home")
+        val seeded = runBlocking {
+            container.bookmarks.find(homeUrl)?.let { container.bookmarks.delete(it.id) }
+            container.bookmarks.add("EVO4 favourite probe", homeUrl, favorite = true)
         }
-        ui {
-            container.updateSettings {
-                it.copy(hiddenHomeSections = it.hiddenHomeSections + HomeSection.FAVORITES)
+        try {
+            openNewTab()
+            poll("favourites tile visible on home") {
+                compose.onAllNodesWithText("EVO4 favourite probe", substring = true)
+                    .fetchSemanticsNodes().isNotEmpty()
             }
-        }
-        poll("favourites section fully absent, shortcuts remain") {
-            compose.onAllNodesWithText("Favourites").fetchSemanticsNodes().size == 1 &&
-                compose.onAllNodesWithText("Shortcuts").fetchSemanticsNodes().isNotEmpty()
-        }
-        screenshot("home-favourites-hidden")
-        ui {
-            container.updateSettings {
-                it.copy(hiddenHomeSections = it.hiddenHomeSections - HomeSection.FAVORITES)
+            val shownCount = compose.onAllNodesWithText("Favourites").fetchSemanticsNodes().size
+            ui {
+                container.updateSettings {
+                    it.copy(hiddenHomeSections = it.hiddenHomeSections + HomeSection.FAVORITES)
+                }
             }
+            poll("favourites section fully absent, shortcuts remain") {
+                compose.onAllNodesWithText("EVO4 favourite probe", substring = true)
+                    .fetchSemanticsNodes().isEmpty() &&
+                    compose.onAllNodesWithText("Favourites").fetchSemanticsNodes().size < shownCount &&
+                    compose.onAllNodesWithText("Shortcuts").fetchSemanticsNodes().isNotEmpty()
+            }
+            screenshot("home-favourites-hidden")
+            ui {
+                container.updateSettings {
+                    it.copy(hiddenHomeSections = it.hiddenHomeSections - HomeSection.FAVORITES)
+                }
+            }
+            poll("favourites section returns when shown") {
+                compose.onAllNodesWithText("EVO4 favourite probe", substring = true)
+                    .fetchSemanticsNodes().isNotEmpty()
+            }
+        } finally {
+            ui {
+                container.updateSettings {
+                    it.copy(hiddenHomeSections = it.hiddenHomeSections - HomeSection.FAVORITES)
+                }
+            }
+            runBlocking { container.bookmarks.delete(seeded.id) }
         }
-        poll("favourites section returns when shown") {
-            compose.onAllNodesWithText("Favourites").fetchSemanticsNodes().size == 2
-        }
-        // Undo the bookmark (as ScreensTest does) for the other tests.
-        ui { vm.load(server.url("/home")) }
-        waitForTitle("EVO test home")
-        ui { vm.toggleBookmark() }
     }
 
     /** The blocker summary the UI would show is a live engine, not an empty shell. */

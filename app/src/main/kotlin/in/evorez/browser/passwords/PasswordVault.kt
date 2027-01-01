@@ -186,11 +186,25 @@ class PasswordVault(context: Context) {
         val stored = runCatching { JSONObject(file.readText()) }.getOrNull() ?: return null
         val iv = runCatching { Base64.decode(stored.optString("iv"), Base64.NO_WRAP) }.getOrNull() ?: return null
         val data = runCatching { Base64.decode(stored.optString("data"), Base64.NO_WRAP) }.getOrNull() ?: return null
-        val plain = runCatching {
+        val plain = try {
             val cipher = Cipher.getInstance(TRANSFORMATION)
             cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(TAG_BITS, iv))
             cipher.doFinal(data)
-        }.getOrNull() ?: return null
+        } catch (e: javax.crypto.AEADBadTagException) {
+            // Encrypted under a key this install no longer holds (builds
+            // before the AndroidKeyStore lookup fix rotated the key on
+            // every load, so their files were never readable again). The
+            // entries are unrecoverable either way; start fresh rather
+            // than locking the vault forever. Other failures (keystore
+            // temporarily unavailable) still report as locked.
+            return emptyList()
+        } catch (e: javax.crypto.BadPaddingException) {
+            return emptyList()
+        } catch (e: java.security.InvalidAlgorithmParameterException) {
+            return emptyList()
+        } catch (e: Exception) {
+            return null
+        }
         val payload = runCatching { JSONObject(String(plain, Charsets.UTF_8)) }.getOrNull() ?: return null
         val array = payload.optJSONArray("entries") ?: return emptyList()
         return (0 until array.length()).mapNotNull { index ->
@@ -207,7 +221,7 @@ class PasswordVault(context: Context) {
     }
 
     private fun key(): SecretKey {
-        val store = KeyStore.getInstance(KeyStore.getDefaultType()).apply { load(null) }
+        val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         (store.getEntry(KEY_ALIAS, null) as? KeyStore.SecretKeyEntry)?.let { return it.secretKey }
         val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
         val builder = KeyGenParameterSpec.Builder(

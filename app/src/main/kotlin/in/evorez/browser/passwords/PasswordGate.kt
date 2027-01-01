@@ -141,7 +141,7 @@ class PasswordGate(context: Context) {
     // ---- Keystore HMAC key (get-or-create; never leaves secure storage) ----
 
     private fun hmacKey(): SecretKey {
-        val store = KeyStore.getInstance(KeyStore.getDefaultType()).apply { load(null) }
+        val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         (store.getEntry(KEY_ALIAS, null) as? KeyStore.SecretKeyEntry)?.let { return it.secretKey }
         val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_HMAC_SHA256, "AndroidKeyStore")
         val builder = KeyGenParameterSpec.Builder(
@@ -156,7 +156,7 @@ class PasswordGate(context: Context) {
 
     private fun deleteHmacKey() {
         runCatching {
-            val store = KeyStore.getInstance(KeyStore.getDefaultType()).apply { load(null) }
+            val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
             store.deleteEntry(KEY_ALIAS)
         }
     }

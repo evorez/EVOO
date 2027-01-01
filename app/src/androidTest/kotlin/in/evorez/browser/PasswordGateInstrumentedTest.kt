@@ -31,7 +31,7 @@ class PasswordGateInstrumentedTest {
     private fun clean() {
         context.getSharedPreferences(PasswordGate.PREFS, Context.MODE_PRIVATE).edit().clear().commit()
         runCatching {
-            KeyStore.getInstance(KeyStore.getDefaultType()).apply { load(null) }.deleteEntry("evo_password_gate")
+            KeyStore.getInstance("AndroidKeyStore").apply { load(null) }.deleteEntry("evo_password_gate")
         }
         // The vault under test is this test's own; start from an empty file.
         runCatching { java.io.File(context.filesDir, "passwords/vault.json").delete() }

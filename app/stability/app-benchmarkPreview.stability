@@ -391,15 +391,6 @@ public fun in.evorez.browser.ui.browser.ErrorPage(error: in.evorez.browser.engin
     - error: UNSTABLE (cross-module type without @Stable/@Immutable)
 
 @Composable
-private fun in.evorez.browser.ui.browser.EvoOrbitRing(fraction: kotlin.Float?, failed: kotlin.Boolean, private: kotlin.Boolean): kotlin.Unit
-  skippable: true
-  restartable: true
-  params:
-    - fraction: STABLE (class with no mutable properties)
-    - failed: STABLE (primitive type)
-    - private: STABLE (primitive type)
-
-@Composable
 public fun in.evorez.browser.ui.browser.FindBar(session: in.evorez.browser.engine.EngineSession?, onClose: kotlin.Function0<kotlin.Unit>): kotlin.Unit
   skippable: true
   restartable: true
@@ -1098,6 +1089,12 @@ internal fun in.evorez.browser.ui.browser.borderProgress(state: in.evorez.browse
   params:
     - state: RUNTIME (requires runtime check)
     - corner: STABLE (marked @Stable or @Immutable)
+
+@Composable
+private fun in.evorez.browser.ui.browser.clockStyle(): androidx.compose.ui.text.TextStyle
+  skippable: false
+  restartable: false
+  params:
 
 @Composable
 internal fun in.evorez.browser.ui.browser.floatingFill(floating: kotlin.Boolean, backdrop: in.evorez.browser.design.Backdrop?): kotlin.Float

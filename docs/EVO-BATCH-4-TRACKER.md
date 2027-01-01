@@ -93,3 +93,12 @@ modifier ≠ smoothness, setting ≠ frame delivery, green build ≠ success.
 - Phase 3 (tab gestures): EVO4-29 root-caused (detectDragGesturesAfter-
   LongPress end-callback never fires inside slop) and fixed with an
   explicit lifecycle detector + UiAutomator hold test.
+
+- CI 53025524581 exposed a shipped product bug behind EVO4-18's
+  "credentials vanish": vault and gate looked up their Keystore keys via
+  KeyStore.getDefaultType() (BKS on Android, never AndroidKeyStore), so
+  every load generated a fresh key over the alias and decryption always
+  failed. Fixed to explicit "AndroidKeyStore"; a vault file that fails
+  GCM verification under the now-stable key restarts empty instead of
+  locking forever. Also fixed in this round: /counter?t= test titles,
+  deterministic favourites seeding, split-video per-pane diagnostics.
