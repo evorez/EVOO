@@ -42,13 +42,36 @@ class ShieldBenchmarkTest : BrowserTest() {
     /** True when the real site (not an emulator error page) is showing. */
     private fun openSite(url: String, marker: String): Boolean {
         ui { vm.load(url) }
-        return try {
-            waitFor("site marker", 30_000) { bodyText().contains(marker, ignoreCase = true) }
+        val shown = try {
+            waitFor("site marker", 20_000) { bodyText().contains(marker, ignoreCase = true) }
             true
         } catch (t: Throwable) {
             false
         }
+        if (shown) {
+            try {
+                waitFor("page complete", 10_000) { evaluate("document.readyState").contains("complete") }
+            } catch (t: Throwable) {
+                // Clicks are verified by the poll anyway.
+            }
+            Thread.sleep(1_000)
+        }
+        return shown
     }
+
+    /** True while an enabled "start test" control is still on screen. */
+    private fun startPresent(): Boolean = evaluate(
+        """
+        (function(){
+          var els = document.querySelectorAll('button, a, [role="button"]');
+          for (var i = 0; i < els.length; i++) {
+            var s = (els[i].textContent || '').trim();
+            if (s.length < 60 && /start\s*test/i.test(s) && !els[i].disabled) return 'yes';
+          }
+          return '';
+        })()
+        """.trimIndent(),
+    ).contains("yes")
 
     /** Both sites run their probes from a start button. Exact "start test" wins. */
     private fun clickRun() {
