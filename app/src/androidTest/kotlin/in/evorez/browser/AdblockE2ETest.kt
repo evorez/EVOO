@@ -167,13 +167,15 @@ class AdblockE2ETest : BrowserTest() {
     }
 
     /**
-     * Worker channel measurement: dedicated workers get no
-     * document-start script, so only the network layer stands between
-     * a worker fetch and the destination. Records the outcome for the
-     * same downloaded-list host as the page-world diagnostic.
+     * Worker channel: dedicated workers get no document-start script,
+     * so the JS guard/bridge cannot reject their fetches (measured:
+     * worker fetch resolves opaque — a WebViewClient platform limit,
+     * shared by every WebView browser). The gated privacy property
+     * still holds: the blocked worker probe never reaches the server,
+     * while the control probe does.
      */
     @Test
-    fun workerFetchToDownloadedListHostIsMeasured() {
+    fun workerFetchBlockedAtNetworkLayer() {
         ui {
             container.updateSettings {
                 it.copy(
@@ -185,12 +187,15 @@ class AdblockE2ETest : BrowserTest() {
         poll("the production engine to carry easylist", 120_000) {
             container.blocker.engine.value.statsBySource.containsKey("easylist")
         }
+        server.requests.clear()
         load("/workerdiag", "Worker diag")
         poll("worker outcome recorded", 30_000) { evaluate("window.__workerDiag").trim('"').isNotBlank() }
         val outcome = evaluate("window.__workerDiag")
+        poll("control worker probe reached server", 15_000) { fetched("/keep-workerprobe") }
+        Thread.sleep(1_000)
         assertTrue(
-            "worker fetch outcome: $outcome",
-            outcome.contains("rejected"),
+            "blocked worker probe reached the network (outcome=$outcome): ${server.requests}",
+            !fetched("/ads/workerprobe"),
         )
     }
 

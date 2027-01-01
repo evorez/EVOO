@@ -125,11 +125,17 @@ class ShieldBenchmarkTest : BrowserTest() {
           if (m) return 'count:' + m[2] + '/' + m[1];
           m = t.match(/(\d{1,4})\s*blocked[\s\S]{0,40}?Total:?\s*(\d{1,4})/);
           if (m) return 'count:' + m[1] + '/' + m[2];
-          m = t.match(/(\d{1,4})\s*\/\s*(\d{1,4})/);
-          if (m && +m[2] >= 50 && +m[1] <= +m[2]) return 'count:' + m[1] + '/' + m[2];
-          // Super AdBlock Test renders blocked/reachable tallies.
-          var b = t.match(/(\d{1,4})\s*blocked/i), r = t.match(/(\d{1,4})\s*reachable/i);
-          if (b && r && +b[1] + +r[1] >= 300) return 'count:' + b[1] + '/' + (+b[1] + +r[1]);
+          // Super AdBlock Test: GET no-cors probes with live tallies.
+          // Its "N/482" progress counter must never be read as
+          // blocked/total (that fired at 117/482 mid-run) — wait for
+          // the completion signal, then read the tallies.
+          var bm = t.match(/(\d{1,4})\s*\n\s*Blocked/i) || t.match(/(\d{1,4})\s+blocked(?![0-9])/i);
+          var rm = t.match(/(\d{1,4})\s*\n\s*Reachable/i) || t.match(/(\d{1,4})\s+reachable(?![0-9])/i);
+          if (bm && rm) {
+            var done = t.match(/(\d{1,4})\s*of\s*(\d{1,4})\s*checks complete/i);
+            var sum = +bm[1] + +rm[1];
+            if ((done && done[1] === done[2]) || sum >= 470) return 'count:' + bm[1] + '/' + sum;
+          }
           var els = document.querySelectorAll('*');
           for (var i = 0; i < els.length; i++) {
             var el = els[i];

@@ -190,15 +190,21 @@ class TestServer : Closeable {
         )
         // Worker-fetch diagnostic: document-start scripts do not run in
         // dedicated workers, so this channel can only be covered by the
-        // network layer. Records whether a worker fetch to a
-        // downloaded-list host rejects or resolves opaque.
+        // network layer. The fetch outcome (resolved vs rejected) is
+        // recorded, but the gated property is the privacy one: the
+        // blocked probe must never reach this server, while the
+        // control probe must.
+        "/ads/workerprobe" -> Reply("ad-worker-probe", type = "text/plain")
+        "/keep-workerprobe" -> Reply("keep-worker-probe", type = "text/plain")
         "/workerdiag" -> page(
             "Worker diag",
             "<script>window.__workerDiag = '';</script>" +
                 "<script>" +
                 "(function(){" +
                 "try {" +
-                "var src = \"fetch('https://adsrvr.org/evo-diag-probe',{mode:'no-cors'}).then(function(r){postMessage('resolved:'+r.type)}).catch(function(e){postMessage('rejected')})\";" +
+                "var ad = location.origin + '/ads/workerprobe';" +
+                "var keep = location.origin + '/keep-workerprobe';" +
+                "var src = \"fetch('\" + ad + \"',{mode:'no-cors'}).then(function(r){return fetch('\" + keep + \"',{mode:'no-cors'})}).then(function(r){postMessage('resolved:'+r.type)}).catch(function(e){postMessage('rejected')})\";" +
                 "var w = new Worker(URL.createObjectURL(new Blob([src], {type: 'text/javascript'})));" +
                 "w.onmessage = function(e){ window.__workerDiag = e.data; };" +
                 "w.onerror = function(){ window.__workerDiag = 'worker-error'; };" +
