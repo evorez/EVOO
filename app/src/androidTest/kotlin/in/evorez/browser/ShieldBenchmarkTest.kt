@@ -29,7 +29,7 @@ class ShieldBenchmarkTest : BrowserTest() {
             }
         }
         try {
-            waitFor("the production engine to carry easylist", 60_000) {
+            waitFor("the production engine to carry easylist", 45_000) {
                 container.blocker.engine.value.statsBySource.containsKey("easylist")
             }
         } catch (t: Throwable) {
@@ -111,20 +111,32 @@ class ShieldBenchmarkTest : BrowserTest() {
     }
 
     /**
-     * JS-visible result as "count:B/T" or "pct:P", read from the page's
-     * own result DOM — a blocked/total count in the visible text, else a
-     * leaf element whose whole text is a percentage (never prose/FAQ
-     * percentages, which both sites print statically).
+     * JS-visible result read from the page's own result DOM: "count:B/T"
+     * only at completion, "tally:B/R" for live partial tallies. Never
+     * prose/FAQ percentages or progress counters (both sites print
+     * misleading numbers mid-run; measured false positives: the 117/482
+     * progress read and a leaf "23%").
      */
     private fun result(): String = evaluate(
         """
         (function(){
           var t = document.body ? document.body.innerText : '';
-          // TurtleCute renders "Total: 130" + "118 blocked" (either order).
-          var m = t.match(/Total:?\s*(\d{1,4})[\s\S]{0,40}?(\d{1,4})\s*blocked/);
-          if (m) return 'count:' + m[2] + '/' + m[1];
-          m = t.match(/(\d{1,4})\s*blocked[\s\S]{0,40}?Total:?\s*(\d{1,4})/);
-          if (m) return 'count:' + m[1] + '/' + m[2];
+          // TurtleCute renders "Total: 130" + "118 blocked" + "12 not
+          // blocked" at completion (either order for the first two).
+          // Mid-run the blocked count moves, so accept as final only
+          // when blocked + not-blocked == total; else report a tally.
+          var T = null, B = null;
+          var m1 = t.match(/Total:?\s*(\d{1,4})[\s\S]{0,40}?(\d{1,4})\s*blocked/);
+          if (m1) { T = +m1[1]; B = +m1[2]; }
+          else {
+            var m2 = t.match(/(\d{1,4})\s*blocked[\s\S]{0,40}?Total:?\s*(\d{1,4})/);
+            if (m2) { B = +m2[1]; T = +m2[2]; }
+          }
+          if (T !== null && B !== null) {
+            var nb = t.match(/(\d{1,4})\s*not blocked/i);
+            if (nb && B + +nb[1] === T) return 'count:' + B + '/' + T;
+            return 'tally:' + B + '/' + (T - B);
+          }
           // Super AdBlock Test: GET no-cors probes with live tallies.
           // Its "N/482" progress counter must never be read as
           // blocked/total (that fired at 117/482 mid-run) — wait for
@@ -135,13 +147,7 @@ class ShieldBenchmarkTest : BrowserTest() {
             var done = t.match(/(\d{1,4})\s*of\s*(\d{1,4})\s*checks complete/i);
             var sum = +bm[1] + +rm[1];
             if ((done && done[1] === done[2]) || sum >= 470) return 'count:' + bm[1] + '/' + sum;
-          }
-          var els = document.querySelectorAll('*');
-          for (var i = 0; i < els.length; i++) {
-            var el = els[i];
-            if (el.childNodes.length !== 1 || el.firstChild.nodeType !== 3) continue;
-            var p = (el.textContent || '').trim().match(/^(\d{1,3})%$/);
-            if (p) return 'pct:' + p[1];
+            return 'tally:' + bm[1] + '/' + rm[1];
           }
           return '';
         })()
@@ -150,25 +156,55 @@ class ShieldBenchmarkTest : BrowserTest() {
 
     private fun awaitPercent(): Int {
         var raw = ""
+        var tallyBlocked = -1
+        var tallyOther = -1 // reachable (Super) or not-blocked (TurtleCute)
         var clicks = 1 // the caller already clicked once after readyState
         var lastClickNs = System.nanoTime()
-        val rendered = until(80_000) {
+        val startNs = System.nanoTime()
+        fun tallyAccepted(): Boolean {
+            val b = tallyBlocked
+            val o = tallyOther
+            // Super's tail modules stall on this emulator's blackholed
+            // egress (332 blocked constant at ~343/482 across runs);
+            // after 55s a >=300-probe tally is the stable measurement.
+            return b >= 0 && o >= 0 && b + o >= 300 &&
+                System.nanoTime() - startNs > 55_000_000_000L
+        }
+        val rendered = until(110_000) {
             raw = result().trim().removeSurrounding("\"")
-            if (raw.isBlank() && clicks < 4) {
-                // Re-click only while an enabled start control is
-                // still shown (handler not yet wired when we clicked).
-                // Once a run starts the control disappears/changes,
-                // and clicking again would restart the probes.
-                val now = System.nanoTime()
-                if (now - lastClickNs > 10_000_000_000L && startPresent()) {
-                    lastClickNs = now
-                    clicks++
-                    clickRun()
+            when {
+                raw.startsWith("count:") -> true
+                raw.startsWith("tally:") -> {
+                    val parts = raw.removePrefix("tally:").split("/")
+                    tallyBlocked = parts.getOrNull(0)?.toIntOrNull() ?: -1
+                    tallyOther = parts.getOrNull(1)?.toIntOrNull() ?: -1
+                    tallyAccepted()
+                }
+                else -> {
+                    if (clicks < 4) {
+                        // Re-click only while an enabled start control is
+                        // still shown (handler not yet wired when we
+                        // clicked). Once a run starts the control
+                        // disappears/changes, and clicking again would
+                        // restart the probes.
+                        val now = System.nanoTime()
+                        if (now - lastClickNs > 10_000_000_000L && startPresent()) {
+                            lastClickNs = now
+                            clicks++
+                            clickRun()
+                        }
+                    }
+                    false
                 }
             }
-            raw.isNotBlank()
         }
         if (!rendered) {
+            val b = tallyBlocked
+            val o = tallyOther
+            if (b >= 0 && o >= 0 && b + o >= 300) {
+                lastRaw = "tally:$b/${b + o}"
+                return b * 100 / (b + o)
+            }
             // The API 26 emulator ships a pre-2019 WebView whose JS engine
             // cannot run these sites at all (start control never engages
             // despite clicks). That is an unreachable-site skip, not a
@@ -181,11 +217,13 @@ class ShieldBenchmarkTest : BrowserTest() {
             throw AssertionError("no benchmark result rendered; last=$raw lists=$loadedLists body=${bodyText().take(6000)}")
         }
         lastRaw = raw
+        val parts = raw.substringAfter(":").split("/")
+        val blocked = parts[0].toInt()
+        val denom = parts[1].toInt()
         return if (raw.startsWith("count:")) {
-            val parts = raw.removePrefix("count:").split("/")
-            parts[0].toInt() * 100 / parts[1].toInt()
+            blocked * 100 / denom
         } else {
-            raw.removePrefix("pct:").toInt()
+            blocked * 100 / (blocked + denom)
         }
     }
 
