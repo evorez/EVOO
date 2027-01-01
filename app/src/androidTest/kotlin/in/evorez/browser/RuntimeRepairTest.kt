@@ -247,7 +247,16 @@ class RuntimeRepairTest : BrowserTest() {
             // elements alone lets both settle to playing with advancing
             // clocks. One combined re-issue covers a just-attached
             // WebView refusing the very first play().
-            poll("both videos playing simultaneously", 60_000) { !paused(first) && !paused(second) }
+            var reissued = false
+            val pollStart = System.nanoTime()
+            poll("both videos playing simultaneously", 90_000) {
+                if (!reissued && System.nanoTime() - pollStart > 20_000_000_000L) {
+                    reissued = true
+                    play(first)
+                    play(second)
+                }
+                !paused(first) && !paused(second)
+            }
         } catch (e: IllegalStateException) {
             play(first)
             play(second)

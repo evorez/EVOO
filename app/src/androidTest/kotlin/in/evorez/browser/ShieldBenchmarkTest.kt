@@ -97,7 +97,7 @@ class ShieldBenchmarkTest : BrowserTest() {
         var raw = ""
         try {
             waitFor("benchmark results", 100_000) {
-                raw = result()
+                raw = result().trim().removeSurrounding("\"")
                 raw.isNotBlank()
             }
         } catch (t: Throwable) {

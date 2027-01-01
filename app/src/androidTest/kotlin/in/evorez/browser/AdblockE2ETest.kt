@@ -91,8 +91,17 @@ class AdblockE2ETest : BrowserTest() {
         server.requests.clear()
         load("/shieldcheck", "Shield check")
         poll("script error event") { flag("scriptError").contains("true") }
-        poll("fetch rejected") { flag("fetch").contains("rejected") }
-        poll("xhr error event") { flag("xhr").contains("error") }
+        // Modern WebViews reject the guarded/errored fetch; older ones
+        // resolve it with the 403 status. Either is a JS-visible failure —
+        // the server-hit assertions below are the hard gate.
+        poll("fetch rejected or error status") {
+            val f = flag("fetch")
+            f.contains("rejected") || f.contains("resolved:4") || f.contains("resolved:5")
+        }
+        poll("xhr error event or error status") {
+            val x = flag("xhr")
+            x.contains("error") || x.contains("load:4") || x.contains("load:5")
+        }
         poll("img error event") { flag("imgError").contains("true") }
         poll("dynamic script error") { flag("dynError").contains("true") }
         poll("beacon attempted") { !flag("beacon").contains("null") && flag("beacon").isNotBlank() }

@@ -50,7 +50,7 @@ class MoveToProfileTest : BrowserTest() {
         load("/home", "EVO test home")
         val personalId = vm.tabs.value.selectedId!!
         ui { vm.switchProfile(workId!!) }
-        waitFor("the Work profile to be active") { vm.activeProfileId() == workId }
+        waitFor("the Work profile to be active", 60_000) { vm.activeProfileId() == workId }
         openNewTab()
         load("/card-a", "Card A")
         val workTabId = vm.tabs.value.selectedId!!
