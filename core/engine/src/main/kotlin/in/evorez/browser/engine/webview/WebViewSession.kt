@@ -307,17 +307,26 @@ internal class WebViewSession(
         return true
     }
 
-    @Volatile private var scriptBridgeHandler: ((String) -> String)? = null
-    private val scriptBridge = object {
-        @JavascriptInterface
-        fun post(message: String): String =
-            runCatching { scriptBridgeHandler?.invoke(message) }.getOrNull().orEmpty()
-    }
+    // One bridge instance per name: wallet, passwords and the shield
+    // fetch guard coexist on a session. (Previously a single shared
+    // handler meant the last install silently answered for every name.)
+    private val scriptBridges = HashMap<String, Any>()
 
     override fun setScriptBridge(name: String, handler: ((String) -> String)?) {
-        scriptBridgeHandler = handler
-        if (handler == null) webView.removeJavascriptInterface(name)
-        else webView.addJavascriptInterface(scriptBridge, name)
+        synchronized(scriptBridges) {
+            if (handler == null) {
+                scriptBridges.remove(name)
+                webView.removeJavascriptInterface(name)
+                return
+            }
+            val bridge = object {
+                @JavascriptInterface
+                fun post(message: String): String =
+                    runCatching { handler(message) }.getOrNull().orEmpty()
+            }
+            scriptBridges[name] = bridge
+            webView.addJavascriptInterface(bridge, name)
+        }
     }
 
     override fun evaluate(script: String, callback: ((String?) -> Unit)?) {

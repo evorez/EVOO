@@ -1519,6 +1519,31 @@ class BrowserViewModel @Inject constructor(
             ShieldGuard.build(disabled)
         } else null
         session.setDocumentStartScript("shield", script)
+        // Narrow fetch bridge (see ShieldGuard): answers only blocked/
+        // allowed for one page-supplied URL under this tab's own policy.
+        // No other capability; every failure path fails open to the
+        // network layer, which re-decides with the true page context.
+        session.setScriptBridge(SHIELD_BRIDGE) { raw ->
+            if (enabled) shieldBridgeDecision(session, raw) else "0"
+        }
+    }
+
+    /**
+     * Full-engine fetch decision for the page-world guard. The page
+     * supplies only an absolute URL; policy, page context and counting
+     * all come from this tab's native state, never from the page.
+     */
+    private fun shieldBridgeDecision(session: EngineSession, raw: String): String {
+        val target = raw.trim()
+        if (target.isEmpty() || target.length > 8192) return "0"
+        if (!target.startsWith("http://", true) && !target.startsWith("https://", true) &&
+            !target.startsWith("ws://", true) && !target.startsWith("wss://", true)
+        ) return "0"
+        val page = pages[session] ?: return "0"
+        val request = ResourceRequest(url = target, method = "GET", isMainFrame = false, headers = emptyMap())
+        val category = filter.decide(page, request) ?: return "0"
+        count(page, category)
+        return "1"
     }
 
     /**
@@ -2430,6 +2455,8 @@ class BrowserViewModel @Inject constructor(
     }
 
     companion object {
+        /** Page-world fetch bridge name; keep in sync with ShieldGuard's JS. */
+        private const val SHIELD_BRIDGE = "__evoShield"
         private const val IDLE_CHECK_MILLIS = 30_000L
         private const val SETTLE_DELAY_MILLIS = 180L
         private const val MAX_BLOB = 25 * 1024 * 1024

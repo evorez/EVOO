@@ -141,6 +141,20 @@ object ShieldGuard {
     window.fetch = function(input, init) {
       var target = (typeof input === 'string') ? input : (input && input.url);
       if (target && blocked(target)) return Promise.reject(new TypeError('Failed to fetch'));
+      // Downloaded lists are far too large to embed above, and the
+      // network layer's 403 resolves fetch() instead of rejecting it
+      // (measured: resolved:opaque) — so ask native for the full-engine
+      // decision on a static-set miss. Fetch/XHR only; subresource
+      // loads keep the zero-bridge fast path. Fail open to the network
+      // layer on any bridge error.
+      if (target && window.__evoShield && typeof window.__evoShield.post === 'function') {
+        try {
+          var abs = new URL(target, location.href).href;
+          if (window.__evoShield.post(abs) === '1') {
+            return Promise.reject(new TypeError('Failed to fetch'));
+          }
+        } catch (e) {}
+      }
       return origFetch.apply(this, arguments);
     };
   }
