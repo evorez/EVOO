@@ -35,7 +35,11 @@ class ShieldBenchmarkTest : BrowserTest() {
             // The bundled baseline alone is a valid measurement floor;
             // do not burn the whole test budget on a download.
         }
+        loadedLists = container.blocker.engine.value.statsBySource.keys.joinToString(",")
     }
+
+    private var loadedLists: String = ""
+    private var lastRaw: String = ""
 
     private fun bodyText(): String = evaluate("document.body ? document.body.innerText : ''")
 
@@ -43,7 +47,7 @@ class ShieldBenchmarkTest : BrowserTest() {
     private fun openSite(url: String, marker: String): Boolean {
         ui { vm.load(url) }
         val shown = try {
-            waitFor("site marker", 20_000) { bodyText().contains(marker, ignoreCase = true) }
+            waitFor("site marker", 15_000) { bodyText().contains(marker, ignoreCase = true) }
             true
         } catch (t: Throwable) {
             false
@@ -112,7 +116,7 @@ class ShieldBenchmarkTest : BrowserTest() {
           if (m && +m[2] >= 50 && +m[1] <= +m[2]) return 'count:' + m[1] + '/' + m[2];
           // Super AdBlock Test renders blocked/reachable tallies.
           var b = t.match(/(\d{1,4})\s*blocked/i), r = t.match(/(\d{1,4})\s*reachable/i);
-          if (b && r && +b[1] + +r[1] >= 100) return 'count:' + b[1] + '/' + (+b[1] + +r[1]);
+          if (b && r && +b[1] + +r[1] >= 300) return 'count:' + b[1] + '/' + (+b[1] + +r[1]);
           var els = document.querySelectorAll('*');
           for (var i = 0; i < els.length; i++) {
             var el = els[i];
@@ -130,7 +134,7 @@ class ShieldBenchmarkTest : BrowserTest() {
         var clicks = 1 // the caller already clicked once after readyState
         var lastClickNs = System.nanoTime()
         try {
-            waitFor("benchmark results", 90_000) {
+            waitFor("benchmark results", 80_000) {
                 raw = result().trim().removeSurrounding("\"")
                 if (raw.isBlank() && clicks < 4) {
                     // Re-click only while an enabled start control is
@@ -147,8 +151,9 @@ class ShieldBenchmarkTest : BrowserTest() {
                 raw.isNotBlank()
             }
         } catch (t: Throwable) {
-            throw AssertionError("no benchmark result rendered; last=$raw body=${bodyText().take(400)}", t)
+            throw AssertionError("no benchmark result rendered; last=$raw lists=$loadedLists body=${bodyText().take(400)}", t)
         }
+        lastRaw = raw
         return if (raw.startsWith("count:")) {
             val parts = raw.removePrefix("count:").split("/")
             parts[0].toInt() * 100 / parts[1].toInt()
@@ -166,7 +171,7 @@ class ShieldBenchmarkTest : BrowserTest() {
         )
         clickRun()
         val pct = awaitPercent()
-        assertTrue("Super AdBlock Test protection ${pct}% below the 80% floor", pct >= 80)
+        assertTrue("Super AdBlock Test protection ${pct}% ($lastRaw; lists=$loadedLists) below the 80% floor", pct >= 80)
     }
 
     @Test
@@ -178,6 +183,6 @@ class ShieldBenchmarkTest : BrowserTest() {
         )
         clickRun()
         val pct = awaitPercent()
-        assertTrue("TurtleCute protection ${pct}% below the 80% floor", pct >= 80)
+        assertTrue("TurtleCute protection ${pct}% ($lastRaw; lists=$loadedLists) below the 80% floor", pct >= 80)
     }
 }
