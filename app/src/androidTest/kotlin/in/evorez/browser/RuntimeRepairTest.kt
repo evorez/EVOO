@@ -240,32 +240,29 @@ class RuntimeRepairTest : BrowserTest() {
         )
         play(first)
         play(second)
-        try {
-            // Observe without re-issuing play(): on the API 26 emulator
-            // (single software decoder) hammering play() at a paused pane
-            // ping-pongs the other pane back to paused, while leaving the
-            // elements alone lets both settle to playing with advancing
-            // clocks. One combined re-issue covers a just-attached
-            // WebView refusing the very first play().
+        // Sample both panes back-to-back at ~20Hz: on a single-decoder
+        // emulator the two WebViews can alternate paused states, so a
+        // slow poll aliases right past simultaneous playback that the
+        // final probe then observes (CI 53133093298: both playing at
+        // probe time after 120s of polls). One timed play() re-issue
+        // covers a just-attached WebView refusing the first play().
+        run {
+            val startNs = System.nanoTime()
             var reissued = false
-            val pollStart = System.nanoTime()
-            poll("both videos playing simultaneously", 90_000) {
-                if (!reissued && System.nanoTime() - pollStart > 20_000_000_000L) {
+            var together = false
+            while (!together && System.nanoTime() - startNs < 75_000_000_000L) {
+                if (!reissued && System.nanoTime() - startNs > 20_000_000_000L) {
                     reissued = true
                     play(first)
                     play(second)
                 }
-                !paused(first) && !paused(second)
+                together = !paused(first) && !paused(second)
+                if (!together) Thread.sleep(50)
             }
-        } catch (e: IllegalStateException) {
-            play(first)
-            play(second)
-            try {
-                poll("both videos playing after one re-issue", 30_000) { !paused(first) && !paused(second) }
-            } catch (e2: IllegalStateException) {
+            if (!together) {
                 screenshot("split-videos-stalled")
                 throw AssertionError(
-                    "panes would not play together. first: ${probe(first)}; second: ${probe(second)}", e2,
+                    "panes would not play together. first: ${probe(first)}; second: ${probe(second)}",
                 )
             }
         }

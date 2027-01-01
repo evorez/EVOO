@@ -28,7 +28,7 @@ class ShieldBenchmarkTest : BrowserTest() {
             }
         }
         try {
-            waitFor("the production engine to carry easylist", 90_000) {
+            waitFor("the production engine to carry easylist", 60_000) {
                 container.blocker.engine.value.statsBySource.containsKey("easylist")
             }
         } catch (t: Throwable) {
@@ -80,8 +80,16 @@ class ShieldBenchmarkTest : BrowserTest() {
         """
         (function(){
           var t = document.body ? document.body.innerText : '';
-          var m = t.match(/(\d{1,4})\s*\/\s*(\d{1,4})/);
+          // TurtleCute renders "Total: 130" + "118 blocked" (either order).
+          var m = t.match(/Total:?\s*(\d{1,4})[\s\S]{0,40}?(\d{1,4})\s*blocked/);
+          if (m) return 'count:' + m[2] + '/' + m[1];
+          m = t.match(/(\d{1,4})\s*blocked[\s\S]{0,40}?Total:?\s*(\d{1,4})/);
+          if (m) return 'count:' + m[1] + '/' + m[2];
+          m = t.match(/(\d{1,4})\s*\/\s*(\d{1,4})/);
           if (m && +m[2] >= 50 && +m[1] <= +m[2]) return 'count:' + m[1] + '/' + m[2];
+          // Super AdBlock Test renders blocked/reachable tallies.
+          var b = t.match(/(\d{1,4})\s*blocked/i), r = t.match(/(\d{1,4})\s*reachable/i);
+          if (b && r && +b[1] + +r[1] >= 100) return 'count:' + b[1] + '/' + (+b[1] + +r[1]);
           var els = document.querySelectorAll('*');
           for (var i = 0; i < els.length; i++) {
             var el = els[i];
@@ -96,9 +104,23 @@ class ShieldBenchmarkTest : BrowserTest() {
 
     private fun awaitPercent(): Int {
         var raw = ""
+        var clicks = 1 // the caller already clicked once after readyState
+        var lastClickNs = System.nanoTime()
         try {
-            waitFor("benchmark results", 100_000) {
+            waitFor("benchmark results", 90_000) {
                 raw = result().trim().removeSurrounding("\"")
+                if (raw.isBlank() && clicks < 4) {
+                    // Re-click only while an enabled start control is
+                    // still shown (handler not yet wired when we clicked).
+                    // Once a run starts the control disappears/changes,
+                    // and clicking again would restart the probes.
+                    val now = System.nanoTime()
+                    if (now - lastClickNs > 10_000_000_000L && startPresent()) {
+                        lastClickNs = now
+                        clicks++
+                        clickRun()
+                    }
+                }
                 raw.isNotBlank()
             }
         } catch (t: Throwable) {
