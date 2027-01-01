@@ -26,7 +26,7 @@ must never receive it.
 | 9 | Perf: no linear scans added to hot path; JS set capped; compile stays background | DONE (bridge only on fetch static-miss; token-indexed engine unchanged) |
 | 10 | Preserve features/UI ("Blocked on this page" stays) | PRESERVED (full suite green both APIs) |
 | 11 | CI regression gate (unit + instrumented fixtures) | DONE (CI 53157020921 all jobs green) |
-| 12 | Release legacy.5 vc32 signed APK via tag workflow | IN PROGRESS (tag v0.6.0-legacy.5) |
+| 12 | Release legacy.5 vc32 signed APK via tag workflow | DONE (tag v0.6.0-legacy.5, release run 53176248461; SHA-256 in EVIDENCE/report) |
 
 Root causes (details in EVIDENCE):
 1. Blocked subresources returned HTTP 200 empty/GIF — fetch resolves,
