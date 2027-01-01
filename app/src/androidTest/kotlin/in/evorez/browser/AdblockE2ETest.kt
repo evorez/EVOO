@@ -1,6 +1,10 @@
 package `in`.evorez.browser
 
 import android.os.SystemClock
+import `in`.evorez.browser.blocker.FilterEngine
+import `in`.evorez.browser.blocker.FilterListCatalog
+import `in`.evorez.browser.blocker.ResourceTypes
+import `in`.evorez.browser.blocking.Cosmetics
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -59,5 +63,53 @@ class AdblockE2ETest : BrowserTest() {
         poll("the tracking image to be fetched with shield OFF") { fetched("/ads/spacer.gif") }
         poll("the ad iframe to be fetched with shield OFF") { fetched("/ads/rectangle_") }
         ui { container.updateSettings { it.copy(shieldEnabled = true) } }
+    }
+
+    @Test
+    fun compactBaselineKeepsVideoAndContentRequests() {
+        val engine = FilterEngine.build(FilterListCatalog.bundledSources())
+        val page = "https://m.youtube.com/watch?v=demo"
+        for (host in listOf("m.youtube.com", "www.youtube.com")) {
+            for (path in listOf("pagead/interaction", "api/stats/ads?x=1", "get_midroll_info?x=2", "youtubei/v1/player/ad_break")) {
+                assertTrue("missed $host/$path", engine.match("https://$host/$path", page, ResourceTypes.XHR) != null)
+            }
+            for (path in listOf("youtubei/v1/player?key=x", "youtubei/v1/next", "api/timedtext", "api/stats/adsense")) {
+                assertTrue("blocked $host/$path", engine.match("https://$host/$path", page, ResourceTypes.XHR) == null)
+            }
+        }
+        assertTrue(engine.match("https://rr1.googlevideo.com/videoplayback", page, ResourceTypes.MEDIA) == null)
+    }
+
+    @Test
+    fun videoFilterRespondsOnlyToAvailableSkipControl() {
+        load("/home", "EVO test home")
+        val engine = FilterEngine.build(FilterListCatalog.bundledSources())
+        val url = "https://m.youtube.com/watch?v=demo"
+        val cosmetics = Cosmetics()
+        fun script(on: Boolean) = cosmetics.pageScript(engine, url, on, false, videoAds = on)
+        evaluate("""
+            document.body.innerHTML = '<ytm-ad-slot-renderer>Ad</ytm-ad-slot-renderer>' +
+              '<div id="movie_player"><button class="ytp-skip-ad-button" disabled>Skip</button></div>';
+            window.skipCount = 0;
+            document.querySelector('button').onclick = function(){ window.skipCount++; };
+        """.trimIndent())
+        // Runtime host guard must refuse localhost even with a stale YouTube URL.
+        evaluate(script(true))
+        val hidden = "getComputedStyle(document.querySelector('ytm-ad-slot-renderer')).display === 'none'"
+        assertTrue(evaluate(hidden) == "false")
+        // Keep all network traffic local. Simulate the verified origin only in this fixture.
+        fun local(on: Boolean) = script(on).replace("location.protocol", "'https:'")
+            .replace("location.hostname", "'m.youtube.com'")
+        evaluate(local(true))
+        assertTrue(evaluate(hidden) == "true")
+        evaluate("document.getElementById('movie_player').className = 'ad-showing'")
+        evaluate("requestAnimationFrame(function(){requestAnimationFrame(function(){window.checked = true})})")
+        poll("disabled button check") { evaluate("window.checked") == "true" }
+        assertTrue(evaluate("window.skipCount") == "0")
+        evaluate("document.querySelector('button').disabled = false")
+        poll("one skip") { evaluate("window.skipCount") == "1" }
+        evaluate(local(false))
+        assertTrue(evaluate(hidden) == "false")
+        assertTrue(evaluate("window.skipCount") == "1")
     }
 }

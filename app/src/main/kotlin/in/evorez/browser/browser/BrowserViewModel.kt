@@ -1631,7 +1631,10 @@ class BrowserViewModel @Inject constructor(
         val enabled = cosmeticEnabled(page.policy, url) ?: return
         page.cosmeticsUrl = url
         session.evaluate(
-            cosmetics.pageScript(container.blocker.engine.value, url, enabled, engine.capabilities.documentStartScripts),
+            cosmetics.pageScript(
+                container.blocker.engine.value, url, enabled, engine.capabilities.documentStartScripts,
+                videoAds = page.policy.blockingEnabled && page.policy.toggles.blockAds,
+            ),
         )
     }
 

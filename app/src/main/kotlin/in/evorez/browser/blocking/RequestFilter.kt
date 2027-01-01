@@ -140,7 +140,16 @@ class Cosmetics {
               var s = document.createElement('style');
               s.id = '$GENERIC_ID';
               s.textContent = ${JSONObject.quote(engine.cosmetics.genericStylesheet)};
-              (document.head || document.documentElement).appendChild(s);
+              function attach() {
+                var root = document.head || document.documentElement;
+                if (!root) return false;
+                if (!document.getElementById(s.id)) root.appendChild(s);
+                return true;
+              }
+              if (!attach()) {
+                var observer = new MutationObserver(function() { if (attach()) observer.disconnect(); });
+                observer.observe(document, {childList:true});
+              }
             })();
             """.trimIndent()
         }
@@ -148,9 +157,15 @@ class Cosmetics {
     }
 
     /** Script that brings an already loaded [url] to the right element-hiding state. */
-    fun pageScript(engine: FilterEngine, url: String, enabled: Boolean, hasDocumentStart: Boolean): String {
+    fun pageScript(engine: FilterEngine, url: String, enabled: Boolean, hasDocumentStart: Boolean, videoAds: Boolean = false): String {
         val cosmetics = if (enabled) engine.cosmeticsFor(url) else null
         val host = hostOf(url).orEmpty()
+        val youtube = host == "www.youtube.com" || host == "youtube.com" || host == "m.youtube.com"
+        val video = if (youtube) {
+            val active = videoAds && cosmetics != null && !cosmetics.disabled &&
+                engine.statsBySource.containsKey("evo-baseline-ads")
+            "$VIDEO_FILTER($active);"
+        } else ""
         val generic: String? = when {
             cosmetics == null || cosmetics.disabled || cosmetics.genericDisabled -> ""
             cosmetics.genericExceptions.isNotEmpty() -> {
@@ -165,6 +180,7 @@ class Cosmetics {
             cosmetics.selectors.joinToString("") { "$it{display:none!important}\n" }
         }
         return """
+            $video
             (function(generic, specific){
               function set(id, css) {
                 var s = document.getElementById(id);
@@ -191,6 +207,63 @@ class Cosmetics {
     }
 
     private companion object {
+        // Keep playback, transport controls and the media timeline entirely site-owned.
+        const val VIDEO_FILTER = """
+(function(enabled) {
+  'use strict';
+  if (window !== window.top || location.protocol !== 'https:' ||
+      !/^(www\.|m\.)?youtube\.com$/.test(location.hostname)) return;
+  var key = '__evoShieldVideoCleanup';
+  if (typeof window[key] === 'function') window[key]();
+  if (!enabled || !document.documentElement) return;
+  var frame = 0, last = null, player = null;
+  var ads = 'ytd-ad-slot-renderer,ytm-ad-slot-renderer,ytd-promoted-video-renderer,' +
+    'ytm-promoted-video-renderer,ytd-display-ad-renderer,ytm-display-ad-renderer,' +
+    'ytd-in-feed-ad-layout-renderer,ytm-in-feed-ad-layout-renderer,' +
+    'ytd-promoted-sparkles-web-renderer,ytm-promoted-sparkles-web-renderer,' +
+    '#masthead-ad,#player-ads';
+  var sheet = document.createElement('style');
+  sheet.textContent = ads + '{display:none!important}';
+  (document.head || document.documentElement).appendChild(sheet);
+  function check() {
+    frame = 0;
+    if (!player || !player.isConnected) bind();
+    if (!player || !player.classList.contains('ad-showing')) { last = null; return; }
+    var button = player.querySelector('button.ytp-skip-ad-button,button.ytp-ad-skip-button,button.ytp-ad-skip-button-modern');
+    if (!button || button.disabled || button.getAttribute('aria-disabled') === 'true' ||
+        !button.getClientRects().length || button.closest('[hidden],[aria-hidden="true"]') || getComputedStyle(button).visibility !== 'visible') {
+      last = null;
+      return;
+    }
+    if (last === button) return;
+    last = button;
+    button.click();
+  }
+  function queue() { if (!frame) frame = requestAnimationFrame(check); }
+  var inside = new MutationObserver(queue);
+  var outside = new MutationObserver(function() {
+    if ((player && !player.isConnected) || (!player && document.getElementById('movie_player'))) queue();
+  });
+  function bind() {
+    inside.disconnect();
+    player = document.getElementById('movie_player');
+    if (player) inside.observe(player, {subtree:true, childList:true, attributes:true,
+      attributeFilter:['class','disabled','aria-disabled','hidden']});
+  }
+  function navigate() { bind(); queue(); }
+  window[key] = function() {
+    inside.disconnect();
+    outside.disconnect();
+    if (frame) cancelAnimationFrame(frame);
+    document.removeEventListener('yt-navigate-finish', navigate);
+    sheet.remove();
+    delete window[key];
+  };
+  outside.observe(document.documentElement, {childList:true, subtree:true});
+  document.addEventListener('yt-navigate-finish', navigate);
+  navigate();
+})
+"""
         const val GENERIC_ID = "evo-cosmetic"
         const val SITE_ID = "evo-cosmetic-site"
     }

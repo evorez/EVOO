@@ -300,9 +300,10 @@ internal fun BlockingSettings(settings: BrowserSettings, update: Update) {
     var allow by remember { mutableStateOf("") }
     var showExceptions by remember { mutableStateOf(false) }
 
-    // Unified summary (EVO-03, EVO2-10): unique enforced rules, not downloaded
-    // lines — a rule count is a coverage fact, never a protection score.
-    val activeRules = engine.activeRuleCount
+    // Network decisions for the selected tab, never a percentage or a filter-list size.
+    val tick by scope.vm.blockedTick.collectAsStateWithLifecycle()
+    val current by scope.vm.session.collectAsStateWithLifecycle()
+    val counts = remember(current, tick) { scope.vm.adsOnPage() to scope.vm.trackersOnPage() }
     val lastUpdated = status.values.filter { it.updatedAt > 0 }.maxOfOrNull { it.updatedAt } ?: 0L
     val allowed = (settings.allowlist + siteMap.values.filter { it.blockingEnabled == false }.map { it.host }).sorted()
     val effective = ProtectionPolicy.toggles(settings.protection, settings.customProtection)
@@ -322,10 +323,10 @@ internal fun BlockingSettings(settings: BrowserSettings, update: Update) {
         subtitle = "Blocks ads, trackers and pop-ups; cosmetic rules hide cookie banners and sponsored blocks",
     )
     ListRow(
-        "Active rules",
+        "Blocked on this page",
         glyph = Glyphs.ShieldCheck,
         tile = Tiles.Red,
-        value = if (activeRules > 0) "${"%,d".format(activeRules)} rules" else "Preparing rules\u2026",
+        value = if (!settings.shieldEnabled) "Shield off" else "${counts.first} ads · ${counts.second} trackers",
     )
     ChoiceRow("Protection level", ProtectionLevel.entries, settings.protection, { it.label() }) { level ->
         update { it.copy(protection = level) }
@@ -347,7 +348,7 @@ internal fun BlockingSettings(settings: BrowserSettings, update: Update) {
         }
         val detail = buildString {
             append(info.description)
-            if (rules > 0) append(" \u00b7 ${"%,d".format(rules)} active rules")
+            if (enabled && rules == 0) append(" · No rules loaded")
             if (listStatus?.error != null) append(" \u00b7 update failed")
         }
         SwitchRow(
