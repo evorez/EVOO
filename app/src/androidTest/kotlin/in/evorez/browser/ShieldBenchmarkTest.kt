@@ -50,20 +50,21 @@ class ShieldBenchmarkTest : BrowserTest() {
         }
     }
 
-    /** Both sites run their probes from a start button. Buttons first. */
+    /** Both sites run their probes from a start button. Exact "start test" wins. */
     private fun clickRun() {
         evaluate(
             """
             (function(){
-              function attempt(sel){
-                var els = document.querySelectorAll(sel);
+              function attempt(pred){
+                var els = document.querySelectorAll('button, a, [role="button"]');
                 for (var i = 0; i < els.length; i++) {
                   var s = (els[i].textContent || '').trim();
-                  if (s.length < 60 && /start|test|run|check/i.test(s)) { els[i].click(); return s; }
+                  if (s.length < 60 && pred(s)) { els[i].click(); return s; }
                 }
                 return '';
               }
-              return attempt('button') || attempt('a, [role="button"]');
+              return attempt(function(s){ return /start\s*test/i.test(s); })
+                  || attempt(function(s){ return /test|check|run/i.test(s); });
             })()
             """.trimIndent(),
         )
