@@ -166,6 +166,34 @@ class AdblockE2ETest : BrowserTest() {
         ui { container.updateSettings { it.copy(shieldEnabled = true) } }
     }
 
+    /**
+     * Worker channel measurement: dedicated workers get no
+     * document-start script, so only the network layer stands between
+     * a worker fetch and the destination. Records the outcome for the
+     * same downloaded-list host as the page-world diagnostic.
+     */
+    @Test
+    fun workerFetchToDownloadedListHostIsMeasured() {
+        ui {
+            container.updateSettings {
+                it.copy(
+                    shieldEnabled = true,
+                    enabledFilterLists = setOf("evo-baseline", "easylist", "easyprivacy"),
+                )
+            }
+        }
+        poll("the production engine to carry easylist", 120_000) {
+            container.blocker.engine.value.statsBySource.containsKey("easylist")
+        }
+        load("/workerdiag", "Worker diag")
+        poll("worker outcome recorded", 30_000) { evaluate("window.__workerDiag").trim('"').isNotBlank() }
+        val outcome = evaluate("window.__workerDiag")
+        assertTrue(
+            "worker fetch outcome: $outcome",
+            outcome.contains("rejected"),
+        )
+    }
+
     @Test
     fun compactBaselineKeepsVideoAndContentRequests() {
         val engine = FilterEngine.build(FilterListCatalog.bundledSources())

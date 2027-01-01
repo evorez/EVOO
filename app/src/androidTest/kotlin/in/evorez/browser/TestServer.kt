@@ -188,6 +188,24 @@ class TestServer : Closeable {
                 "})();" +
                 "</script>",
         )
+        // Worker-fetch diagnostic: document-start scripts do not run in
+        // dedicated workers, so this channel can only be covered by the
+        // network layer. Records whether a worker fetch to a
+        // downloaded-list host rejects or resolves opaque.
+        "/workerdiag" -> page(
+            "Worker diag",
+            "<script>window.__workerDiag = '';</script>" +
+                "<script>" +
+                "(function(){" +
+                "try {" +
+                "var src = \"fetch('https://adsrvr.org/evo-diag-probe',{mode:'no-cors'}).then(function(r){postMessage('resolved:'+r.type)}).catch(function(e){postMessage('rejected')})\";" +
+                "var w = new Worker(URL.createObjectURL(new Blob([src], {type: 'text/javascript'})));" +
+                "w.onmessage = function(e){ window.__workerDiag = e.data; };" +
+                "w.onerror = function(){ window.__workerDiag = 'worker-error'; };" +
+                "} catch (e) { window.__workerDiag = 'worker-threw'; }" +
+                "})();" +
+                "</script>",
+        )
         "/ads/fetchprobe" -> Reply("ad-fetch-probe", type = "text/plain")
         "/ads/xhrprobe" -> Reply("ad-xhr-probe", type = "text/plain")
         "/ads/beaconprobe" -> Reply("ok", type = "text/plain")

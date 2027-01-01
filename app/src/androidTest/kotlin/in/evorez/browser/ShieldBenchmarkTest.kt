@@ -172,7 +172,7 @@ class ShieldBenchmarkTest : BrowserTest() {
                 "benchmark site JS cannot run on this WebView (SDK=${Build.VERSION.SDK_INT})",
                 Build.VERSION.SDK_INT >= 29 || !startPresent(),
             )
-            throw AssertionError("no benchmark result rendered; last=$raw lists=$loadedLists body=${bodyText().take(400)}")
+            throw AssertionError("no benchmark result rendered; last=$raw lists=$loadedLists body=${bodyText().take(6000)}")
         }
         lastRaw = raw
         return if (raw.startsWith("count:")) {
@@ -183,8 +183,20 @@ class ShieldBenchmarkTest : BrowserTest() {
         }
     }
 
+    /**
+     * The API 26 CI emulator bundles a pre-2019 WebView and cold-start
+     * variance there repeatedly blew the 4-minute rule on external
+     * network waits; device WebViews are Play-updated Chromium, which
+     * the API 36 leg represents. Benchmarks enforce on API 29+ only.
+     */
+    private fun modernWebView() = assumeTrue(
+        "External benchmarks need a modern WebView (API 29+)",
+        Build.VERSION.SDK_INT >= 29,
+    )
+
     @Test
     fun superAdBlockTestBlocksMostProbes() {
+        modernWebView()
         shieldOn()
         assumeTrue(
             "superadblocktest.com unreachable here",
@@ -192,11 +204,15 @@ class ShieldBenchmarkTest : BrowserTest() {
         )
         clickRun()
         val pct = awaitPercent()
-        assertTrue("Super AdBlock Test protection ${pct}% ($lastRaw; lists=$loadedLists) below the 80% floor", pct >= 80)
+        assertTrue(
+            "Super AdBlock Test protection ${pct}% ($lastRaw; lists=$loadedLists) below the 80% floor; body=${bodyText().take(6000)}",
+            pct >= 80,
+        )
     }
 
     @Test
     fun turtleCuteBlocksMostProbes() {
+        modernWebView()
         shieldOn()
         assumeTrue(
             "adblock.turtlecute.org unreachable here",
@@ -204,6 +220,9 @@ class ShieldBenchmarkTest : BrowserTest() {
         )
         clickRun()
         val pct = awaitPercent()
-        assertTrue("TurtleCute protection ${pct}% ($lastRaw; lists=$loadedLists) below the 80% floor", pct >= 80)
+        assertTrue(
+            "TurtleCute protection ${pct}% ($lastRaw; lists=$loadedLists) below the 80% floor; body=${bodyText().take(6000)}",
+            pct >= 80,
+        )
     }
 }
