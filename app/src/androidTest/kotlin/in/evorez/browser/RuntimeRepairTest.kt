@@ -229,23 +229,24 @@ class RuntimeRepairTest : BrowserTest() {
         play(first)
         play(second)
         try {
-            // Re-issue play() while a pane reports paused: a WebView that
-            // was just attached (or is still laying out after the split)
-            // can refuse the first play() before it is eligible to play.
-            poll("both videos playing simultaneously", 60_000) {
-                val firstPaused = paused(first)
-                val secondPaused = paused(second)
-                if (firstPaused || secondPaused) {
-                    if (firstPaused) play(first)
-                    if (secondPaused) play(second)
-                }
-                !firstPaused && !secondPaused
-            }
+            // Observe without re-issuing play(): on the API 26 emulator
+            // (single software decoder) hammering play() at a paused pane
+            // ping-pongs the other pane back to paused, while leaving the
+            // elements alone lets both settle to playing with advancing
+            // clocks. One combined re-issue covers a just-attached
+            // WebView refusing the very first play().
+            poll("both videos playing simultaneously", 60_000) { !paused(first) && !paused(second) }
         } catch (e: IllegalStateException) {
-            screenshot("split-videos-stalled")
-            throw AssertionError(
-                "panes would not play together. first: ${probe(first)}; second: ${probe(second)}", e,
-            )
+            play(first)
+            play(second)
+            try {
+                poll("both videos playing after one re-issue", 30_000) { !paused(first) && !paused(second) }
+            } catch (e2: IllegalStateException) {
+                screenshot("split-videos-stalled")
+                throw AssertionError(
+                    "panes would not play together. first: ${probe(first)}; second: ${probe(second)}", e2,
+                )
+            }
         }
         screenshot("split-two-videos")
         // Focus the other pane, then re-zero both clocks so any freeze in
