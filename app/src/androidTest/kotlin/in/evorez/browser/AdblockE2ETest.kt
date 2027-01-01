@@ -128,6 +128,44 @@ class AdblockE2ETest : BrowserTest() {
         ui { container.updateSettings { it.copy(shieldEnabled = true) } }
     }
 
+    /**
+     * Shield 2.0 network-layer semantics: a fetch to a host blocked only
+     * by a DOWNLOADED list (adsrvr.org is in EasyList, in no bundled
+     * asset, so the document-start JS guard cannot reject it) must fail
+     * visibly at the network layer. If the 403 error-stream response
+     * resolves fetch instead of rejecting it, reachability probes count
+     * the ad as loaded (Super AdBlock Test measured 117/482 while
+     * TurtleCute's img/script probes scored 90%+).
+     */
+    @Test
+    fun fetchToDownloadedListHostFailsVisibly() {
+        ui {
+            container.updateSettings {
+                it.copy(
+                    shieldEnabled = true,
+                    enabledFilterLists = setOf("evo-baseline", "easylist", "easyprivacy"),
+                )
+            }
+        }
+        poll("the production engine to carry easylist", 120_000) {
+            container.blocker.engine.value.statsBySource.containsKey("easylist")
+        }
+        val engine = container.blocker.engine.value
+        assertTrue(
+            "adsrvr.org not blocked by compiled lists (EasyList dropped it?)",
+            engine.match("https://adsrvr.org/evo-diag-probe", "http://127.0.0.1/", ResourceTypes.XHR) != null,
+        )
+        load("/fetchdiag", "Fetch diag")
+        poll("fetch outcome recorded") { evaluate("window.__diag && window.__diag.fetch").isNotBlank() }
+        val fetch = evaluate("window.__diag.fetch")
+        val xhr = evaluate("window.__diag.xhr")
+        assertTrue(
+            "network-layer fetch must reject (fetch=$fetch xhr=$xhr)",
+            fetch.contains("rejected"),
+        )
+        ui { container.updateSettings { it.copy(shieldEnabled = true) } }
+    }
+
     @Test
     fun compactBaselineKeepsVideoAndContentRequests() {
         val engine = FilterEngine.build(FilterListCatalog.bundledSources())

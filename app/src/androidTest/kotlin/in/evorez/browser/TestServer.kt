@@ -171,6 +171,23 @@ class TestServer : Closeable {
         "/ads/spacer.gif" -> Reply(GIF_1X1, type = "image/gif")
         "/ads/rectangle_300x250" -> page("Ad frame", "<p>advert</p>")
         "/keep.js" -> Reply("window.keepScript = true", type = "text/javascript")
+        // Fetch-semantics diagnostic: no-cors fetch to a downloaded-list
+        // host (absent from every bundled list, so the JS guard cannot
+        // see it). The outcome distinguishes a true network failure
+        // (rejected) from a delivered 403 response (resolved:opaque).
+        "/fetchdiag" -> page(
+            "Fetch diag",
+            "<script>window.__diag = {};</script>" +
+                "<script>" +
+                "(function(){" +
+                "fetch('https://adsrvr.org/evo-diag-probe', {mode: 'no-cors'}).then(function(r){window.__diag.fetch='resolved:'+r.type}).catch(function(e){window.__diag.fetch='rejected'});" +
+                "var x=new XMLHttpRequest(); x.open('GET','https://adsrvr.org/evo-diag-probe');" +
+                "x.onerror=function(){window.__diag.xhr='error'};" +
+                "x.onload=function(){window.__diag.xhr='load:'+x.status};" +
+                "x.send();" +
+                "})();" +
+                "</script>",
+        )
         "/ads/fetchprobe" -> Reply("ad-fetch-probe", type = "text/plain")
         "/ads/xhrprobe" -> Reply("ad-xhr-probe", type = "text/plain")
         "/ads/beaconprobe" -> Reply("ok", type = "text/plain")

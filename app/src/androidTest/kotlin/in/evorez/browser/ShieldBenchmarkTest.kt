@@ -43,21 +43,26 @@ class ShieldBenchmarkTest : BrowserTest() {
 
     private fun bodyText(): String = evaluate("document.body ? document.body.innerText : ''")
 
+    /**
+     * Plain sleep-loop polling. Compose's waitUntil idles the UI thread
+     * first, which starves on pages with continuous animation (the
+     * benchmark score balls) and blew the 4-minute rule on API 26.
+     */
+    private fun until(timeoutMs: Long, cond: () -> Boolean): Boolean {
+        val deadline = System.nanoTime() + timeoutMs * 1_000_000L
+        while (System.nanoTime() < deadline) {
+            if (cond()) return true
+            Thread.sleep(150)
+        }
+        return cond()
+    }
+
     /** True when the real site (not an emulator error page) is showing. */
     private fun openSite(url: String, marker: String): Boolean {
         ui { vm.load(url) }
-        val shown = try {
-            waitFor("site marker", 15_000) { bodyText().contains(marker, ignoreCase = true) }
-            true
-        } catch (t: Throwable) {
-            false
-        }
+        val shown = until(15_000) { bodyText().contains(marker, ignoreCase = true) }
         if (shown) {
-            try {
-                waitFor("page complete", 10_000) { evaluate("document.readyState").contains("complete") }
-            } catch (t: Throwable) {
-                // Clicks are verified by the poll anyway.
-            }
+            until(10_000) { evaluate("document.readyState").contains("complete") }
             Thread.sleep(1_000)
         }
         return shown
@@ -133,25 +138,24 @@ class ShieldBenchmarkTest : BrowserTest() {
         var raw = ""
         var clicks = 1 // the caller already clicked once after readyState
         var lastClickNs = System.nanoTime()
-        try {
-            waitFor("benchmark results", 80_000) {
-                raw = result().trim().removeSurrounding("\"")
-                if (raw.isBlank() && clicks < 4) {
-                    // Re-click only while an enabled start control is
-                    // still shown (handler not yet wired when we clicked).
-                    // Once a run starts the control disappears/changes,
-                    // and clicking again would restart the probes.
-                    val now = System.nanoTime()
-                    if (now - lastClickNs > 10_000_000_000L && startPresent()) {
-                        lastClickNs = now
-                        clicks++
-                        clickRun()
-                    }
+        val rendered = until(80_000) {
+            raw = result().trim().removeSurrounding("\"")
+            if (raw.isBlank() && clicks < 4) {
+                // Re-click only while an enabled start control is
+                // still shown (handler not yet wired when we clicked).
+                // Once a run starts the control disappears/changes,
+                // and clicking again would restart the probes.
+                val now = System.nanoTime()
+                if (now - lastClickNs > 10_000_000_000L && startPresent()) {
+                    lastClickNs = now
+                    clicks++
+                    clickRun()
                 }
-                raw.isNotBlank()
             }
-        } catch (t: Throwable) {
-            throw AssertionError("no benchmark result rendered; last=$raw lists=$loadedLists body=${bodyText().take(400)}", t)
+            raw.isNotBlank()
+        }
+        if (!rendered) {
+            throw AssertionError("no benchmark result rendered; last=$raw lists=$loadedLists body=${bodyText().take(400)}")
         }
         lastRaw = raw
         return if (raw.startsWith("count:")) {
