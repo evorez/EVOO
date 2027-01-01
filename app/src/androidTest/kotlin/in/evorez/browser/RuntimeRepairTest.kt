@@ -261,11 +261,12 @@ class RuntimeRepairTest : BrowserTest() {
         Thread.sleep(400)
         val firstBefore = time(first)
         val secondBefore = time(second)
-        Thread.sleep(1_500)
-        val firstAfter = time(first)
-        val secondAfter = time(second)
-        assertTrue("first pane video froze: $firstBefore -> $firstAfter", firstAfter > firstBefore + 0.5)
-        assertTrue("second pane video froze: $secondBefore -> $secondAfter", secondAfter > secondBefore + 0.5)
+        // A frozen pane advances nowhere; a playing one keeps advancing
+        // even when emulator software decode runs far below wall speed,
+        // so poll for movement instead of demanding a rate.
+        poll("both pane clocks keep advancing after the focus switch", 30_000) {
+            time(first) > firstBefore + 0.4 && time(second) > secondBefore + 0.4
+        }
         ui { vm.exitSplit() }
     }
 

@@ -127,6 +127,7 @@ import kotlin.math.sign
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
+import android.os.SystemClock
 import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.rememberUpdatedState
@@ -285,7 +286,6 @@ private fun Modifier.tabDragOrder(
                         .changes.firstOrNull { it.changedToDownIgnoreConsumed() } ?: continue
                     val pointerId = down.id
                     val deadline = down.uptimeMillis + viewConfiguration.longPressTimeoutMillis
-                    var lastUptime = down.uptimeMillis
                     var previous = down.position
                     var total = Offset.Zero
                     var longPressed = false
@@ -294,9 +294,14 @@ private fun Modifier.tabDragOrder(
                         val event = if (longPressed) {
                             awaitPointerEvent(PointerEventPass.Initial)
                         } else {
-                            withTimeoutOrNull((deadline - lastUptime).coerceAtLeast(0L)) {
-                                awaitPointerEvent(PointerEventPass.Initial)
-                            }
+                            // Wall-clock deadline: under a stream of move
+                            // events a zero-length withTimeoutOrNull keeps
+                            // returning buffered events without suspending,
+                            // so the long-press would never fire. Past the
+                            // deadline it fires outright instead.
+                            val remaining = deadline - SystemClock.uptimeMillis()
+                            if (remaining <= 0L) null
+                            else withTimeoutOrNull(remaining) { awaitPointerEvent(PointerEventPass.Initial) }
                         }
                         if (event == null) {
                             longPressed = true
@@ -311,7 +316,6 @@ private fun Modifier.tabDragOrder(
                             continue
                         }
                         val tracked = event.changes.firstOrNull { it.id == pointerId }
-                        if (tracked != null) lastUptime = tracked.uptimeMillis
                         if (event.changes.any { it.id != pointerId && it.changedToDownIgnoreConsumed() }) {
                             if (longPressed) {
                                 holder.draggedId = null
@@ -422,7 +426,6 @@ private fun Modifier.groupDragOrder(
                         .changes.firstOrNull { it.changedToDownIgnoreConsumed() } ?: continue
                     val pointerId = down.id
                     val deadline = down.uptimeMillis + viewConfiguration.longPressTimeoutMillis
-                    var lastUptime = down.uptimeMillis
                     var previous = down.position
                     var total = Offset.Zero
                     var longPressed = false
@@ -431,9 +434,14 @@ private fun Modifier.groupDragOrder(
                         val event = if (longPressed) {
                             awaitPointerEvent(PointerEventPass.Initial)
                         } else {
-                            withTimeoutOrNull((deadline - lastUptime).coerceAtLeast(0L)) {
-                                awaitPointerEvent(PointerEventPass.Initial)
-                            }
+                            // Wall-clock deadline: under a stream of move
+                            // events a zero-length withTimeoutOrNull keeps
+                            // returning buffered events without suspending,
+                            // so the long-press would never fire. Past the
+                            // deadline it fires outright instead.
+                            val remaining = deadline - SystemClock.uptimeMillis()
+                            if (remaining <= 0L) null
+                            else withTimeoutOrNull(remaining) { awaitPointerEvent(PointerEventPass.Initial) }
                         }
                         if (event == null) {
                             longPressed = true
@@ -446,7 +454,6 @@ private fun Modifier.groupDragOrder(
                             continue
                         }
                         val tracked = event.changes.firstOrNull { it.id == pointerId }
-                        if (tracked != null) lastUptime = tracked.uptimeMillis
                         if (event.changes.any { it.id != pointerId && it.changedToDownIgnoreConsumed() }) {
                             if (longPressed) {
                                 holder.draggedGroupId = null
