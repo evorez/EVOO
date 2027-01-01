@@ -127,7 +127,6 @@ import kotlin.math.sign
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
-import android.os.SystemClock
 import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.rememberUpdatedState
@@ -285,7 +284,7 @@ private fun Modifier.tabDragOrder(
                     val down = awaitPointerEvent(PointerEventPass.Initial)
                         .changes.firstOrNull { it.changedToDownIgnoreConsumed() } ?: continue
                     val pointerId = down.id
-                    val deadline = down.uptimeMillis + viewConfiguration.longPressTimeoutMillis
+                    val pressStartNs = System.nanoTime()
                     var previous = down.position
                     var total = Offset.Zero
                     var longPressed = false
@@ -294,12 +293,15 @@ private fun Modifier.tabDragOrder(
                         val event = if (longPressed) {
                             awaitPointerEvent(PointerEventPass.Initial)
                         } else {
-                            // Wall-clock deadline: under a stream of move
-                            // events a zero-length withTimeoutOrNull keeps
-                            // returning buffered events without suspending,
-                            // so the long-press would never fire. Past the
+                            // Deadline measured with System.nanoTime on
+                            // both sides: event timestamps run on a
+                            // different clock under synthetic input, and a
+                            // zero-length withTimeoutOrNull keeps returning
+                            // buffered move events without suspending, so
+                            // the long-press would never fire. Past the
                             // deadline it fires outright instead.
-                            val remaining = deadline - SystemClock.uptimeMillis()
+                            val remaining = viewConfiguration.longPressTimeoutMillis -
+                                (System.nanoTime() - pressStartNs) / 1_000_000L
                             if (remaining <= 0L) null
                             else withTimeoutOrNull(remaining) { awaitPointerEvent(PointerEventPass.Initial) }
                         }
@@ -425,7 +427,7 @@ private fun Modifier.groupDragOrder(
                     val down = awaitPointerEvent(PointerEventPass.Initial)
                         .changes.firstOrNull { it.changedToDownIgnoreConsumed() } ?: continue
                     val pointerId = down.id
-                    val deadline = down.uptimeMillis + viewConfiguration.longPressTimeoutMillis
+                    val pressStartNs = System.nanoTime()
                     var previous = down.position
                     var total = Offset.Zero
                     var longPressed = false
@@ -434,12 +436,15 @@ private fun Modifier.groupDragOrder(
                         val event = if (longPressed) {
                             awaitPointerEvent(PointerEventPass.Initial)
                         } else {
-                            // Wall-clock deadline: under a stream of move
-                            // events a zero-length withTimeoutOrNull keeps
-                            // returning buffered events without suspending,
-                            // so the long-press would never fire. Past the
+                            // Deadline measured with System.nanoTime on
+                            // both sides: event timestamps run on a
+                            // different clock under synthetic input, and a
+                            // zero-length withTimeoutOrNull keeps returning
+                            // buffered move events without suspending, so
+                            // the long-press would never fire. Past the
                             // deadline it fires outright instead.
-                            val remaining = deadline - SystemClock.uptimeMillis()
+                            val remaining = viewConfiguration.longPressTimeoutMillis -
+                                (System.nanoTime() - pressStartNs) / 1_000_000L
                             if (remaining <= 0L) null
                             else withTimeoutOrNull(remaining) { awaitPointerEvent(PointerEventPass.Initial) }
                         }

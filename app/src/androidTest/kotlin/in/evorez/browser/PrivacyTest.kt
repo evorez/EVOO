@@ -28,8 +28,7 @@ class PrivacyTest : BrowserTest() {
     fun privateTabsLeaveNoHistory() {
         assumeTrue("This WebView has no separate profiles", container.engine.capabilities.privateProfiles)
         val normal = server.url("/second?normal=${System.nanoTime()}")
-        ui { vm.load(normal) }
-        waitForTitle("Second page")
+        loadUrl(normal, "Second page")
         waitFor("the normal visit to be recorded") { history().any { it.url == normal } }
 
         openNewTab(private = true)
@@ -37,8 +36,7 @@ class PrivacyTest : BrowserTest() {
         waitFor("screenshot blocking") { screenIsSecure() }
         screenshot("05-private-tab")
         val secret = server.url("/second?private=${System.nanoTime()}")
-        ui { vm.load(secret) }
-        waitForTitle("Second page")
+        loadUrl(secret, "Second page")
         // History is written asynchronously; allow the same time the normal visit needed, and more.
         Thread.sleep(2_000)
         assertFalse(history().any { it.url == secret })

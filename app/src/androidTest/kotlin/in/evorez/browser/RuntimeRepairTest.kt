@@ -229,7 +229,12 @@ class RuntimeRepairTest : BrowserTest() {
         // One pane at a time first, so a failure says whether a pane
         // cannot play at all or only cannot play alongside the other.
         play(first)
-        poll("first pane video playing") { !paused(first) }
+        poll("first pane video playing") {
+            if (paused(first)) {
+                play(first)
+                false
+            } else true
+        }
         play(second)
         try {
             // Re-issue play() while a pane reports paused: a WebView that

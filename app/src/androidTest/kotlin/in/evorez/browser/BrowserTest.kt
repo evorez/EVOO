@@ -210,8 +210,11 @@ abstract class BrowserTest {
     }
 
     /** Loads [path] from the test server in the current tab. */
-    protected fun load(path: String, title: String) {
-        val url = server.url(path)
+    protected fun load(path: String, title: String) = loadUrl(server.url(path), title)
+
+    /** Loads an absolute [url] in the current tab, retrying once if the
+     *  first navigation stalls (cold-start emulator flakes). */
+    protected fun loadUrl(url: String, title: String) {
         ui { vm.load(url) }
         try {
             waitForTitle(title)
