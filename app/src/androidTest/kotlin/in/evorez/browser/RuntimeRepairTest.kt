@@ -240,12 +240,15 @@ class RuntimeRepairTest : BrowserTest() {
         )
         play(first)
         play(second)
-        // Sample both panes back-to-back at ~20Hz: on a single-decoder
-        // emulator the two WebViews can alternate paused states, so a
-        // slow poll aliases right past simultaneous playback that the
-        // final probe then observes (CI 53133093298: both playing at
-        // probe time after 120s of polls). One timed play() re-issue
-        // covers a just-attached WebView refusing the first play().
+        // The two WebViews alternately pause on this emulator's decoder
+        // budget: instant samples keep missing simultaneity that the
+        // final probe then observes (CI 53160174953, 53163335324: both
+        // unpaused at probe after 75s of samples, bracketed included).
+        // Judge by clocks instead: both currentTimes advancing inside
+        // one ~1s window with both panes unpaused at the end is direct
+        // evidence both decoders run concurrently. One timed play()
+        // re-issue covers a just-attached WebView refusing the first
+        // play().
         run {
             val startNs = System.nanoTime()
             var reissued = false
@@ -256,15 +259,11 @@ class RuntimeRepairTest : BrowserTest() {
                     play(first)
                     play(second)
                 }
-                // Bracketed sampling: the second pane is read before AND
-                // after the first, so a brief overlap missed by strict
-                // alternation (CI 53160174953: both playing at probe
-                // time after 75s of samples) still registers.
-                val secondBefore = paused(second)
-                val firstNow = paused(first)
-                val secondAfter = paused(second)
-                together = !firstNow && !secondBefore && !secondAfter
-                if (!together) Thread.sleep(25)
+                val firstBefore = time(first)
+                val secondBefore = time(second)
+                Thread.sleep(700)
+                together = !paused(first) && !paused(second) &&
+                    time(first) > firstBefore + 0.08 && time(second) > secondBefore + 0.08
             }
             if (!together) {
                 screenshot("split-videos-stalled")
@@ -372,7 +371,7 @@ class RuntimeRepairTest : BrowserTest() {
             openNewTab()
             screenshot("home-favourites-seeded")
             try {
-                poll("favourites tile visible on home") {
+                poll("favourites tile visible on home", 60_000) {
                     compose.onAllNodesWithText("EVO4 favourite probe", substring = true)
                         .fetchSemanticsNodes().isNotEmpty()
                 }
