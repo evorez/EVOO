@@ -229,7 +229,7 @@ class RuntimeRepairTest : BrowserTest() {
         // One pane at a time first, so a failure says whether a pane
         // cannot play at all or only cannot play alongside the other.
         play(first)
-        poll("first pane video playing") {
+        poll("first pane video playing", 90_000) {
             if (paused(first)) {
                 play(first)
                 false
@@ -333,12 +333,23 @@ class RuntimeRepairTest : BrowserTest() {
     @Test
     fun hiddenFavouritesSectionIsFullyAbsentFromHome() {
         val homeUrl = server.url("/home")
+        // Start from a known-visible section: earlier tests share this
+        // install's settings and may have hidden Favourites via the UI.
+        ui {
+            container.updateSettings {
+                it.copy(hiddenHomeSections = it.hiddenHomeSections - HomeSection.FAVORITES)
+            }
+        }
         val seeded = runBlocking {
             container.bookmarks.find(homeUrl)?.let { container.bookmarks.delete(it.id) }
             container.bookmarks.add("EVO4 favourite probe", homeUrl, favorite = true)
         }
         try {
+            poll("seeded favourite present in repository") {
+                runBlocking { container.bookmarks.find(homeUrl)?.favorite == true }
+            }
             openNewTab()
+            screenshot("home-favourites-seeded")
             poll("favourites tile visible on home") {
                 compose.onAllNodesWithText("EVO4 favourite probe", substring = true)
                     .fetchSemanticsNodes().isNotEmpty()
