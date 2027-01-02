@@ -199,6 +199,27 @@ class AdblockE2ETest : BrowserTest() {
         )
     }
 
+    /**
+     * CSP: a strict Content-Security-Policy blocks the guard's
+     * DOM-injected page-world copy (script-src), leaving page fetch
+     * unwrapped; the network 403 then resolves fetch instead of
+     * rejecting (device-measured with fetch-probe benchmarks, which
+     * scored ~4% while img/script probes blocked). The onPageStarted
+     * evaluateJavascript reinstall must restore JS-visible rejection
+     * without the probe reaching the server.
+     */
+    @Test
+    fun guardSurvivesContentSecurityPolicy() {
+        ui { container.updateSettings { it.copy(shieldEnabled = true) } }
+        server.requests.clear()
+        load("/cspcheck", "CSP check")
+        poll("fetch rejected under CSP") { evaluate("window.__csp && window.__csp.fetch").contains("rejected") }
+        poll("xhr error under CSP") { evaluate("window.__csp && window.__csp.xhr").contains("error") }
+        Thread.sleep(500)
+        assertTrue("ad fetch reached server under CSP: ${server.requests}", !fetched("/ads/fetchprobe"))
+        assertTrue("ad xhr reached server under CSP: ${server.requests}", !fetched("/ads/xhrprobe"))
+    }
+
     @Test
     fun compactBaselineKeepsVideoAndContentRequests() {
         val engine = FilterEngine.build(FilterListCatalog.bundledSources())

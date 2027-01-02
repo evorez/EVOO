@@ -1510,13 +1510,21 @@ class BrowserViewModel @Inject constructor(
      * or the relevant toggles are off. The network layer stays the
      * authoritative backstop (see ShieldGuard).
      */
-    private fun installShieldGuard(session: EngineSession) {
+    private fun shieldGuardEnabled(): Boolean {
         val toggles = ProtectionPolicy.toggles(settings.protection, settings.customProtection)
-        val enabled = settings.shieldEnabled && (toggles.blockAds || toggles.blockTrackers)
+        return settings.shieldEnabled && (toggles.blockAds || toggles.blockTrackers)
+    }
+
+    private fun shieldDisabledHosts(): Set<String> {
+        val disabled = container.siteMap.value.values.filter { it.blockingEnabled == false }.mapTo(HashSet()) { it.host }
+        disabled += settings.allowlist
+        return disabled
+    }
+
+    private fun installShieldGuard(session: EngineSession) {
+        val enabled = shieldGuardEnabled()
         val script = if (enabled && engine.capabilities.documentStartScripts) {
-            val disabled = container.siteMap.value.values.filter { it.blockingEnabled == false }.mapTo(HashSet()) { it.host }
-            disabled += settings.allowlist
-            ShieldGuard.build(disabled)
+            ShieldGuard.build(shieldDisabledHosts())
         } else null
         session.setDocumentStartScript("shield", script)
         // Narrow fetch bridge (see ShieldGuard): answers only blocked/
@@ -2190,6 +2198,22 @@ class BrowserViewModel @Inject constructor(
         page.failed = false
         page.documentStarted()
         page.policy = policyFor(url)
+        // Shield guard CSP fallback: the DOM-injected page-world copy
+        // never executes under a strict Content-Security-Policy
+        // (script-src), leaving page fetch/XHR unwrapped — the network
+        // layer still blocks server contact, but fetch() resolves the
+        // 403 instead of rejecting (device-measured: fetch-probe
+        // benchmarks scoring ~4% while img/script probes block).
+        // evaluateJavascript is host-side execution, not subject to
+        // script-src; reinstall when the guard flag is absent. Also
+        // covers WebViews without document-start script support.
+        if (shieldGuardEnabled() && (url.startsWith("http://") || url.startsWith("https://"))) {
+            session.evaluate("window.__evoShieldGuard===true?'y':'n'") { result ->
+                if (result?.trim('"') != "y") {
+                    session.evaluate(ShieldGuard.pageWorldScript(shieldDisabledHosts()))
+                }
+            }
+        }
         session.configure(configFor(tab, page.policy))
         if (!(url == "about:blank" && tab.url.isEmpty())) mutableTabs.update { TabReducer.update(it, tab.id, url = url) }
         if (ownErrors[tab.id]?.url != url) ownErrors.remove(tab.id)

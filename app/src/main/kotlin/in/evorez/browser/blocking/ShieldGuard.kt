@@ -42,8 +42,7 @@ object ShieldGuard {
     private val anchoredHost = Regex("^\\|\\|([a-z0-9.\\-]+)\\^")
     private val bareHostRule = Regex("^([a-z0-9.\\-]+)\\$")
 
-    /** Builds the document-start script for [disabledHosts] (allowlisted / shield-off sites). */
-    fun build(disabledHosts: Set<String>): String {
+    private fun collect(disabledHosts: Set<String>): Triple<List<String>, List<String>, List<String>> {
         val hosts = sortedSetOf<String>()
         val paths = sortedSetOf<String>()
         for (source in FilterListCatalog.bundledSources()) {
@@ -64,7 +63,30 @@ object ShieldGuard {
             }
         }
         val exempt = (exemptHosts + disabledHosts.map { it.lowercase() }).distinct()
+        return Triple(hosts.toList(), paths.toList(), exempt)
+    }
+
+    /** Builds the document-start script for [disabledHosts] (allowlisted / shield-off sites). */
+    fun build(disabledHosts: Set<String>): String {
+        val (hosts, paths, exempt) = collect(disabledHosts)
         return script(hosts.take(MAX_HOSTS), paths.take(MAX_PATHS), exempt)
+    }
+
+    @Volatile private var cachedDisabled: Set<String>? = null
+    @Volatile private var cachedPageWorld: String? = null
+
+    /**
+     * The bare page-world guard source (no document-start wrapper), for
+     * evaluateJavascript reinstall when a page CSP blocks the
+     * DOM-injected copy (see script()). Cached per disabled-host set.
+     */
+    fun pageWorldScript(disabledHosts: Set<String>): String {
+        cachedPageWorld?.takeIf { cachedDisabled == disabledHosts }?.let { return it }
+        val (hosts, paths, exempt) = collect(disabledHosts)
+        return guardSource(hosts.take(MAX_HOSTS), paths.take(MAX_PATHS), exempt).also {
+            cachedDisabled = disabledHosts
+            cachedPageWorld = it
+        }
     }
 
     private fun jsonArray(values: List<String>): String =
@@ -97,8 +119,7 @@ object ShieldGuard {
             append('"')
         }
 
-    private fun script(hosts: List<String>, paths: List<String>, exempt: List<String>): String {
-        val guard = """
+    private fun guardSource(hosts: List<String>, paths: List<String>, exempt: List<String>): String = """
 (function(){
   'use strict';
   if (window.__evoShieldGuard) return; window.__evoShieldGuard = true;
@@ -203,10 +224,16 @@ object ShieldGuard {
   }
 })();
 """
+    private fun script(hosts: List<String>, paths: List<String>, exempt: List<String>): String {
+        val guard = guardSource(hosts, paths, exempt)
         // Run in this world when it is the page world; also inject a
         // page-world copy (document-start may be an isolated world, where
         // hooking window.fetch would not affect the page). The guard's
         // own flag makes the second copy a no-op in the main world.
+        // NOTE: the DOM-injected copy is subject to page CSP
+        // (script-src) and silently never runs under a strict policy;
+        // BrowserViewModel reinstalls pageWorldScript() via
+        // evaluateJavascript when the __evoShieldGuard flag is absent.
         return """
 (function(){
   var GUARD = ${jsonString(guard)};

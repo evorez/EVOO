@@ -198,3 +198,9 @@
 ||firebase-settings.crashlytics.com^
 ||cookiebot.com^$third-party
 ||optimizely.com^$third-party
+! Device-tester additions (ABAdblock Tester, 2027-01-02): privacy-
+! respecting analytics and tag-manager delivery hosts.
+||plausible.io^
+||matomo.cloud^
+||assets.adobedtm.com^
+||events.segmentapis.com^

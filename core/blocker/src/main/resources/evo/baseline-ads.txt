@@ -41,3 +41,14 @@
 ||youtube.com/api/stats/ads^
 ||youtube.com/get_midroll_info^
 ||youtube.com/youtubei/v1/player/ad_break^
+! Device-tester additions (ABAdblock Tester, 2027-01-02): ad networks
+! missing from the floor; downloaded lists still carry the long tail.
+||api.fyber.com^
+||g.jwpsrv.com^
+||ironsource.mobi^
+||supersonicads.com^
+||smartclip.com^
+||crypto-loot.org^
+||adservice.google.de^
+||mads-eu.amazon.com^
+||dai.google.com^

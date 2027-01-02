@@ -212,6 +212,25 @@ class TestServer : Closeable {
                 "})();" +
                 "</script>",
         )
+        // CSP fixture: strict script-src 'self' silently blocks the
+        // guard's DOM-injected page-world copy (inline script element).
+        // The probe script is external (allowed) and runs at load time,
+        // after the onPageStarted evaluateJavascript reinstall.
+        "/csp-probe.js" -> Reply(
+            "window.__csp = {};" +
+                "addEventListener('load', function(){" +
+                "fetch('/ads/fetchprobe').then(function(r){window.__csp.fetch='resolved:'+r.status}).catch(function(e){window.__csp.fetch='rejected'});" +
+                "var x=new XMLHttpRequest(); x.open('GET','/ads/xhrprobe');" +
+                "x.onerror=function(){window.__csp.xhr='error'};" +
+                "x.onload=function(){window.__csp.xhr='load:'+x.status};" +
+                "x.send();" +
+                "});",
+            type = "text/javascript",
+        )
+        "/cspcheck" -> Reply(
+            html("CSP check", "<script src=\"/csp-probe.js\"></script><p>csp guard check</p>"),
+            headers = listOf("Content-Security-Policy: script-src 'self'"),
+        )
         "/ads/fetchprobe" -> Reply("ad-fetch-probe", type = "text/plain")
         "/ads/xhrprobe" -> Reply("ad-xhr-probe", type = "text/plain")
         "/ads/beaconprobe" -> Reply("ok", type = "text/plain")
