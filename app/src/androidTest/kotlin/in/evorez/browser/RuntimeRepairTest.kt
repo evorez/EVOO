@@ -238,6 +238,16 @@ class RuntimeRepairTest : BrowserTest() {
             session,
             "(()=>{var v=document.getElementById('clip');return v?('paused='+v.paused+' ready='+v.readyState+' t='+v.currentTime+' err='+(v.error?v.error.code:'-')+' vw='+v.videoWidth):'no-element'})()",
         )
+        // Warm each decoder in turn before the simultaneous start:
+        // issuing play() to both panes while the second decoder is
+        // still initialising loses the race on this emulator (repeat
+        // CI pattern: second pane stuck near t=1s while first plays).
+        // Each pane must prove it can play solo (clock advances), then
+        // both are started together below.
+        play(first)
+        poll("first pane playing solo") { time(first) > 0.05 }
+        play(second)
+        poll("second pane playing solo", 60_000) { time(second) > 0.05 }
         play(first)
         play(second)
         // Plain 200ms polling is the last-green sampling (53157020921,
